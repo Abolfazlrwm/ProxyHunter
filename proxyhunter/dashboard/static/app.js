@@ -246,12 +246,27 @@
     if (latencyPoints.length) chart.appendChild(svg("polyline", { points: latencyPoints.join(" "), class: "line-latency" }));
 
     history.forEach((d, i) => {
-      const dot = svg("circle", { cx: x(i), cy: ySuccess(d.success_rate || 0), r: 3, fill: "#22c55e" });
+      const summary = `${d.date}: ${fmtPercent(d.success_rate)} of ${fmtNumber(d.tests)} tests, avg ${fmtMs(d.average_latency_ms)}`;
+      if (d.average_latency_ms != null) {
+        const latencyDot = svg("circle", { cx: x(i), cy: yLatency(d.average_latency_ms), r: 3, class: "dot-latency" });
+        const latencyTitle = svg("title");
+        latencyTitle.textContent = summary;
+        latencyDot.appendChild(latencyTitle);
+        chart.appendChild(latencyDot);
+      }
+      const dot = svg("circle", { cx: x(i), cy: ySuccess(d.success_rate || 0), r: 3, class: "dot-success" });
       const title = svg("title");
-      title.textContent = `${d.date}: ${fmtPercent(d.success_rate)} of ${fmtNumber(d.tests)} tests, avg ${fmtMs(d.average_latency_ms)}`;
+      title.textContent = summary;
       dot.appendChild(title);
       chart.appendChild(dot);
     });
+    if (history.length === 1) {
+      // A single day draws no lines: state the values instead of leaving an almost empty chart.
+      const only = history[0];
+      const note = svg("text", { x: width / 2, y: pad.top + innerH * 0.4, "text-anchor": "middle", class: "empty-label" });
+      note.textContent = `First day of history: ${fmtPercent(only.success_rate)} of ${fmtNumber(only.tests)} tests succeeded, average latency ${fmtMs(only.average_latency_ms)}`;
+      chart.appendChild(note);
+    }
     const labelEvery = Math.max(1, Math.ceil(history.length / 8));
     history.forEach((d, i) => {
       if (i % labelEvery !== 0 && i !== history.length - 1) return;

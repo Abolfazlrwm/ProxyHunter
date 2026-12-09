@@ -152,6 +152,8 @@ h2 { font-size: 0.85rem; color: var(--muted); text-transform: uppercase; letter-
 .line-success { fill: none; stroke: var(--good); stroke-width: 2.5; }
 .area-success { fill: rgba(34, 197, 94, 0.12); }
 .line-latency { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 6 4; }
+.dot-success { fill: var(--good); }
+.dot-latency { fill: var(--accent); }
 .empty-label { fill: var(--muted); font-size: 14px; }
 .chart-legend { display: flex; gap: 14px; align-items: center; color: var(--muted); font-size: 0.8rem; margin-top: 8px; }
 .swatch { display: inline-block; width: 14px; height: 4px; border-radius: 2px; }
