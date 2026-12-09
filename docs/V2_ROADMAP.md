@@ -5,8 +5,8 @@ This roadmap is based on an audit of the `main` branch at `333b2d2` (tag `v1.0.0
 nothing is copied from earlier reports. Work happens on the `develop` branch; `main` and the
 `v1.0.0` release stay untouched until a reviewed pull request is merged.
 
-Status legend: **done** = implemented, tested and committed on `develop`; **planned** = scheduled
-for 2.0 but not started; **issue** = tracked as a GitHub issue for a later release.
+Status legend: **done** = implemented, tested and committed on `develop`; **issue** = tracked as a
+GitHub issue for a later release. Status as of `v2.0.0-rc.1` preparation (2026-12-09).
 
 ## 1. Audit summary
 
@@ -37,6 +37,9 @@ for 2.0 but not started; **issue** = tracked as a GitHub issue for a later relea
 | B4 | medium | Private sources are published unless `publish: false` is set explicitly. | `SourceDefinition.publish` default |
 | B5 | low | SOCKS5 proxies can be published as Telegram proxies without a Telegram data-center test (when `verify_socks_via_telegram: false`). | `Publisher.publish` telegram selection |
 | B6 | low | Scheduled update did not run in its first slot; there is no alerting when results go stale. | Actions run list |
+| B7 | high | *(found during implementation)* Working configurations were only re-tested when the budget remained after **all** untested ones; with ~18 700 pending they were not re-verified for many runs and aged out of the published lists. | `select_for_testing` |
+| B8 | medium | *(found during implementation)* Upgraded 1.x databases showed private sources by name until the next collection (v1 never stored the flag). | dashboard render of the migrated fixture |
+| B9 | medium | *(found by CodeQL)* The dashboard's `?data=` parameter accepted any URL; on GitHub Pages (no CSP header) a crafted link displayed third-party data on the official site. Live in 1.0.0. | reproduced with headless Edge |
 
 ### Security weaknesses
 
@@ -67,24 +70,25 @@ P0 = required for `v2.0.0-rc.1`, P1 = should be in 2.0 if time allows, P2 = late
 
 | Priority | Task | Phase | Status |
 | --- | --- | --- | --- |
-| P0 | Versioned database migrations (SQLite + PostgreSQL DDL), `migrate` CLI, v1 → v2 upgrade test on a real v1 schema | 4 | planned |
-| P0 | Parser hardening: YAML/JSON depth limits, `RecursionError` handling, security regression tests (B2) | 2 | planned |
-| P0 | Private-source policy: private ⇒ not published by default, attribution limited to public sources everywhere (B3, B4, S3) | 2 | planned |
-| P0 | API credential policy: credential-free responses by default with documented opt-in (S1) | 2 | planned |
-| P0 | Failure taxonomy stored per test and per proxy, surfaced in statistics, API and dashboard (T1) | 3 | planned |
-| P0 | Telegram verification flag; only Telegram-verified SOCKS5 proxies in Telegram outputs (B5) | 6 | planned |
-| P0 | Transparent scoring: persisted components, explanation, confidence, reliability and expiry factors (T2) | 4 | planned |
-| P0 | API: proxy detail, history, status endpoints; status filter (T3) | 5 | planned |
-| P0 | Publishing: manifest with checksums, pre-publication validation, deterministic ordering (T5) | 6 | planned |
-| P0 | CI: develop triggers, coverage gate, CodeQL, dependency review, update dry-run input (T6, S4, S5) | 7 | planned |
-| P0 | Documentation set (installation, CLI, API, configuration, migration, benchmarks) (T7) | 7 | planned |
-| P1 | Dashboard proxy table with search/filter/pagination, latency and failure charts (T4) | 5 | planned |
-| P1 | Reproducible benchmarks v1 vs v2 (T8) | 4 | planned |
-| P1 | Stale-results watchdog / alert (B6) | 7 | planned |
-| P2 | Source cooldown after repeated failures; categorised parser errors per source | 3 | issue |
-| P2 | PostgreSQL CI job (service container) | 7 | issue |
-| P2 | Validation of gRPC / xhttp transports and uTLS fingerprints | 3 | issue |
-| P2 | Results on a dedicated branch so `main` can be protected by rulesets | 7 | issue |
+| P0 | Versioned database migrations (SQLite + PostgreSQL DDL), `migrate` CLI, v1 → v2 upgrade test on a real v1 schema | 4 | done (PostgreSQL CI: #2) |
+| P0 | Parser hardening: YAML/JSON depth limits, `RecursionError` handling, security regression tests (B2) | 2 | done |
+| P0 | Private-source policy: private ⇒ not published by default, attribution limited to public sources everywhere (B3, B4, S3) | 2 | done (incl. B8) |
+| P0 | API credential policy: credential-free responses by default with documented opt-in (S1) | 2 | done |
+| P0 | Failure taxonomy stored per test and per proxy, surfaced in statistics, API and dashboard (T1) | 3 | done |
+| P0 | Telegram verification flag; only Telegram-verified SOCKS5 proxies in Telegram outputs (B5) | 6 | done |
+| P0 | Transparent scoring: persisted components, explanation, confidence, reliability and expiry factors (T2) | 4 | done |
+| P0 | API: proxy detail, history, status endpoints; status filter (T3) | 5 | done |
+| P0 | Publishing: manifest with checksums, pre-publication validation, deterministic ordering (T5) | 6 | done (ordering is deterministic for a given database state; scores change between runs) |
+| P0 | CI: develop triggers, coverage gate, CodeQL, dependency review, update dry-run input (T6, S4, S5) | 7 | done |
+| P0 | Documentation set (installation, CLI, API, configuration, migration, benchmarks) (T7) | 7 | done |
+| P1 | Dashboard proxy table with search/filter/pagination, latency and failure charts (T4) | 5 | done (incl. B9) |
+| P1 | Reproducible benchmarks v1 vs v2 (T8) | 4 | done (runner workflow) |
+| P1 | Stale-results watchdog / alert (B6) | 7 | done (effective once merged to `main`; #6) |
+| P2 | Source cooldown after repeated failures; categorised parser errors per source | 3 | issue #5 |
+| P2 | PostgreSQL CI job (service container) | 7 | issue #2 |
+| P2 | Validation of gRPC / xhttp transports and uTLS fingerprints | 3 | issue #3 |
+| P2 | Results on a dedicated branch so `main` can be protected by rulesets | 7 | issue #4 (repository settings: #7) |
+| P0 | Re-verification budget for working configurations (B7) | 3 | done |
 
 ## 4. Phases and acceptance criteria
 

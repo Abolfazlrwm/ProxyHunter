@@ -48,11 +48,12 @@ First release candidate of ProxyHunter 2.0. Upgrading from 1.x: see
   upgraded 1.x databases showed private sources until the next collection.
 - The dashboard's `?data=` parameter accepted any URL; on static hosting without CSP headers a crafted
   link could make the dashboard display third-party data (content spoofing, no script execution).
-  Only same-origin URLs are accepted now and the page declares `connect-src 'self'` itself.
+  `?data=` now only selects a fixed source (`api`, `static`, `checkout`) and the page declares
+  `connect-src 'self'` itself.
 
 ### Security
 
-- Dashboard: same-origin `?data=` only and a Content-Security-Policy meta tag for static hosting.
+- Dashboard: `?data=` selects fixed sources only; Content-Security-Policy meta tag for static hosting.
 - CodeQL configuration excludes the test helpers (protocol servers use protocol-mandated MD5/SHA-224).
 - Depth-limited YAML loader, size limit for structured documents, per-document isolation.
 - Private sources are never named publicly; the API `source` filter cannot probe them.
