@@ -166,3 +166,24 @@ def test_req_pq_and_res_pq_parsing() -> None:
         parse_res_pq(b"\x01" * 60, nonce)
     framed = frame_packet(message, TAG_PADDED_INTERMEDIATE)
     assert int.from_bytes(framed[:4], "little") >= len(message)
+
+
+def test_mtproto_handler_contract(registry: ProtocolRegistry) -> None:
+    from dataclasses import replace
+
+    from proxyhunter.core.exceptions import ConfigValidationError
+    from proxyhunter.telegram_proxy.handler import MTProtoHandler
+
+    handler = MTProtoHandler()
+    with pytest.raises(ParseError, match="not an MTProto"):
+        handler.parse("tg://socks?server=192.0.2.1&port=1080")
+    config = handler.parse(f"tg://proxy?server=192.0.2.1&port=443&secret=dd{KEY_HEX}")
+    handler.validate(config)
+    # identical keys in different encodings are the same proxy; a broken secret is still hashable
+    upper = replace(config, secret=("dd" + KEY_HEX).upper())
+    assert handler.identity(upper) == handler.identity(config)
+    broken = replace(config, secret="zz-not-a-secret")
+    assert handler.identity(broken) == ("192.0.2.1", 443, "zz-not-a-secret")
+    with pytest.raises(ConfigValidationError):
+        handler.validate(broken)
+    assert registry.to_uri(config) == f"tg://proxy?server=192.0.2.1&port=443&secret=dd{KEY_HEX}"

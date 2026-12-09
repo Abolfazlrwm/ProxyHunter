@@ -10,7 +10,7 @@ from proxyhunter.core.config import SecuritySettings, Settings, SourceDefinition
 from proxyhunter.core.exceptions import ConfigurationError, FetchError, PluginError
 from proxyhunter.core.http import FetchResponse
 from proxyhunter.protocols.registry import ProtocolRegistry
-from proxyhunter.sources.base import SourceContext
+from proxyhunter.sources.base import BaseSource, RawDocument, SourceContext
 from proxyhunter.sources.collector import Collector
 from proxyhunter.sources.github import GitHubSource
 from proxyhunter.sources.local import FileSource
@@ -267,7 +267,6 @@ async def test_one_failing_document_does_not_discard_the_others(
     registry: ProtocolRegistry, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from proxyhunter.core.extractor import ConfigExtractor
-    from proxyhunter.sources.base import BaseSource, RawDocument
 
     class TwoDocuments(BaseSource):
         async def fetch(self, ctx: SourceContext) -> list[RawDocument]:
@@ -320,3 +319,54 @@ async def test_collection_survives_configurations_that_cannot_be_rendered(
     assert result.ok
     assert [item.config.host for item in report.discovered] == ["192.0.2.3"]
     assert result.configs == 1 and result.invalid == 3
+
+
+class EntryPointSource(BaseSource):
+    """Source class published through the ``proxyhunter.sources`` entry-point group."""
+
+    type_name = "entry-point-demo"
+
+    async def fetch(self, ctx: SourceContext) -> list[RawDocument]:
+        return [self.document("socks5://192.0.2.7:1080", "entry-point")]
+
+
+NOT_A_SOURCE = object()
+
+
+def test_custom_source_registration(monkeypatch: pytest.MonkeyPatch) -> None:
+    import proxyhunter.sources.registry as source_registry
+
+    monkeypatch.setattr(source_registry, "_SOURCE_TYPES", dict(source_registry._SOURCE_TYPES))
+    assert source_registry.register_source_type(EntryPointSource) is EntryPointSource
+    assert "entry-point-demo" in available_source_types()
+    source = create_source(SourceDefinition(name="custom", type="entry-point-demo"), Settings())
+    assert isinstance(source, EntryPointSource)
+
+    class Nameless(EntryPointSource):
+        type_name = ""
+
+    with pytest.raises(ValueError, match="type_name"):
+        source_registry.register_source_type(Nameless)
+
+
+def test_entry_point_sources_require_allow_plugins(monkeypatch: pytest.MonkeyPatch) -> None:
+    from importlib.metadata import EntryPoint
+
+    import proxyhunter.sources.registry as source_registry
+
+    points = [
+        EntryPoint("entry-point-demo", "tests.unit.test_sources:EntryPointSource", "proxyhunter.sources"),
+        EntryPoint("not-a-source", "tests.unit.test_sources:NOT_A_SOURCE", "proxyhunter.sources"),
+    ]
+    monkeypatch.setattr(
+        source_registry.metadata, "entry_points", lambda group: [p for p in points if p.group == group]
+    )
+    definition = SourceDefinition(name="ep", type="entry-point-demo")
+    with pytest.raises(ConfigurationError, match="unknown type"):  # plugins disabled by default
+        create_source(definition, Settings())
+    allowed = Settings.model_validate({"security": {"allow_plugins": True}})
+    assert isinstance(create_source(definition, allowed), EntryPointSource)
+    with pytest.raises(PluginError, match="BaseSource"):
+        create_source(SourceDefinition(name="bad", type="not-a-source"), allowed)
+    with pytest.raises(ConfigurationError, match="unknown type"):
+        create_source(SourceDefinition(name="missing", type="nowhere"), allowed)

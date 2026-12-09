@@ -26,6 +26,8 @@ from tests.helpers.servers import (
     TrojanServer,
     VlessServer,
     VmessServer,
+    read_socks_address,
+    relay,
 )
 
 pytestmark = pytest.mark.integration
@@ -380,3 +382,134 @@ async def test_many_configs_concurrently(
     results = await tester.test_many(items, on_result=on_result)
     assert len(results) == 12 and sorted(seen) == sorted(item.fingerprint for item in items)
     assert all(result.status is ProxyStatus.WORKING for result in results)
+
+
+class ScriptedSocks5(BaseServer):
+    """SOCKS5 server answering with scripted bytes (relays only after a success reply)."""
+
+    def __init__(self, greeting: bytes, reply: bytes | None = None) -> None:
+        super().__init__()
+        self.greeting = greeting
+        self.reply = reply
+
+    async def handle(self, stream: Any) -> None:
+        _version, count = await stream.readexactly(2)
+        await stream.readexactly(count)
+        await stream.write(self.greeting)
+        if self.reply is None:
+            return
+        await stream.readexactly(3)
+        host, port = await read_socks_address(stream)
+        await stream.write(self.reply)
+        if self.reply[1] == 0x00:
+            await relay(stream, host, port)
+
+
+@pytest.mark.parametrize(
+    ("greeting", "reply", "stage", "message"),
+    [
+        pytest.param(b"\x04\x00", None, TestStage.HANDSHAKE, "not a SOCKS5 server", id="wrong-version"),
+        pytest.param(b"\x05\xff", None, TestStage.HANDSHAKE, "none of the offered", id="no-method"),
+        pytest.param(b"\x05\x02", None, TestStage.HANDSHAKE, "requires username", id="auth-required"),
+        pytest.param(b"\x05\x03", None, TestStage.HANDSHAKE, "unsupported method 0x3", id="odd-method"),
+        pytest.param(
+            b"\x05\x00", b"\x05\x05\x00\x01" + bytes(6), TestStage.TUNNEL, "connection refused", id="refused"
+        ),
+        pytest.param(
+            b"\x05\x00", b"\x05\x2a\x00\x01" + bytes(6), TestStage.TUNNEL, "0x2a", id="unknown-code"
+        ),
+        pytest.param(
+            b"\x05\x00", b"\x04\x00\x00\x01" + bytes(6), TestStage.TUNNEL, "invalid SOCKS5", id="bad-reply"
+        ),
+        pytest.param(b"\x05\x00", b"\x05\x00\x00\x09", TestStage.TUNNEL, "bound address type", id="bad-atyp"),
+    ],
+)
+async def test_socks5_protocol_failures(
+    make_settings: SettingsFactory,
+    registry: ProtocolRegistry,
+    test_url: str,
+    servers: list[BaseServer],
+    greeting: bytes,
+    reply: bytes | None,
+    stage: TestStage,
+    message: str,
+) -> None:
+    from proxyhunter.core.models import FailureKind
+
+    settings = make_settings(testing={"test_url": test_url, "attempts": 1})
+    server = await start(servers, ScriptedSocks5(greeting, reply))
+    result = await check(settings, registry, f"socks5://127.0.0.1:{server.port}")
+    assert result.status is ProxyStatus.OFFLINE
+    assert result.stage is stage, result.error
+    assert message in (result.error or "")
+    assert result.failure in {FailureKind.HANDSHAKE, FailureKind.TUNNEL}
+
+
+@pytest.mark.parametrize(
+    "bound",
+    [
+        pytest.param(b"\x03\x09localhost\x00\x50", id="domain"),
+        pytest.param(b"\x04" + bytes(16) + b"\x00\x50", id="ipv6"),
+    ],
+)
+async def test_socks5_bound_address_forms(
+    make_settings: SettingsFactory,
+    registry: ProtocolRegistry,
+    test_url: str,
+    servers: list[BaseServer],
+    bound: bytes,
+) -> None:
+    settings = make_settings(testing={"test_url": test_url})
+    server = await start(servers, ScriptedSocks5(b"\x05\x00", b"\x05\x00\x00" + bound))
+    assert_working(await check(settings, registry, f"socks5://127.0.0.1:{server.port}"))
+
+
+async def test_http_proxy_connect_tunnel(
+    make_settings: SettingsFactory,
+    registry: ProtocolRegistry,
+    certs: CertBundle,
+    target: HttpTargetServer,
+    servers: list[BaseServer],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import proxyhunter.protocols.probe as probe
+
+    https_target = await start(servers, HttpTargetServer(ssl_context=certs.server_context()))
+    monkeypatch.setattr(probe, "target_ssl_context", certs.client_context)
+    settings = make_settings(
+        testing={
+            "test_url": f"https://localhost:{https_target.port}/generate_204",
+            "throughput": {
+                "enabled": True,
+                "url": f"http://127.0.0.1:{target.port}/download?bytes=100000",
+                "max_bytes": 100000,
+            },
+        }
+    )
+    proxy = await start(servers, HttpProxyServer("u", "p"))
+    result = await check(settings, registry, f"http://u:p@127.0.0.1:{proxy.port}")
+    assert_working(result)
+    assert proxy.methods[:2] == ["CONNECT", "CONNECT"]  # HTTPS test URL goes through a tunnel
+    assert result.throughput_kbps is not None and result.throughput_kbps > 0
+    denied = await check(settings, registry, f"http://u:wrong@127.0.0.1:{proxy.port}")
+    assert denied.status is ProxyStatus.OFFLINE and denied.stage is TestStage.HANDSHAKE
+    assert "407" in (denied.error or "") and "wrong" not in (denied.error or "")
+
+    class RefusingProxy(BaseServer):
+        async def handle(self, stream: Any) -> None:
+            await stream.read_until(b"\r\n\r\n", 65536)
+            await stream.write(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
+
+    refusing = await start(servers, RefusingProxy())
+    refused = await check(settings, registry, f"http://127.0.0.1:{refusing.port}")
+    assert refused.status is ProxyStatus.OFFLINE and "CONNECT rejected with HTTP 403" in (refused.error or "")
+
+
+async def test_http_proxy_handshake_only_mode(
+    make_settings: SettingsFactory, registry: ProtocolRegistry, servers: list[BaseServer]
+) -> None:
+    proxy = await start(servers, HttpProxyServer())
+    settings = make_settings(testing={"tunnel_test": False})
+    result = await check(settings, registry, f"http://127.0.0.1:{proxy.port}")
+    assert result.status is ProxyStatus.WORKING and result.level is ValidationLevel.TCP
+    assert proxy.methods == []  # nothing was requested through the proxy
