@@ -39,6 +39,10 @@ All notable changes to this project are documented here. The format follows
 - CI jobs running the database, API, pipeline and publishing tests on PostgreSQL 16 and 17, including an
   upgrade of a database created by the released v1.0.0 code (`PROXYHUNTER_TEST_DATABASE_URL`).
 - `stats` prints the failure reasons of non-working configurations.
+- Sources that failed `collection.failure_cooldown_after` (3) times in a row are paused for
+  `failure_cooldown_hours` (6 h, doubling per further failure, at most `failure_cooldown_max_hours`, 48 h)
+  instead of being fetched on every run; `cooldown_until` in `statistics.json`, the API, `sources`,
+  `collect` and the dashboard; `collect --source NAME` ignores the pause.
 - Dashboard: latency points in the history chart and a written summary while only one day of history
   exists.
 - Tests for every SOCKS5 negotiation failure, HTTP `CONNECT` tunnels, entry-point source plugins and the

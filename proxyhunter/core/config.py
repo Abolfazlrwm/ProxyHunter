@@ -149,6 +149,13 @@ class CollectionSettings(_Section):
     max_configs_per_source: int = Field(default=20000, ge=1, le=1_000_000)
     max_total_configs: int = Field(default=200_000, ge=1, le=10_000_000)
     max_documents_per_source: int = Field(default=50, ge=1, le=1000)
+    failure_cooldown_after: int = Field(
+        default=3, ge=0, le=100, description="failed fetches in a row before a source is paused (0 = never)"
+    )
+    failure_cooldown_hours: float = Field(
+        default=6.0, ge=0, le=720, description="first pause; doubles with every further failure"
+    )
+    failure_cooldown_max_hours: float = Field(default=48.0, ge=0, le=720, description="longest pause")
 
 
 class TestingPolicy(_Section):

@@ -341,9 +341,7 @@ class Publisher:
         output.counts["telegram-proxies.json"] = len(telegram_entries)
         output.counts["statistics.json"] = 1
 
-        statistics = StatisticsService(
-            self.repository, history_days=self.settings.database.history_retention_days
-        ).compute(now)
+        statistics = StatisticsService.for_settings(self.repository, self.settings).compute(now)
         statistics["published"] = {
             name: count for name, count in output.counts.items() if name != "statistics.json"
         }

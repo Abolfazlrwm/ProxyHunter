@@ -299,6 +299,14 @@ class ProxyRepository:
                     record.consecutive_failures = (record.consecutive_failures or 0) + 1
                     record.last_error = truncate(result.error or "unknown error", 500)
 
+    def source_fetch_state(self) -> dict[str, tuple[int, datetime | None]]:
+        """``name -> (consecutive_failures, last_fetch_at)`` for every source."""
+        with self.db.session() as session:
+            rows = session.execute(
+                select(SourceRecord.name, SourceRecord.consecutive_failures, SourceRecord.last_fetch_at)
+            ).all()
+        return {str(name): (int(failures or 0), ensure_utc(last)) for name, failures, last in rows}
+
     def source_rows(self) -> list[dict[str, Any]]:
         """Raw source statistics joined with proxy counts."""
         with self.db.session() as session:

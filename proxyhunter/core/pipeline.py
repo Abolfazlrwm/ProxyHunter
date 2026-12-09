@@ -25,12 +25,13 @@ from proxyhunter.core.scoring import QualityScorer
 from proxyhunter.core.security import EndpointPolicy
 from proxyhunter.core.stats import StatisticsService
 from proxyhunter.core.tester import ConnectivityTester, TestItem
-from proxyhunter.core.utils import utcnow
+from proxyhunter.core.utils import isoformat, utcnow
 from proxyhunter.core.validator import ConfigValidator, PolicyVerdict
 from proxyhunter.database.engine import Database
 from proxyhunter.database.repository import ProxyRepository
 from proxyhunter.protocols.registry import ProtocolRegistry, create_default_registry
 from proxyhunter.sources.collector import CollectionReport, Collector
+from proxyhunter.sources.cooldown import SourceCooldown
 from proxyhunter.sources.registry import create_source
 
 
@@ -47,6 +48,7 @@ class CollectSummary:
     invalid: int = 0
     expired: int = 0
     errors: dict[str, str] = field(default_factory=dict)
+    cooling_down: dict[str, str] = field(default_factory=dict)  # paused source -> pause end (UTC)
 
 
 @dataclass(slots=True)
@@ -131,6 +133,23 @@ class Pipeline:
         if only:
             definitions = [definition for definition in self.settings.sources if definition.name in set(only)]
         source_ids = self.sync_sources()
+        cooling_down: dict[str, str] = {}
+        if not only:  # sources requested by name are always fetched
+            cooldown = SourceCooldown.from_settings(self.settings.collection)
+            state = self.repository.source_fetch_state()
+            now = utcnow()
+            for definition in definitions:
+                failures, last_fetch = state.get(definition.name, (0, None))
+                until = cooldown.active_until(failures, last_fetch, now)
+                if until is not None:
+                    cooling_down[definition.name] = isoformat(until) or ""
+                    self.log.info(
+                        "source.cooldown",
+                        source=definition.name,
+                        consecutive_failures=failures,
+                        until=cooling_down[definition.name],
+                    )
+            definitions = [definition for definition in definitions if definition.name not in cooling_down]
         collector = collector or Collector(self.settings, self.registry, logger=self.log)
         report = await collector.collect(definitions)
         self.repository.record_source_runs(report.sources)
@@ -150,6 +169,7 @@ class Pipeline:
             invalid=upsert.invalid,
             expired=upsert.expired,
             errors={result.name: result.error or "" for result in report.sources if not result.ok},
+            cooling_down=cooling_down,
         )
         self.log.info("pipeline.collect", **{k: v for k, v in asdict(summary).items() if k != "errors"})
         return summary, report
@@ -286,9 +306,7 @@ class Pipeline:
 
     def stats(self) -> dict[str, Any]:
         """Current statistics document."""
-        return StatisticsService(
-            self.repository, history_days=self.settings.database.history_retention_days
-        ).compute()
+        return StatisticsService.for_settings(self.repository, self.settings).compute()
 
     # ---------------------------------------------------------------------- run
 

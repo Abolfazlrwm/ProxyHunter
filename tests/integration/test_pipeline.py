@@ -135,3 +135,57 @@ async def test_publish_applies_source_flags_without_collecting(
         assert rows["hidden-feed"]["private"] is True and rows["hidden-feed"]["location"] == "private"
     finally:
         pipeline.close()
+
+
+async def test_repeatedly_failing_sources_are_paused(make_settings: SettingsFactory, tmp_path: Path) -> None:
+    from datetime import timedelta
+
+    from proxyhunter.core.utils import utcnow
+
+    good = tmp_path / "good.txt"
+    good.write_text("socks5://192.0.2.10:1080\n", encoding="utf-8")
+    settings = make_settings(
+        collection={
+            "failure_cooldown_after": 2,
+            "failure_cooldown_hours": 1,
+            "failure_cooldown_max_hours": 4,
+        },
+        sources=[
+            {"name": "good", "type": "file", "path": str(good)},
+            {"name": "broken", "type": "file", "path": str(tmp_path / "missing.txt")},
+        ],
+    )
+    pipeline = Pipeline(settings)
+    try:
+        for _ in range(2):  # two failures in a row: paused afterwards
+            summary = await pipeline.collect()
+            assert summary.failed_sources == 1 and summary.cooling_down == {}
+        paused = await pipeline.collect()
+        assert paused.sources == 1 and paused.failed_sources == 0  # "broken" was not fetched
+        assert list(paused.cooling_down) == ["broken"]
+        until = paused.cooling_down["broken"]
+        assert until > utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        stats = {row["name"]: row for row in pipeline.stats()["sources"]}
+        assert stats["broken"]["cooldown_until"] == until
+        assert stats["broken"]["consecutive_failures"] == 2  # skipped runs are not failures
+        assert stats["good"]["cooldown_until"] is None
+
+        forced = await pipeline.collect(only=["broken"])  # explicit requests ignore the pause
+        assert forced.failed_sources == 1 and forced.cooling_down == {}
+        third = {row["name"]: row for row in pipeline.stats()["sources"]}["broken"]
+        assert third["consecutive_failures"] == 3
+
+        # the source is repaired: once the (doubled) pause is over it is fetched and recovers
+        good.replace(tmp_path / "missing.txt")
+        good.write_text("socks5://192.0.2.10:1080\n", encoding="utf-8")
+        later = utcnow() + timedelta(hours=3)
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr("proxyhunter.core.pipeline.utcnow", lambda: later)
+            recovered = await pipeline.collect()
+        assert recovered.cooling_down == {} and recovered.failed_sources == 0 and recovered.sources == 2
+        assert {row["name"]: row for row in pipeline.stats()["sources"]}["broken"][
+            "consecutive_failures"
+        ] == 0
+    finally:
+        pipeline.close()

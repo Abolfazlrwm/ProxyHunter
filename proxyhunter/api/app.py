@@ -79,7 +79,7 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
     db = database or Database(settings.database)
     owns_db = database is None
     repository = ProxyRepository(db, history_days=settings.database.history_retention_days)
-    statistics = StatisticsService(repository, history_days=settings.database.history_retention_days)
+    statistics = StatisticsService.for_settings(repository, settings)
     registry = create_default_registry()
     publisher = Publisher(settings, repository, registry)
     cache = _TTLCache(STATS_TTL_SECONDS)

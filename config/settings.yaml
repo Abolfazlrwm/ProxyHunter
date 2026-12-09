@@ -70,6 +70,9 @@ collection:
   max_configs_per_source: 20000
   max_total_configs: 200000
   max_documents_per_source: 50
+  failure_cooldown_after: 3        # failed fetches in a row before a source is paused (0 = never)
+  failure_cooldown_hours: 6        # first pause; doubles with every further failure
+  failure_cooldown_max_hours: 48   # longest pause (collect --source NAME always fetches)
 
 testing:
   concurrency: 64                 # parallel tests

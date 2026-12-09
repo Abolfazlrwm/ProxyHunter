@@ -9,9 +9,11 @@ from datetime import datetime
 from typing import Any
 
 from proxyhunter import __version__
+from proxyhunter.core.config import Settings
 from proxyhunter.core.models import Protocol, ProxyStatus, QualityCategory
 from proxyhunter.core.utils import isoformat, median, utcnow
 from proxyhunter.database.repository import ProxyRepository
+from proxyhunter.sources.cooldown import SourceCooldown
 
 
 def _iso_fields(row: dict[str, Any]) -> dict[str, Any]:
@@ -21,9 +23,25 @@ def _iso_fields(row: dict[str, Any]) -> dict[str, Any]:
 class StatisticsService:
     """Builds the statistics document from the repository."""
 
-    def __init__(self, repository: ProxyRepository, *, history_days: int = 30) -> None:
+    def __init__(
+        self,
+        repository: ProxyRepository,
+        *,
+        history_days: int = 30,
+        cooldown: SourceCooldown | None = None,
+    ) -> None:
         self.repository = repository
         self.history_days = history_days
+        self.cooldown = cooldown or SourceCooldown()
+
+    @classmethod
+    def for_settings(cls, repository: ProxyRepository, settings: Settings) -> StatisticsService:
+        """Service using the history retention and source cooldown of ``settings``."""
+        return cls(
+            repository,
+            history_days=settings.database.history_retention_days,
+            cooldown=SourceCooldown.from_settings(settings.collection),
+        )
 
     def compute(self, now: datetime | None = None) -> dict[str, Any]:
         """Return the complete statistics document."""
@@ -47,6 +65,11 @@ class StatisticsService:
                 continue
             fetches = row["fetch_count"]
             row["fetch_success_rate"] = round(row["fetch_success_count"] / fetches, 4) if fetches else None
+            row["cooldown_until"] = (
+                self.cooldown.active_until(row["consecutive_failures"], row["last_fetch_at"], now)
+                if row["enabled"]
+                else None
+            )
             row["reliability"] = round(row["working"] / row["configs"], 4) if row["configs"] else None
             if row.get("type") == "file":
                 row.pop("location", None)  # local paths are not useful (or appropriate) to publish

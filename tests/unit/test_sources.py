@@ -370,3 +370,31 @@ def test_entry_point_sources_require_allow_plugins(monkeypatch: pytest.MonkeyPat
         create_source(SourceDefinition(name="bad", type="not-a-source"), allowed)
     with pytest.raises(ConfigurationError, match="unknown type"):
         create_source(SourceDefinition(name="missing", type="nowhere"), allowed)
+
+
+def test_source_cooldown_policy() -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from proxyhunter.core.config import CollectionSettings
+    from proxyhunter.sources.cooldown import SourceCooldown
+
+    policy = SourceCooldown(after=3, base=timedelta(hours=6), cap=timedelta(hours=48))
+    assert [policy.pause(failures) for failures in (0, 2)] == [None, None]
+    assert [policy.pause(failures) for failures in (3, 4, 5, 6, 40)] == [
+        timedelta(hours=6),
+        timedelta(hours=12),
+        timedelta(hours=24),
+        timedelta(hours=48),
+        timedelta(hours=48),
+    ]
+    last = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+    assert policy.until(4, last) == last + timedelta(hours=12)
+    assert policy.until(4, None) is None  # never fetched: nothing to pause
+    assert policy.active_until(4, last, last + timedelta(hours=11)) == last + timedelta(hours=12)
+    assert policy.active_until(4, last, last + timedelta(hours=12)) is None  # pause over
+    naive = datetime(2026, 12, 1, 12, 0)  # stored values without tzinfo are UTC
+    assert policy.until(3, naive) == last + timedelta(hours=6)
+    assert not SourceCooldown(after=0).enabled and SourceCooldown(after=0).pause(99) is None
+    assert SourceCooldown(base=timedelta(hours=10), cap=timedelta(hours=2)).pause(3) == timedelta(hours=2)
+    defaults = SourceCooldown.from_settings(CollectionSettings())
+    assert (defaults.after, defaults.base, defaults.cap) == (3, timedelta(hours=6), timedelta(hours=48))

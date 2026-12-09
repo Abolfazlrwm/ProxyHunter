@@ -323,7 +323,10 @@
         const status = el("td");
         let badge;
         if (!source.enabled) badge = el("span", "badge badge-idle", "disabled");
-        else if (source.consecutive_failures > 0) {
+        else if (source.cooldown_until) {
+          badge = el("span", "badge badge-fail", `paused ×${source.consecutive_failures}`);
+          badge.title = `Failed ${source.consecutive_failures} times in a row; next attempt after ${source.cooldown_until}`;
+        } else if (source.consecutive_failures > 0) {
           badge = el("span", "badge badge-fail", `failing ×${source.consecutive_failures}`);
           if (source.last_error) badge.title = source.last_error;
         } else if (source.last_fetch_at) badge = el("span", "badge badge-ok", "ok");

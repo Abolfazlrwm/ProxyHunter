@@ -76,6 +76,9 @@ The tables below are generated from the code defaults of version 2.0.0rc1.
 | `collection.max_configs_per_source` | `20000` | cap per source |
 | `collection.max_total_configs` | `200000` | cap per collection run |
 | `collection.max_documents_per_source` | `50` | cap on fetched documents per source |
+| `collection.failure_cooldown_after` | `3` | failed fetches in a row before a source is paused (`0` = never) |
+| `collection.failure_cooldown_hours` | `6.0` | first pause; doubles with every further failure |
+| `collection.failure_cooldown_max_hours` | `48.0` | longest pause; `collect --source NAME` ignores pauses |
 
 ## `testing`
 

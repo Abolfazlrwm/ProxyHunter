@@ -132,6 +132,8 @@ def cmd_collect(settings: Settings, args: argparse.Namespace) -> int:
     )
     for name, error in summary.errors.items():
         print(f"  ! {name}: {error}")
+    for name, until in summary.cooling_down.items():
+        print(f"  - {name}: paused after repeated failures until {until} (collect --source {name} forces it)")
     return EXIT_OK if summary.sources == 0 or summary.failed_sources < summary.sources else EXIT_FAILURE
 
 
@@ -283,6 +285,9 @@ def cmd_sources(settings: Settings, args: argparse.Namespace) -> int:
         )
         if row.get("last_error"):
             print(f"    last error: {row['last_error']}")
+        if row.get("cooldown_until"):
+            failures = row.get("consecutive_failures", 0)
+            print(f"    paused until {row['cooldown_until']} after {failures} failures")
     return EXIT_OK
 
 

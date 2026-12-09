@@ -136,3 +136,21 @@ def test_cli_migrate_upgrades_a_v1_database(tmp_path: Path, capsys: pytest.Captu
     assert main(["--config", str(config), "migrate", "--check"]) == 0
     assert main(["--config", str(config), "init-db"]) == 0
     assert "up to date (version 2)" in capsys.readouterr().out
+
+
+async def test_cli_reports_paused_sources(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    config = {
+        "database": {"url": f"sqlite:///{(tmp_path / 'cooldown.db').as_posix()}"},
+        "logging": {"level": "WARNING"},
+        "collection": {"failure_cooldown_after": 1},
+        "publishing": {"output_dir": str(tmp_path / "results")},
+        "sources": [{"name": "gone", "type": "file", "path": str(tmp_path / "missing.txt")}],
+    }
+    path = tmp_path / "settings.yaml"
+    path.write_text(yaml.safe_dump(config), encoding="utf-8")
+    assert await run_cli("--config", str(path), "collect") == 1  # every source failed
+    assert "! gone:" in capsys.readouterr().out
+    assert await run_cli("--config", str(path), "collect") == 0  # nothing to fetch, nothing failed
+    assert "gone: paused after repeated failures until" in capsys.readouterr().out
+    assert await run_cli("--config", str(path), "sources") == 0
+    assert "paused until" in capsys.readouterr().out
