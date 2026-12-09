@@ -13,5 +13,5 @@ The package is organised in independent layers:
 
 from __future__ import annotations
 
-__version__ = "1.0.0"
+__version__ = "2.0.0rc1"
 __all__ = ["__version__"]
