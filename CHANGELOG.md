@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.0.1] - 2026-12-09
+
+### Security
+
+- Dashboard: the `?data=` query parameter no longer accepts a URL. It now only selects one of the
+  fixed same-origin data sources (`api`, `static`, `checkout`), so a crafted link can no longer make
+  the published dashboard display statistics loaded from a third-party server (content spoofing).
+- Dashboard: the page declares its Content-Security-Policy in a `<meta>` element as well, so the
+  policy (including `connect-src 'self'`) is also enforced on static hosting such as GitHub Pages,
+  which cannot send response headers.
+
 ## [1.0.0] - 2026-12-09
 
 Initial stable release.
@@ -40,4 +51,5 @@ Initial stable release.
   never caches a database that may contain private-source data.
 - Bounded memory for WebSocket frames (2 MiB) and structured (YAML) documents (8 MiB).
 
+[1.0.1]: https://github.com/Abolfazlrwm/ProxyHunter/releases/tag/v1.0.1
 [1.0.0]: https://github.com/Abolfazlrwm/ProxyHunter/releases/tag/v1.0.0

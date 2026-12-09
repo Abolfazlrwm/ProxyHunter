@@ -2,7 +2,7 @@
  * ProxyHunter dashboard.
  *
  * Data source resolution (first that responds wins):
- *   1. ?data=<url> query parameter
+ *   1. ?data=api|static|checkout selects one of the sources below first
  *   2. ../api/v1/stats            (served by `python main.py serve`)
  *   3. ./results/statistics.json   (static hosting, e.g. GitHub Pages)
  *   4. ../results/statistics.json  (dashboard opened from the repository checkout)
@@ -76,8 +76,21 @@
   function candidateUrls() {
     const params = new URLSearchParams(window.location.search);
     const urls = [];
-    const custom = params.get("data");
-    if (custom) urls.push(custom);
+    // ?data= selects one of the fixed sources below; URLs from the query string are never
+    // fetched, so a crafted link cannot make this page display someone else's data.
+    switch (params.get("data")) {
+      case "api":
+        urls.push("../api/v1/stats");
+        break;
+      case "static":
+        urls.push("./results/statistics.json");
+        break;
+      case "checkout":
+        urls.push("../results/statistics.json");
+        break;
+      default:
+        break;
+    }
     urls.push("../api/v1/stats", "./results/statistics.json", "../results/statistics.json", "./statistics.json");
     return urls;
   }
