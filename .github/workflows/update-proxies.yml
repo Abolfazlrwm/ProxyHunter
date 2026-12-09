@@ -1,7 +1,15 @@
 name: Update proxies
 
 # Scheduled pipeline: collect -> validate/test -> deduplicate/score -> publish -> statistics -> commit.
-# Change the schedule by editing the cron expression below (GitHub requires literal values).
+#
+# Security model:
+#  * The "pipeline" job processes untrusted public content with a READ-ONLY token and no
+#    persisted git credentials; results leave the job only as an artifact.
+#  * The "commit" job (contents: write) never runs project code on untrusted data; it only
+#    commits the published files when they changed.
+#  * Commits made with GITHUB_TOKEN do not trigger new workflow runs, so there is no loop.
+#
+# Change the schedule by editing the cron expression (GitHub requires literal values).
 # Runtime knobs come from repository variables; credentials only from GitHub Secrets.
 
 on:
@@ -10,7 +18,7 @@ on:
   workflow_dispatch:
     inputs:
       test_limit:
-        description: "Maximum number of configurations to test (empty = repository variable / 3000)"
+        description: "Maximum number of configurations to test (digits only; empty = variable or 3000)"
         required: false
         default: ""
       skip_collect:
@@ -18,41 +26,42 @@ on:
         type: boolean
         default: false
 
-permissions:
-  contents: write
+permissions: {}
 
 concurrency:
   group: proxyhunter-update
   cancel-in-progress: false
 
-env:
-  PYTHONUNBUFFERED: "1"
-  PROXYHUNTER__LOGGING__FORMAT: json
-  PROXYHUNTER__TESTING__CONCURRENCY: ${{ vars.PROXYHUNTER_TEST_CONCURRENCY || '128' }}
-  PROXYHUNTER__PUBLISHING__MIN_QUALITY_SCORE: ${{ vars.PROXYHUNTER_MIN_QUALITY || '0' }}
-  # Optional external database; empty secrets are ignored by ProxyHunter (SQLite cache is used).
-  PROXYHUNTER__DATABASE__URL: ${{ secrets.PROXYHUNTER_DATABASE_URL }}
-  # Built-in token: raises GitHub API limits for `github` sources (read-only usage).
-  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
 jobs:
-  update:
+  pipeline:
+    name: Collect, test and publish
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      PYTHONUNBUFFERED: "1"
+      PROXYHUNTER__LOGGING__FORMAT: json
+      PROXYHUNTER__TESTING__CONCURRENCY: ${{ vars.PROXYHUNTER_TEST_CONCURRENCY || '128' }}
+      PROXYHUNTER__PUBLISHING__MIN_QUALITY_SCORE: ${{ vars.PROXYHUNTER_MIN_QUALITY || '0' }}
+      # Optional external database; empty values are ignored (a cached SQLite file is used).
+      PROXYHUNTER__DATABASE__URL: ${{ secrets.PROXYHUNTER_DATABASE_URL }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
           cache: pip
           cache-dependency-path: requirements.txt
 
-      - name: Install
+      - name: Install (hash-pinned lock file)
         run: python -m pip install --require-hashes -r requirements.txt
 
       - name: Restore database
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: data
           key: proxyhunter-db-${{ github.run_id }}
@@ -70,10 +79,20 @@ jobs:
 
       - name: 1. Collect configurations
         if: ${{ !inputs.skip_collect }}
+        env:
+          # Read-only token, only sent to api.github.com for higher rate limits.
+          GITHUB_TOKEN: ${{ github.token }}
         run: python main.py collect || echo "::warning::collection failed for every source; publishing existing data"
 
       - name: 2-4. Validate, test, deduplicate and score
-        run: python main.py test --limit "${{ inputs.test_limit || vars.PROXYHUNTER_TEST_LIMIT || '3000' }}"
+        env:
+          TEST_LIMIT: ${{ inputs.test_limit || vars.PROXYHUNTER_TEST_LIMIT || '3000' }}
+        run: |
+          if ! [[ "${TEST_LIMIT}" =~ ^[0-9]{1,6}$ ]]; then
+            echo "::error::test limit must be a positive integer"
+            exit 1
+          fi
+          python main.py test --limit "${TEST_LIMIT}"
 
       - name: 5. Update output files
         run: python main.py publish
@@ -91,14 +110,38 @@ jobs:
 
       - name: Save database
         if: ${{ always() && hashFiles('data/*.db') != '' }}
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: data
           key: proxyhunter-db-${{ github.run_id }}
 
-      - name: 7. Commit and publish changes
+      - name: Upload published results
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: published-results
+          path: results/
+          retention-days: 3
+          if-no-files-found: error
+
+  commit:
+    name: 7. Commit and publish changes
+    needs: pipeline
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download published results
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: published-results
+          path: results
+
+      - name: Commit when results changed
         run: |
-          git config user.name "proxyhunter-bot"
+          git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add results/
           if git diff --cached --quiet; then
