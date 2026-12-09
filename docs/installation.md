@@ -89,8 +89,9 @@ export PROXYHUNTER__DATABASE__URL="postgresql+psycopg://proxyhunter:secret@db.ex
 python main.py migrate
 ```
 
-Migrations render their DDL for the connected database. PostgreSQL is not covered by the CI test
-matrix yet (tracked as a GitHub issue), so validate an upgrade on a copy first.
+Migrations render their DDL for the connected database. CI runs every database, API, pipeline and
+publishing test on PostgreSQL 17 and upgrades a database created by the released v1.0.0 code there.
+Automatic backups before an upgrade exist only for SQLite files: take a `pg_dump` first.
 
 ## Upgrading
 

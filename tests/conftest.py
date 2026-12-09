@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import os
 import sys
-from collections.abc import AsyncIterator, Callable
+import uuid
+from collections.abc import AsyncIterator, Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +23,11 @@ from tests.helpers.certs import CertBundle, make_cert  # noqa: E402
 from tests.helpers.servers import HttpTargetServer  # noqa: E402
 
 SettingsFactory = Callable[..., Settings]
+
+# Database tests run on SQLite by default. Point PROXYHUNTER_TEST_DATABASE_URL at a
+# PostgreSQL database (postgresql+psycopg://user@host/db) to run them there instead; every
+# test then gets its own schema, dropped afterwards.
+TEST_DATABASE_URL = os.environ.get("PROXYHUNTER_TEST_DATABASE_URL", "").strip()
 
 # Property-based tests: no per-example deadline (shared CI runners and Windows are slow to
 # start); HYPOTHESIS_PROFILE=thorough runs 20x more examples for local deep checks.
@@ -55,12 +61,35 @@ def registry() -> ProtocolRegistry:
 
 
 @pytest.fixture
-def make_settings(tmp_path: Path) -> SettingsFactory:
+def database_url(tmp_path: Path) -> Iterator[str]:
+    """URL of an empty database: a SQLite file, or an isolated PostgreSQL schema."""
+    if not TEST_DATABASE_URL:
+        yield f"sqlite:///{(tmp_path / 'proxyhunter-test.db').as_posix()}"
+        return
+    from sqlalchemy import create_engine, text
+    from sqlalchemy.engine import make_url
+
+    schema = f"test_{uuid.uuid4().hex[:16]}"
+    admin = create_engine(TEST_DATABASE_URL)
+    try:
+        with admin.begin() as connection:
+            connection.execute(text(f'CREATE SCHEMA "{schema}"'))
+        url = make_url(TEST_DATABASE_URL).update_query_dict({"options": f"-csearch_path={schema}"})
+        yield url.render_as_string(hide_password=False)
+    finally:
+        with admin.begin() as connection:
+            connection.execute(text("SET LOCAL lock_timeout = '15s'"))
+            connection.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
+        admin.dispose()
+
+
+@pytest.fixture
+def make_settings(tmp_path: Path, database_url: str) -> SettingsFactory:
     """Settings suited for local tests (private addresses allowed, fast timeouts)."""
 
     def factory(**overrides: Any) -> Settings:
         data: dict[str, Any] = {
-            "database": {"url": f"sqlite:///{(tmp_path / 'proxyhunter-test.db').as_posix()}"},
+            "database": {"url": database_url},
             "security": {
                 "allow_private_addresses": True,
                 "enforce_source_allowlist": False,

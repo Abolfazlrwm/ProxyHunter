@@ -28,8 +28,8 @@ NOW = datetime(2026, 1, 15, 12, 0, tzinfo=UTC)
 
 
 @pytest.fixture
-def repo() -> Iterator[ProxyRepository]:
-    database = Database(DatabaseSettings(url="sqlite:///:memory:"))
+def repo(database_url: str) -> Iterator[ProxyRepository]:
+    database = Database(DatabaseSettings(url=database_url))
     database.create_schema()
     yield ProxyRepository(database)
     database.dispose()

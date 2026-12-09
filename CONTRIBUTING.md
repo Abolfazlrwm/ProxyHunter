@@ -28,6 +28,20 @@ export PROXYHUNTER_XRAY_BIN=/path/to/xray   # or place the binary in .tools/xray
 make interop
 ```
 
+Database tests use SQLite unless `PROXYHUNTER_TEST_DATABASE_URL` points at PostgreSQL; then every
+database, API, pipeline and publishing test runs there (one schema per test, dropped afterwards) and
+`tests/integration/test_postgresql.py` upgrades a database created by the released v1.0.0 code
+(needs the `v1.0.0` tag locally):
+
+```bash
+docker run --rm -d -p 5432:5432 -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=proxyhunter postgres:17-alpine
+export PROXYHUNTER_TEST_DATABASE_URL=postgresql+psycopg://postgres@localhost:5432/proxyhunter
+pytest
+```
+
+Property-based tests (Hypothesis) run 100 examples per property; `HYPOTHESIS_PROFILE=thorough pytest
+tests/unit/test_properties.py` runs 2,000.
+
 ## Project layout
 
 | Package | Responsibility |
@@ -67,6 +81,8 @@ make interop
 * `tests/integration` - local servers on `127.0.0.1` (SOCKS5, HTTP, Trojan, VLESS, VMess, Shadowsocks,
   MTProxy, fake Telegram DC), pipeline, API and CLI.
 * `tests/interop` - optional, against Xray-core.
+* `tests/unit/test_properties.py` - property-based tests (generated share links, hostile documents,
+  redaction, network policy); add a property when a parser or policy gains a new invariant.
 * Public-internet tests are not part of the suite; mark any such test with `@pytest.mark.network`.
 * Security fixes come with a regression test (see `tests/unit/test_extractor.py` for hostile
   documents and `tests/integration/test_api.py` for exposure rules).

@@ -6,6 +6,11 @@ approximation of the old schema.
 
     python scripts/generate_schema_fixture.py --ref v1.0.0 --output tests/fixtures/proxyhunter_v1.sql
 
+``--database-url`` writes the sample database into any SQLAlchemy database instead (the
+PostgreSQL test job upgrades a v1.0.0 database created this way):
+
+    python scripts/generate_schema_fixture.py --ref v1.0.0 --database-url postgresql+psycopg://...
+
 The sample configurations use documentation address ranges (RFC 5737) and are never
 contacted or published.
 """
@@ -43,8 +48,8 @@ FIXTURE_URIS = [
 ]
 
 
-def generate(database_path: Path, source_root: Path) -> None:
-    """Create the sample database with the package found in ``source_root``."""
+def generate(database_url: str, source_root: Path) -> None:
+    """Create the sample database at ``database_url`` with the package in ``source_root``."""
     import proxyhunter
     from proxyhunter.core.config import DatabaseSettings, ScoringSettings, SourceDefinition
     from proxyhunter.core.dedup import Deduplicator
@@ -60,7 +65,7 @@ def generate(database_path: Path, source_root: Path) -> None:
     if source_root.resolve() not in package_dir.parents:
         raise SystemExit(f"imported the wrong package: {package_dir}")
 
-    database = Database(DatabaseSettings(url=f"sqlite:///{database_path.as_posix()}"))
+    database = Database(DatabaseSettings(url=database_url))
     database.create_schema()
     repository = ProxyRepository(database, history_days=30)
     registry = create_default_registry()
@@ -129,21 +134,38 @@ def generate(database_path: Path, source_root: Path) -> None:
     database.dispose()
 
 
-def build(ref: str, output: Path) -> None:
-    """Extract ``ref`` from git, generate the database with it and dump it as SQL."""
+def resolve_commit(ref: str) -> str:
+    """Full commit hash of ``ref``.
+
+    Raises:
+        SystemExit: if git is missing, the ref is malformed or does not exist.
+    """
     git = shutil.which("git")
     if git is None:
         raise SystemExit("git executable not found")
     if not _REF_RE.fullmatch(ref):
         raise SystemExit(f"invalid git ref: {ref!r}")
     # Fixed executable and validated arguments, no shell involved.
-    commit = subprocess.run(  # noqa: S603
-        [git, "rev-parse", "--verify", f"{ref}^{{commit}}"],
+    completed = subprocess.run(  # noqa: S603
+        [git, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"],
         cwd=REPO_ROOT,
-        check=True,
+        check=False,
         capture_output=True,
         text=True,
-    ).stdout.strip()
+    )
+    if completed.returncode != 0:
+        raise SystemExit(f"git ref {ref!r} not found (fetch the release tag first)")
+    return completed.stdout.strip()
+
+
+def create_release_database(ref: str, database_url: str) -> str:
+    """Create the sample database at ``database_url`` with the code of release ``ref``.
+
+    Returns:
+        The commit the database was generated from.
+    """
+    commit = resolve_commit(ref)
+    git = shutil.which("git") or "git"
     with tempfile.TemporaryDirectory(prefix="proxyhunter-fixture-") as temp:
         temp_dir = Path(temp)
         archive = temp_dir / "source.zip"
@@ -155,19 +177,20 @@ def build(ref: str, output: Path) -> None:
         source_root = temp_dir / "source"
         with zipfile.ZipFile(archive) as bundle:
             bundle.extractall(source_root)
-        database_path = temp_dir / "fixture.db"
         env = {**os.environ, "PYTHONPATH": str(source_root)}
         subprocess.run(  # noqa: S603 - re-runs this script with the interpreter running it
-            [
-                sys.executable,
-                str(Path(__file__).resolve()),
-                "--generate",
-                str(database_path),
-                str(source_root),
-            ],
+            [sys.executable, str(Path(__file__).resolve()), "--generate", database_url, str(source_root)],
             check=True,
             env=env,
         )
+    return commit
+
+
+def build(ref: str, output: Path) -> None:
+    """Generate the sample database with ``ref`` in SQLite and dump it as SQL."""
+    with tempfile.TemporaryDirectory(prefix="proxyhunter-fixture-db-") as temp:
+        database_path = Path(temp) / "fixture.db"
+        commit = create_release_database(ref, f"sqlite:///{database_path.as_posix()}")
         connection = sqlite3.connect(database_path)
         try:
             statements = list(connection.iterdump())
@@ -186,10 +209,19 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--ref", default="v1.0.0", help="git ref of the release (default: v1.0.0)")
     parser.add_argument("--output", type=Path, default=Path("tests/fixtures/proxyhunter_v1.sql"))
-    parser.add_argument("--generate", nargs=2, metavar=("DATABASE", "SOURCE_ROOT"), help=argparse.SUPPRESS)
+    parser.add_argument(
+        "--database-url", help="create the sample database in this SQLAlchemy database instead of a dump"
+    )
+    parser.add_argument(
+        "--generate", nargs=2, metavar=("DATABASE_URL", "SOURCE_ROOT"), help=argparse.SUPPRESS
+    )
     args = parser.parse_args()
     if args.generate:
-        generate(Path(args.generate[0]), Path(args.generate[1]))
+        generate(args.generate[0], Path(args.generate[1]))
+        return
+    if args.database_url:
+        commit = create_release_database(args.ref, args.database_url)
+        print(f"created the {args.ref} ({commit[:12]}) sample database")
         return
     build(args.ref, args.output)
 

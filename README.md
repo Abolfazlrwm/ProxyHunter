@@ -100,7 +100,7 @@ through a pipeline:
 | Fair scheduling | a share of every run re-verifies working configurations, untested ones are tested round-robin across protocols, offline ones are retried with exponential backoff |
 | Telegram | MTProto (simple, `dd` secure, `ee` fake-TLS with HMAC-verified ServerHello) and SOCKS5 proxies verified against a Telegram DC; only data-center-verified proxies are published as Telegram proxies, with `t.me` and `tg://` links |
 | Scoring | transparent model v2: configurable weights, lifetime reliability, expiry factor, stored explanation (points per component) and confidence level; categories Excellent / Good / Average / Poor / Offline |
-| Storage | SQLAlchemy 2 (SQLite by default, PostgreSQL-ready), versioned migrations with backup (`migrate`), test history with retention, pruning of dead entries |
+| Storage | SQLAlchemy 2 (SQLite by default, PostgreSQL tested in CI), versioned migrations with backup (`migrate`), test history with retention, pruning of dead entries |
 | Publishing | text, JSON and base64 subscription files, protocol-specific files, statistics, publication policies (quality threshold, max age, trusted/untrusted/excluded/private sources, protocol-verified only), whole-output validation before writing, `manifest.json` with SHA-256 checksums |
 | API & UI | optional read-only FastAPI service (credential-free by default) with listings, details, history, status, search, pagination and rate limiting; dependency-free dark dashboard with failure and latency charts and a searchable proxy table, also on GitHub Pages |
 | Security | SSRF protection, private/loopback blocking, DNS-rebinding protection, URL validation, source allowlist, redirect re-validation, plugin gating, concurrency/resource limits, secret redaction, hash-pinned dependencies |
@@ -403,7 +403,7 @@ sources:
 
 | Workflow | Trigger | What it does |
 | --- | --- | --- |
-| [CI](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/ci.yml) | push (`main`, `develop`) / pull request | Ruff lint + format check, mypy, actionlint, `pip-audit` on both lock files, dependency review (PRs), pytest on Linux (3.12, 3.13) and Windows (3.13) with a coverage gate and JUnit/coverage reports, Xray-core interoperability tests |
+| [CI](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/ci.yml) | push (`main`, `develop`) / pull request | Ruff lint + format check, mypy, actionlint, `pip-audit` on both lock files, dependency review (PRs), pytest on Linux (3.12, 3.13) and Windows (3.13) with a coverage gate and JUnit/coverage reports, the database tests on PostgreSQL 17 (including an upgrade of a v1.0.0 database), Xray-core interoperability tests |
 | [CodeQL](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/codeql.yml) | push / pull request / weekly | static analysis of Python, the dashboard JavaScript and the workflows |
 | [Update proxies](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/update-proxies.yml) | every 6 hours (full), every 6 hours offset by 3 h (validation only), manual | migrate → collect → validate/test → deduplicate/score → publish → statistics → commit `results/` when changed; manual runs can be dry runs (`publish: false`) |
 | [Results freshness](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/freshness.yml) | twice a day, manual | fails (and notifies) when the published results are older than `PROXYHUNTER_MAX_RESULTS_AGE_HOURS` (18) |
