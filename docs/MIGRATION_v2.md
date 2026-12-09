@@ -21,9 +21,11 @@ keep the 1.x behaviour where that is safe.
    verification are recomputed with the new model.
 
 The migration is additive (new columns, indexes and a backfill of the private-source flag); it is
-tested against a database produced by the released 1.0.0 code
-(`tests/fixtures/proxyhunter_v1.sql`). Running an older ProxyHunter against an upgraded
-database keeps working, because no column was removed or renamed.
+tested against databases produced by the released 1.0.0 and 2.0.0-rc.1 code
+(`tests/fixtures/proxyhunter_v1.sql`, `tests/fixtures/proxyhunter_v2.sql`) on SQLite and against a
+1.0.0 database on PostgreSQL 16 and 17. Running an older ProxyHunter against an upgraded database
+keeps working, because no column was removed or renamed. Databases created by 2.0.0-rc.1 (schema
+version 2) are upgraded to version 3 the same way (one new column, `sources.last_rejected`).
 
 ## Behaviour changes
 
@@ -43,6 +45,12 @@ database keeps working, because no column was removed or renamed.
 ```yaml
 database:
   backup_before_migration: true
+collection:                       # 2.0.0-rc.2
+  failure_cooldown_after: 3
+  failure_cooldown_hours: 6
+  failure_cooldown_max_hours: 48
+api:                              # 2.0.0-rc.2
+  trusted_proxy_count: 1
 testing:
   working_retest_share: 0.25
 scoring:
@@ -61,4 +69,5 @@ See [configuration.md](configuration.md) for the full reference.
 * CLI: `migrate [--check]` (`init-db` is an alias).
 * API: `GET /api/v1/proxies/{id}`, `GET /api/v1/proxies/{id}/history`, `GET /api/v1/status`,
   `q` host search on listings, `confidence` on listed items - see [api.md](api.md).
-* Statistics: `failures` (failure kinds per protocol) and `private_sources`.
+* Statistics: `failures` (failure kinds per protocol) and `private_sources`; per source
+  `cooldown_until`, `last_invalid_count` and `last_rejected` (2.0.0-rc.2).

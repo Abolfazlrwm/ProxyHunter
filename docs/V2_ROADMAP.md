@@ -6,7 +6,8 @@ nothing is copied from earlier reports. Work happens on the `develop` branch; `m
 `v1.0.0` release stay untouched until a reviewed pull request is merged.
 
 Status legend: **done** = implemented, tested and committed on `develop`; **issue** = tracked as a
-GitHub issue for a later release. Status as of `v2.0.0-rc.1` preparation (2026-12-09).
+GitHub issue for a later release. Status as of `v2.0.0-rc.2` preparation (2026-12-10); the review
+between rc.1 and rc.2 is summarised in section 6.
 
 ## 1. Audit summary
 
@@ -84,8 +85,8 @@ P0 = required for `v2.0.0-rc.1`, P1 = should be in 2.0 if time allows, P2 = late
 | P1 | Dashboard proxy table with search/filter/pagination, latency and failure charts (T4) | 5 | done (incl. B9) |
 | P1 | Reproducible benchmarks v1 vs v2 (T8) | 4 | done (runner workflow) |
 | P1 | Stale-results watchdog / alert (B6) | 7 | done (effective once merged to `main`; #6) |
-| P2 | Source cooldown after repeated failures; categorised parser errors per source | 3 | issue #5 |
-| P2 | PostgreSQL CI job (service container) | 7 | issue #2 |
+| P2 | Source cooldown after repeated failures; categorised parser errors per source | 3 | done in rc.2 (#5) |
+| P2 | PostgreSQL CI job (service container) | 7 | done in rc.2: PostgreSQL 16 + 17, v1 upgrade (#2) |
 | P2 | Validation of gRPC / xhttp transports and uTLS fingerprints | 3 | issue #3 |
 | P2 | Results on a dedicated branch so `main` can be protected by rulesets | 7 | issue #4 (repository settings: #7) |
 | P0 | Re-verification budget for working configurations (B7) | 3 | done |
@@ -119,3 +120,23 @@ P0 = required for `v2.0.0-rc.1`, P1 = should be in 2.0 if time allows, P2 = late
 | New score model changes published ordering | documented weights; explanation exposed so users can audit scores |
 | Workflow changes affect production schedules | schedules only run from `main`; `develop` runs are manual dry runs without commits |
 | Network-dependent tests become flaky | classification tests use local servers only; public-internet tests stay opt-in |
+
+## 6. Second review (rc.1 to rc.2)
+
+A second pass over the 2.0 code with exploratory fuzzing, 15 property-based tests (Hypothesis) and
+code reading. Every finding was reproduced first and is fixed on `develop` with a regression test
+that fails without the fix.
+
+| ID | Severity | Finding | Fix |
+| --- | --- | --- | --- |
+| B10 | high | B9 is live on the 1.0.0 GitHub Pages dashboard. | hotfix `1.0.1` for `main` (pull request #8), merged into `develop` |
+| B11 | high | A ~700-byte Clash document with nested YAML aliases in a proxy's `name` made extraction build gigabytes of text: one listed source could exhaust the pipeline's CPU and memory. The existing alias-bomb test did not reach this path. | alias-expanded size bounded while the document is composed; recursive aliases rejected |
+| B12 | high | One malformed structured entry (`sni: [a, b]`) discarded its whole document; `username: [x]` passed validation and aborted the entire collection run in the deduplicator. | explicit value conversion in the Clash / sing-box / SIP008 / JSON builders, `ProxyConfig.type_errors()` in validation, collector guard |
+| B13 | medium | YAML 1.1 coercion changed Clash credentials: `0123` → `83`, `1:30` → `90`, `yes` → `True`. | Clash scalars are loaded as text and converted per field |
+| B14 | medium | Offline configurations whose retest backoff had elapsed could be skipped indefinitely behind long-dead ones (fixed-size window filtered in Python). | backoff evaluated in SQL (`CASE` over failure counts) |
+| B15 | medium | With `api.trust_forwarded_headers` the rate limiter keyed clients by the left-most, client-controlled `X-Forwarded-For` entry: rotating a forged header bypassed the limit. | right-most entry, new `api.trusted_proxy_count` |
+| B16 | low | Re-raising a cached DNS failure grew its traceback for every configuration on the same host. | traceback reset on re-raise |
+
+Also in rc.2: source cooldown and rejected-link categories (#5), PostgreSQL 16/17 CI with a v1 upgrade
+(#2), cached host normalisation (validation 2.6x faster on repeated hosts), real screenshots, failure
+reasons in `stats`, tests for every SOCKS5 failure path and HTTP `CONNECT` tunnels.

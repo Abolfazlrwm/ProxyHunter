@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.0.0-rc.2] - 2026-12-10
+
+Second release candidate: findings of a second review (fuzzing, property-based tests, code reading)
+plus the source-health and PostgreSQL work planned for 2.0. The database schema moves to version 3
+(one additive column, upgraded automatically; SQLite files are backed up first).
+
 ### Security
 
 - Clash YAML subscriptions: alias ("billion laughs") expansion is now bounded while the document is
@@ -160,7 +166,8 @@ Initial stable release.
   never caches a database that may contain private-source data.
 - Bounded memory for WebSocket frames (2 MiB) and structured (YAML) documents (8 MiB).
 
-[Unreleased]: https://github.com/Abolfazlrwm/ProxyHunter/compare/v2.0.0-rc.1...develop
+[Unreleased]: https://github.com/Abolfazlrwm/ProxyHunter/compare/v2.0.0-rc.2...develop
+[2.0.0-rc.2]: https://github.com/Abolfazlrwm/ProxyHunter/releases/tag/v2.0.0-rc.2
 [2.0.0-rc.1]: https://github.com/Abolfazlrwm/ProxyHunter/releases/tag/v2.0.0-rc.1
 [1.0.1]: https://github.com/Abolfazlrwm/ProxyHunter/releases/tag/v1.0.1
 [1.0.0]: https://github.com/Abolfazlrwm/ProxyHunter/releases/tag/v1.0.0

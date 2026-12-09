@@ -47,8 +47,8 @@ curl -s "http://127.0.0.1:8000/api/v1/proxies/a5cd2be55c915452?history_limit=5"
 curl -s "http://127.0.0.1:8000/api/v1/status"
 ```
 
-Response of `/api/v1/proxies/{id}` (generated against a local test database with a documentation
-address; component list shortened):
+Response of `/api/v1/proxies/{id}` (2.0.0rc2, generated against a local test database holding one
+configuration on a documentation address and one recorded test result; component list shortened):
 
 ```json
 {
@@ -67,9 +67,9 @@ address; component list shortened):
   "latency_ms": 184.5,
   "jitter_ms": 6.2,
   "throughput_kbps": null,
-  "first_seen_at": "2026-12-09T21:13:15.816080Z",
-  "last_checked_at": "2026-12-09T21:13:15.816080Z",
-  "last_success_at": "2026-12-09T21:13:15.816080Z",
+  "first_seen_at": "2026-12-09T23:56:44.681577Z",
+  "last_checked_at": "2026-12-09T23:56:44.754855Z",
+  "last_success_at": "2026-12-09T23:56:44.754855Z",
   "sources": [
     "example-list"
   ],
@@ -85,7 +85,7 @@ address; component list shortened):
     "category": "excellent",
     "confidence": "low",
     "samples": 1,
-    "computed_at": "2026-12-09T21:13:15Z",
+    "computed_at": "2026-12-09T23:56:44Z",
     "components": {
       "success_rate": {
         "value": 0.8,
@@ -109,7 +109,7 @@ address; component list shortened):
   },
   "history": [
     {
-      "tested_at": "2026-12-09T21:13:15.816080Z",
+      "tested_at": "2026-12-09T23:56:44.754855Z",
       "success": true,
       "stage": "complete",
       "validation_level": "protocol",
@@ -130,8 +130,8 @@ Response of `/api/v1/status` from the same database:
 
 ```json
 {
-  "version": "2.0.0rc1",
-  "schema_version": 2,
+  "version": "2.0.0rc2",
+  "schema_version": 3,
   "totals": {
     "pending": 0,
     "working": 1,
@@ -145,8 +145,8 @@ Response of `/api/v1/status` from the same database:
   "validation": {
     "kind": "test",
     "status": "success",
-    "started_at": "2026-12-09T21:13:15.874551Z",
-    "finished_at": "2026-12-09T21:13:15.882133Z",
+    "started_at": "2026-12-09T23:56:44.714888Z",
+    "finished_at": "2026-12-09T23:56:44.814382Z",
     "summary": {
       "selected": 1,
       "tested": 1,
@@ -154,7 +154,7 @@ Response of `/api/v1/status` from the same database:
       "offline": 0,
       "invalid": 0,
       "untestable": 0,
-      "duration_s": 0.4,
+      "duration_s": 0.09,
       "failures": {}
     }
   },
