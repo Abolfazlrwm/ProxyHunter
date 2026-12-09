@@ -95,7 +95,11 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--host", help="bind address (default: api.host)")
     serve.add_argument("--port", type=int, help="port (default: api.port)")
 
-    sub.add_parser("init-db", help="create the database schema")
+    migrate = sub.add_parser("migrate", help="create or upgrade the database schema")
+    migrate.add_argument(
+        "--check", action="store_true", help="only report pending migrations (exit code 1 if any)"
+    )
+    sub.add_parser("init-db", help="create or upgrade the database schema (alias of migrate)")
     sub.add_parser("prune", help="apply data retention rules")
     return parser
 
@@ -324,11 +328,38 @@ def cmd_serve(settings: Settings, args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def cmd_init_db(settings: Settings, args: argparse.Namespace) -> int:
-    pipeline = _pipeline(settings)
-    pipeline.close()
-    print("database schema is up to date")
+def cmd_migrate(settings: Settings, args: argparse.Namespace) -> int:
+    from proxyhunter.database.engine import Database
+    from proxyhunter.database.migrations import LATEST_VERSION, pending_migrations, stored_version
+
+    database = Database(settings.database)
+    try:
+        if getattr(args, "check", False):
+            with database.engine.connect() as connection:
+                version = stored_version(connection)
+            pending = pending_migrations(version)
+            if version is None:
+                print(f"empty database; `migrate` will create schema version {LATEST_VERSION}")
+                return EXIT_FAILURE
+            for migration in pending:
+                print(f"pending: v{migration.version} - {migration.description}")
+            print(f"schema version {version}, latest {LATEST_VERSION}")
+            return EXIT_FAILURE if pending else EXIT_OK
+        report = database.create_schema()
+    finally:
+        database.dispose()
+    if report.created:
+        print(f"database schema created (version {report.to_version})")
+    elif report.applied:
+        print(f"database schema upgraded from version {report.from_version} to {report.to_version}")
+        if report.backup is not None:
+            print(f"backup of the previous database: {report.backup}")
+    else:
+        print(f"database schema is up to date (version {report.to_version})")
     return EXIT_OK
+
+
+cmd_init_db = cmd_migrate
 
 
 def cmd_prune(settings: Settings, args: argparse.Namespace) -> int:
@@ -350,6 +381,7 @@ COMMANDS: dict[str, Callable[[Settings, argparse.Namespace], int]] = {
     "sources": cmd_sources,
     "check": cmd_check,
     "serve": cmd_serve,
+    "migrate": cmd_migrate,
     "init-db": cmd_init_db,
     "prune": cmd_prune,
 }

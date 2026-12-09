@@ -27,6 +27,9 @@ data/
 *.db-journal
 *.db-wal
 *.db-shm
+*.sqlite
+*.sqlite3
+*.bak
 
 # Environment / private configuration
 .env

@@ -73,6 +73,9 @@ class DatabaseSettings(_Section):
     history_retention_days: int = Field(default=30, ge=1, le=3650)
     prune_offline_after_days: int = Field(default=14, ge=1, le=3650)
     prune_invalid_after_days: int = Field(default=3, ge=1, le=3650)
+    backup_before_migration: bool = Field(
+        default=True, description="copy a SQLite database file before upgrading its schema"
+    )
 
 
 class HttpSettings(_Section):

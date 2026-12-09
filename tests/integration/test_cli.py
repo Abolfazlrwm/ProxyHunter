@@ -100,3 +100,28 @@ async def test_cli_configuration_errors(tmp_path: Path, capsys: pytest.CaptureFi
     assert await run_cli("--config", str(bad), "stats") == 2
     with pytest.raises(SystemExit):
         main(["--version"])
+
+
+def test_cli_migrate_upgrades_a_v1_database(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    import sqlite3
+
+    fixture = Path(__file__).resolve().parent.parent / "fixtures" / "proxyhunter_v1.sql"
+    database = tmp_path / "legacy.db"
+    connection = sqlite3.connect(database)
+    connection.executescript(fixture.read_text(encoding="utf-8"))
+    connection.close()
+    config = tmp_path / "settings.yaml"
+    config.write_text(
+        yaml.safe_dump(
+            {"database": {"url": f"sqlite:///{database.as_posix()}"}, "logging": {"level": "WARNING"}}
+        ),
+        encoding="utf-8",
+    )
+    assert main(["--config", str(config), "migrate", "--check"]) == 1
+    assert "pending: v2" in capsys.readouterr().out
+    assert main(["--config", str(config), "migrate"]) == 0
+    output = capsys.readouterr().out
+    assert "upgraded from version 1 to 2" in output and "schema-v1.bak" in output
+    assert main(["--config", str(config), "migrate", "--check"]) == 0
+    assert main(["--config", str(config), "init-db"]) == 0
+    assert "up to date (version 2)" in capsys.readouterr().out

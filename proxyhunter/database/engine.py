@@ -15,7 +15,8 @@ from sqlalchemy.pool import StaticPool
 
 from proxyhunter.core.config import DatabaseSettings
 from proxyhunter.core.exceptions import StorageError
-from proxyhunter.database.models import SCHEMA_VERSION, Base, MetaRecord
+from proxyhunter.database.migrations import MigrationReport, migrate
+from proxyhunter.database.models import MetaRecord
 
 
 def _enable_sqlite_pragmas(dbapi_connection: Any, _record: Any) -> None:
@@ -52,16 +53,14 @@ class Database:
         self.engine = create_db_engine(settings)
         self._sessions = sessionmaker(self.engine, expire_on_commit=False)
 
-    def create_schema(self) -> None:
-        """Create tables if needed and record the schema version."""
+    def create_schema(self) -> MigrationReport:
+        """Create the schema or upgrade it to the latest version (see :mod:`.migrations`)."""
         try:
-            Base.metadata.create_all(self.engine)
-            with self.session() as session:
-                meta = session.get(MetaRecord, "schema_version")
-                if meta is None:
-                    session.add(MetaRecord(key="schema_version", value=str(SCHEMA_VERSION)))
+            return migrate(self.engine, backup=self.settings.backup_before_migration)
         except SQLAlchemyError as exc:
-            raise StorageError(f"cannot initialise database: {exc}") from exc
+            raise StorageError(f"cannot initialise or upgrade the database: {exc}") from exc
+
+    migrate = create_schema
 
     def schema_version(self) -> int | None:
         """Stored schema version, if any."""

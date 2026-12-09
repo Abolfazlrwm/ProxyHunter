@@ -21,12 +21,13 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    false,
 )
 from sqlalchemy.engine import Dialect
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from sqlalchemy.types import TypeDecorator
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2  # see proxyhunter.database.migrations
 
 
 class UTCDateTime(TypeDecorator[datetime]):
@@ -70,6 +71,7 @@ class SourceRecord(Base):
     trust: Mapped[str] = mapped_column(String(16), default="community")
     publish: Mapped[bool] = mapped_column(Boolean, default=True)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    private: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now, onupdate=_now)
     fetch_count: Mapped[int] = mapped_column(Integer, default=0)
@@ -121,13 +123,20 @@ class ProxyRecord(Base):
     consecutive_failures: Mapped[int] = mapped_column(Integer, default=0)
     expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     extra: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    # schema v2
+    failure_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    score_details: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    telegram_verified_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
 
     links: Mapped[list[ProxySourceLink]] = relationship(back_populates="proxy", cascade="all, delete-orphan")
     results: Mapped[list[TestResultRecord]] = relationship(
         back_populates="proxy", cascade="all, delete-orphan", passive_deletes=True
     )
 
-    __table_args__ = (Index("ix_proxies_status_score", "status", "quality_score"),)
+    __table_args__ = (
+        Index("ix_proxies_status_score", "status", "quality_score"),
+        Index("ix_proxies_protocol_status", "protocol", "status"),
+    )
 
 
 class ProxySourceLink(Base):
@@ -165,10 +174,14 @@ class TestResultRecord(Base):
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     successes: Mapped[int] = mapped_column(Integer, default=0)
     error: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    failure_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)  # schema v2
 
     proxy: Mapped[ProxyRecord] = relationship(back_populates="results")
 
-    __table_args__ = (Index("ix_test_results_proxy_time", "proxy_id", "tested_at"),)
+    __table_args__ = (
+        Index("ix_test_results_proxy_time", "proxy_id", "tested_at"),
+        Index("ix_test_results_failure_kind", "failure_kind"),
+    )
 
 
 class RunRecord(Base):

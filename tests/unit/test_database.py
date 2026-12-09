@@ -18,6 +18,7 @@ from proxyhunter.core.models import (
 from proxyhunter.core.scoring import QualityScorer
 from proxyhunter.core.validator import PolicyVerdict
 from proxyhunter.database.engine import Database
+from proxyhunter.database.models import SCHEMA_VERSION
 from proxyhunter.database.repository import ProxyQuery, ProxyRepository, SourcePolicy
 from proxyhunter.protocols.registry import ProtocolRegistry
 from proxyhunter.sources.collector import SourceRunResult
@@ -57,7 +58,7 @@ def result(fingerprint: str, success: bool, when: datetime, latency: float = 250
 
 
 def test_schema_version(repo: ProxyRepository) -> None:
-    assert repo.db.schema_version() == 1
+    assert repo.db.schema_version() == SCHEMA_VERSION
     assert repo.db.ping()
 
 
