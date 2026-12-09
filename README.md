@@ -507,19 +507,42 @@ Response generated against a local test database (documentation address):
 
 The dashboard is published at **<https://abolfazlrwm.github.io/ProxyHunter/>** after each update and is also served locally by
 `python main.py serve` at <http://127.0.0.1:8000/>. It shows totals, working/offline counts, protocol
-distribution, quality categories, Telegram statistics, average latency, source reliability, the last
-collection time and historical reliability. It is a static page without third-party scripts (strict
+distribution, quality categories, Telegram statistics, average latency, failure reasons, latency per
+protocol, a searchable, sortable and paginated proxy table, source reliability, the last collection time
+and historical reliability. It is a static page without third-party scripts (strict
 Content-Security-Policy) and never displays links or credentials.
 
 ![ProxyHunter dashboard](docs/images/dashboard.png)
 
-*The live dashboard on [GitHub Pages](https://abolfazlrwm.github.io/ProxyHunter/) after the first
-automated update run (2026-12-09); the numbers change with every run.*
+*The 2.0 dashboard showing the published results of a real pipeline run (develop dry run
+[48414256448](https://github.com/Abolfazlrwm/ProxyHunter/actions/runs/48414256448), 2026-12-09 21:56 UTC:
+12 public sources, 22,498 unique configurations, 3,000 tested in that run). The numbers change with every
+run.*
 
-<!-- Screenshot placeholders: replace with captures from your own deployment. -->
-| API documentation (`/docs`) | Command line |
-| --- | --- |
-| ![API documentation screenshot placeholder](docs/images/api-docs-placeholder.svg) | ![CLI screenshot placeholder](docs/images/cli-placeholder.svg) |
+The interactive API documentation is served at `/docs` (OpenAPI schema at `/openapi.json`):
+
+![ProxyHunter API documentation](docs/images/api-docs.png)
+
+`python main.py stats` after the same run (copied from the job log):
+
+```text
+ProxyHunter 2.0.0rc1 statistics (2026-12-09T21:56:23Z)
+  discovered 22498  working 1392  offline 6905  pending 14132  invalid 69  expired 0  untestable 0
+  latency avg 1316.5 ms, median 1101.5 ms
+  protocols:
+    vmess        total    6842  working    505  avg 589.6 ms
+    socks5       total    6283  working     39  avg 3076.6 ms
+    vless        total    4176  working    320  avg 942.1 ms
+    shadowsocks  total    2697  working     46  avg 1190.9 ms
+    http         total    1070  working    131  avg 4466.9 ms
+    trojan       total    1000  working     12  avg 865.2 ms
+    mtproto      total     430  working    339  avg 1366.0 ms
+  telegram: 339 working / 430 total (MTProto 339, SOCKS5 0)
+  quality:  excellent 776  good 543  average 73  poor 0
+  last collection: 2026-12-09T21:54:28Z   last test: 2026-12-09T21:56:20Z
+```
+
+Newer versions add a `failures:` line (for example `failures: timeout 2779  unreachable 670 ...`).
 
 ## Output formats
 

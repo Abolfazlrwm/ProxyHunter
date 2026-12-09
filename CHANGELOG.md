@@ -33,6 +33,19 @@ All notable changes to this project are documented here. The format follows
 - Property-based tests (Hypothesis) for share-link round trips, hostile structured documents, secret
   redaction, the network policy and URL validation; `HYPOTHESIS_PROFILE=thorough` runs 2,000 examples
   per property.
+- CI job running the database, API, pipeline and publishing tests on PostgreSQL 17, including an
+  upgrade of a database created by the released v1.0.0 code (`PROXYHUNTER_TEST_DATABASE_URL`).
+- `stats` prints the failure reasons of non-working configurations.
+- Dashboard: latency points in the history chart and a written summary while only one day of history
+  exists.
+- Tests for every SOCKS5 negotiation failure, HTTP `CONNECT` tunnels, entry-point source plugins and the
+  MTProto handler.
+
+### Changed
+
+- `normalize_hostname` results are cached (validation 2.6x, parsing 1.7x faster on repeated hosts).
+- README screenshots are real captures (dashboard with the results of a pipeline run, API docs) and the
+  CLI example is real output; the placeholder images were removed.
 
 ## [2.0.0-rc.1] - 2026-12-09
 
