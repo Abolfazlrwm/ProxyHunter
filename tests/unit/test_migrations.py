@@ -105,7 +105,7 @@ def test_v1_database_upgrades_without_data_loss(tmp_path: Path) -> None:
     connection = sqlite3.connect(path)
     try:
         private = dict(connection.execute("SELECT name, private FROM sources").fetchall())
-        assert private == {"fixture-public": 0, "fixture-private": 0}  # server default for old rows
+        assert private == {"fixture-public": 0, "fixture-private": 1}  # backfilled from v1's location
         statuses = dict(connection.execute("SELECT protocol, status FROM proxies").fetchall())
         assert statuses["vless"] == "working" and statuses["trojan"] == "offline"
     finally:

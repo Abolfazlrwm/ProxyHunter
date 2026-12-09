@@ -111,3 +111,27 @@ async def test_full_pipeline(
     finally:
         for server in (socks, shadowsocks, mtproxy, data_center):
             await server.stop()
+
+
+async def test_publish_applies_source_flags_without_collecting(
+    make_settings: SettingsFactory, tmp_path: Path
+) -> None:
+    list_file = tmp_path / "configs.txt"
+    list_file.write_text("socks5://192.0.2.1:1080\n", encoding="utf-8")
+    settings = make_settings(
+        sources=[
+            {"name": "visible-list", "type": "file", "path": str(list_file)},
+            {"name": "hidden-feed", "type": "file", "path": str(list_file), "private": True},
+        ]
+    )
+    pipeline = Pipeline(settings)
+    try:
+        pipeline.publish()  # never collected: the private flag still comes from the configuration
+        output = Path(settings.publishing.output_dir)
+        statistics = json.loads((output / "statistics.json").read_text(encoding="utf-8"))
+        assert statistics["private_sources"] == 1
+        assert all("hidden-feed" not in path.read_text(encoding="utf-8") for path in output.iterdir())
+        rows = {row["name"]: row for row in pipeline.repository.source_rows()}
+        assert rows["hidden-feed"]["private"] is True and rows["hidden-feed"]["location"] == "private"
+    finally:
+        pipeline.close()

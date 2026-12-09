@@ -88,6 +88,22 @@ class Pipeline:
             self.registry, EndpointPolicy.from_settings(settings.security, settings.testing.policy)
         )
 
+    # ------------------------------------------------------------------ sources
+
+    def sync_sources(self) -> dict[str, int]:
+        """Store the configured source definitions (trust, publish and private flags).
+
+        Runs before every command so a source that was marked private or unpublished in
+        the configuration is treated accordingly even without a new collection.
+        """
+        locations: dict[str, str] = {}
+        for definition in self.settings.sources:
+            try:
+                locations[definition.name] = create_source(definition, self.settings).public_location()
+            except ProxyHunterError:
+                locations[definition.name] = "private" if definition.private else ""
+        return self.repository.sync_sources(self.settings.sources, locations)
+
     # ------------------------------------------------------------------ collect
 
     async def collect(
@@ -114,13 +130,7 @@ class Pipeline:
         definitions = self.settings.enabled_sources()
         if only:
             definitions = [definition for definition in self.settings.sources if definition.name in set(only)]
-        locations: dict[str, str] = {}
-        for definition in self.settings.sources:
-            try:
-                locations[definition.name] = create_source(definition, self.settings).public_location()
-            except ProxyHunterError:
-                locations[definition.name] = ""
-        source_ids = self.repository.sync_sources(self.settings.sources, locations)
+        source_ids = self.sync_sources()
         collector = collector or Collector(self.settings, self.registry, logger=self.log)
         report = await collector.collect(definitions)
         self.repository.record_source_runs(report.sources)
@@ -154,6 +164,7 @@ class Pipeline:
         tester: ConnectivityTester | None = None,
     ) -> TestSummary:
         """Test stored configurations according to the retest policy."""
+        self.sync_sources()
         run_id = self.repository.start_run("test")
         try:
             summary = await self._test(limit=limit, protocols=protocols, tester=tester)
@@ -263,6 +274,7 @@ class Pipeline:
 
     def publish(self) -> PublishReport:
         """Write the output files."""
+        self.sync_sources()
         run_id = self.repository.start_run("publish")
         try:
             report = Publisher(self.settings, self.repository, self.registry, logger=self.log).publish()
@@ -284,6 +296,7 @@ class Pipeline:
         self, *, skip_collect: bool = False, skip_test: bool = False, limit: int | None = None
     ) -> dict[str, Any]:
         """Full pipeline: collect, test, publish."""
+        self.sync_sources()
         run_id = self.repository.start_run("run")
         result: dict[str, Any] = {}
         status = "success"

@@ -147,6 +147,10 @@ def _upgrade_to_v2(connection: Connection) -> None:
         "sources",
         Column("private", Boolean, nullable=False, server_default=false()),
     )
+    # v1 did not store the private flag but replaced the location of private sources by
+    # the literal "private"; backfill so they stay hidden before the next config sync.
+    sources = Table("sources", MetaData(), Column("private", Boolean), Column("location", String))
+    connection.execute(sources.update().where(sources.c.location == "private").values(private=True))
     add_index(connection, "proxies", "ix_proxies_protocol_status", ["protocol", "status"])
     add_index(connection, "test_results", "ix_test_results_failure_kind", ["failure_kind"])
 
