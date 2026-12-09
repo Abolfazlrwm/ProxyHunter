@@ -14,10 +14,10 @@ import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import timedelta
-from pathlib import Path
+from pathlib import Path as FilePath
 from typing import Annotated, Any
 
-from fastapi import APIRouter, FastAPI, HTTPException, Query, Request
+from fastapi import APIRouter, FastAPI, HTTPException, Path, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -28,9 +28,14 @@ from proxyhunter.api.schemas import (
     ConfigOut,
     ConfigPage,
     HealthOut,
+    HistoryPointOut,
     ListedStatus,
+    ProxyDetailOut,
+    RunStatusOut,
+    ScoreExplanationOut,
     SortField,
     SortOrder,
+    StatusOut,
     TelegramPage,
     TelegramProxyOut,
 )
@@ -39,6 +44,7 @@ from proxyhunter.core.logging import get_logger
 from proxyhunter.core.models import Protocol, ProxyStatus, QualityCategory, ValidationLevel
 from proxyhunter.core.publisher import Publisher
 from proxyhunter.core.ratelimit import KeyedRateLimiter
+from proxyhunter.core.scoring import DISCLAIMER
 from proxyhunter.core.stats import StatisticsService
 from proxyhunter.core.utils import utcnow
 from proxyhunter.database.engine import Database
@@ -46,7 +52,7 @@ from proxyhunter.database.repository import ProxyQuery, ProxyRepository, ProxyVi
 from proxyhunter.protocols.registry import create_default_registry
 
 log = get_logger(__name__)
-DASHBOARD_DIR = Path(__file__).resolve().parent.parent / "dashboard" / "static"
+DASHBOARD_DIR = FilePath(__file__).resolve().parent.parent / "dashboard" / "static"
 STATS_TTL_SECONDS = 15.0
 
 
@@ -154,6 +160,7 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
             last_checked_at=view.last_checked_at,
             last_success_at=view.last_success_at,
             sources=view.public_source_names(source_policy()),
+            confidence=(view.score_details or {}).get("confidence"),
         )
 
     def paginate(query: ProxyQuery, page: int, page_size: int) -> tuple[list[ProxyView], int, int]:
@@ -164,6 +171,9 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
 
     PageParam = Annotated[int, Query(ge=1, le=100_000, description="1-based page number")]
     SizeParam = Annotated[int, Query(ge=1, le=api.max_page_size, description="items per page")]
+    SearchParam = Annotated[
+        str | None, Query(min_length=1, max_length=64, description="host contains (case-insensitive)")
+    ]
 
     def list_configs(
         statuses: list[ProxyStatus],
@@ -178,6 +188,7 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
         order: SortOrder,
         page: int,
         page_size: int,
+        search: str | None = None,
     ) -> ConfigPage:
         if source is not None and source not in repository.disclosed_source_names(source_policy()):
             return ConfigPage(items=[], total=0, page=page, page_size=page_size, pages=0)
@@ -188,6 +199,7 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
         query.max_latency_ms = max_latency_ms
         query.source = source
         query.telegram = telegram
+        query.search = search
         query.sort = sort.value
         query.descending = order is SortOrder.DESC
         items, total, pages = paginate(query, page, page_size)
@@ -247,6 +259,7 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
         max_latency_ms: Annotated[float | None, Query(gt=0)] = None,
         source: Annotated[str | None, Query(max_length=64)] = None,
         telegram: bool | None = None,
+        q: SearchParam = None,
         sort: SortField = SortField.SCORE,
         order: SortOrder = SortOrder.DESC,
         page: PageParam = 1,
@@ -270,6 +283,7 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
             order=order,
             page=page,
             page_size=page_size,
+            search=q,
         )
 
     @router.get("/configs/working", response_model=ConfigPage, tags=["configs"])
@@ -280,6 +294,7 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
         max_latency_ms: Annotated[float | None, Query(gt=0)] = None,
         source: Annotated[str | None, Query(max_length=64)] = None,
         telegram: bool | None = None,
+        q: SearchParam = None,
         sort: SortField = SortField.SCORE,
         order: SortOrder = SortOrder.DESC,
         page: PageParam = 1,
@@ -299,6 +314,7 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
             order=order,
             page=page,
             page_size=page_size,
+            search=q,
         )
 
     @router.get("/configs/{protocol}", response_model=ConfigPage, tags=["configs"])
@@ -307,6 +323,7 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
         category: QualityCategory | None = None,
         min_score: Annotated[float | None, Query(ge=0, le=100)] = None,
         max_latency_ms: Annotated[float | None, Query(gt=0)] = None,
+        q: SearchParam = None,
         sort: SortField = SortField.SCORE,
         order: SortOrder = SortOrder.DESC,
         page: PageParam = 1,
@@ -326,6 +343,7 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
             order=order,
             page=page,
             page_size=page_size,
+            search=q,
         )
 
     @router.get("/telegram-proxies", response_model=TelegramPage, tags=["telegram"])
@@ -340,6 +358,7 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
         """Working Telegram MTProto and SOCKS5 proxies."""
         query = base_query([ProxyStatus.WORKING])
         query.telegram = True
+        query.telegram_verified = True
         query.protocols = [Protocol(type)] if type else [Protocol.MTPROTO, Protocol.SOCKS5]
         query.max_latency_ms = max_latency_ms
         query.sort = sort.value
@@ -367,6 +386,129 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
             page=page,
             page_size=page_size,
             pages=pages,
+        )
+
+    # ------------------------------------------------------------ details / status
+
+    ProxyIdParam = Annotated[
+        str, Path(pattern="^[0-9a-f]{16}$", description="proxy id: first 16 hex digits of the fingerprint")
+    ]
+    LISTABLE = (ProxyStatus.WORKING, ProxyStatus.PENDING, ProxyStatus.OFFLINE)
+
+    def visible_proxy(proxy_id: str) -> ProxyView:
+        view = repository.find_by_public_id(proxy_id)
+        if view is None or view.status not in LISTABLE or not publisher.source_allowed(view):
+            raise HTTPException(status_code=404, detail="proxy not found")
+        return view
+
+    def history_points(view: ProxyView, limit: int) -> list[HistoryPointOut]:
+        if limit <= 0:
+            return []
+        return [
+            HistoryPointOut(
+                tested_at=row["tested_at"],
+                success=bool(row["success"]),
+                stage=row["stage"],
+                validation_level=row["validation_level"],
+                failure_kind=row.get("failure_kind"),
+                latency_ms=row["latency_ms"],
+                jitter_ms=row["jitter_ms"],
+                attempts=int(row["attempts"] or 0),
+                successes=int(row["successes"] or 0),
+            )
+            for row in repository.proxy_history(view.fingerprint, limit)
+        ]
+
+    @router.get("/proxies/{proxy_id}", response_model=ProxyDetailOut, tags=["configs"])
+    def proxy_detail(
+        proxy_id: ProxyIdParam,
+        history_limit: Annotated[int, Query(ge=0, le=100, description="recent tests to include")] = 20,
+    ) -> ProxyDetailOut:
+        """One configuration with its score explanation and recent test history."""
+        view = visible_proxy(proxy_id)
+        now = utcnow()
+        exposable = api.expose_config_uris and (
+            (view.status is ProxyStatus.WORKING and publisher.is_publishable_working(view, now))
+            or (view.status is ProxyStatus.PENDING and publisher.source_allowed(view))
+        )
+        listed = to_config(view, 1).model_dump()
+        listed["uri"] = publisher.render_uri(view, 1) if exposable else None
+        details = view.score_details
+        return ProxyDetailOut(
+            **listed,
+            failure_kind=view.failure_kind,
+            telegram_verified=publisher.telegram_verified(view),
+            expires_at=view.expires_at,
+            check_count=view.check_count,
+            success_count=view.success_count,
+            score=ScoreExplanationOut.model_validate(details) if details else None,
+            history=history_points(view, history_limit),
+            disclaimer=DISCLAIMER,
+        )
+
+    @router.get("/proxies/{proxy_id}/history", response_model=list[HistoryPointOut], tags=["configs"])
+    def proxy_history(
+        proxy_id: ProxyIdParam, limit: Annotated[int, Query(ge=1, le=500)] = 100
+    ) -> list[HistoryPointOut]:
+        """Recent connectivity tests of one configuration (newest first)."""
+        return history_points(visible_proxy(proxy_id), limit)
+
+    RUN_SUMMARY_KEYS = {
+        "collect": (
+            "sources",
+            "failed_sources",
+            "discovered",
+            "duplicates",
+            "new",
+            "updated",
+            "invalid",
+            "expired",
+        ),
+        "test": (
+            "selected",
+            "tested",
+            "working",
+            "offline",
+            "invalid",
+            "untestable",
+            "duration_s",
+            "failures",
+        ),
+        "publish": ("files",),
+    }
+
+    def stage_status(section: str) -> RunStatusOut | None:
+        """Latest run that performed ``section`` (stand-alone command or a full ``run``)."""
+        for run in repository.recent_runs([section, "run"]):
+            details = run["details"]
+            if run["kind"] == "run":
+                if section not in details and run["status"] != "running":
+                    continue
+                details = details.get(section) or {}
+            # counts only: per-source error maps could name private sources
+            summary = {key: details[key] for key in RUN_SUMMARY_KEYS[section] if key in details}
+            return RunStatusOut(
+                kind=run["kind"],
+                status=run["status"],
+                started_at=run["started_at"],
+                finished_at=run["finished_at"],
+                summary=summary,
+            )
+        return None
+
+    @router.get("/status", response_model=StatusOut, tags=["system"])
+    def status() -> StatusOut:
+        """Latest collection, validation and publication runs."""
+        counts = repository.count_by_status()
+        totals = {state.value: int(counts.get(state.value, 0)) for state in ProxyStatus}
+        totals["discovered"] = sum(totals.values())
+        return StatusOut(
+            version=__version__,
+            schema_version=db.schema_version(),
+            totals=totals,
+            collection=stage_status("collect"),
+            validation=stage_status("test"),
+            publication=stage_status("publish"),
         )
 
     app.include_router(router)

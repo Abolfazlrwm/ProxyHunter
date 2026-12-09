@@ -212,3 +212,99 @@ def test_private_sources_are_never_disclosed(make_settings: SettingsFactory) -> 
             assert "secret-feed" not in client.get("/api/v1/sources").text
     finally:
         database.dispose()
+
+
+def test_proxy_details_history_and_status(client: TestClient) -> None:
+    working = client.get("/api/v1/configs/working", params={"sort": "latency", "order": "asc"}).json()[
+        "items"
+    ]
+    fastest = working[0]
+    detail = client.get(f"/api/v1/proxies/{fastest['id']}")
+    assert detail.status_code == 200
+    body = detail.json()
+    assert body["id"] == fastest["id"] and body["latency_ms"] == 120.0 and body["uri"]
+    assert body["failure_kind"] is None and body["check_count"] == 1 and body["success_count"] == 1
+    score = body["score"]
+    assert score["model"] == 2 and score["confidence"] == "low" and fastest["confidence"] == "low"
+    points = sum(component["points"] for component in score["components"].values())
+    assert abs(points - body["quality_score"]) <= 0.05
+    assert len(body["history"]) == 1 and body["history"][0]["success"] is True
+    assert "error" not in body["history"][0]
+    assert "privacy" in body["disclaimer"]
+    assert client.get(f"/api/v1/proxies/{fastest['id']}/history").json()[0]["validation_level"] == "protocol"
+    assert client.get(f"/api/v1/proxies/{fastest['id']}", params={"history_limit": 0}).json()["history"] == []
+
+    assert client.get("/api/v1/proxies/not-an-id").status_code == 422
+    assert client.get("/api/v1/proxies/0000000000000000").status_code == 404
+
+    status = client.get("/api/v1/status").json()
+    assert status["schema_version"] == 2 and status["totals"]["working"] == 5
+    assert status["collection"]["status"] == "success" and status["validation"] is None
+
+
+def test_failed_and_unpublishable_proxies_in_details(make_settings: SettingsFactory) -> None:
+    settings = make_settings()
+    database = seed(settings)
+    repo = ProxyRepository(database)
+    registry = create_default_registry()
+    shady = repo.get(registry.fingerprint(registry.parse("trojan://shady@1.0.0.6:443")))
+    offline = repo.get(registry.fingerprint(registry.parse("socks5://1.0.0.4:1080")))
+    try:
+        with TestClient(create_app(settings, database=database)) as client:
+            assert (
+                client.get(f"/api/v1/proxies/{shady.fingerprint[:16]}").status_code == 404
+            )  # untrusted only
+            detail = client.get(f"/api/v1/proxies/{offline.fingerprint[:16]}").json()
+            assert (
+                detail["status"] == "offline" and detail["uri"] is None and detail["failure_kind"] == "error"
+            )
+            assert detail["score"]["category"] == "offline" and detail["score"]["reason"]
+    finally:
+        database.dispose()
+
+
+def test_telegram_listing_requires_a_data_center_check(make_settings: SettingsFactory) -> None:
+    settings = make_settings(api={"expose_config_uris": True})
+    database = seed(settings)
+    repo = ProxyRepository(database)
+    registry = create_default_registry()
+    dedup = Deduplicator(registry)
+    now = utcnow()
+    for uri in ("tg://socks?server=1.0.0.20&port=1080", "tg://socks?server=1.0.0.21&port=1080"):
+        dedup.add(registry.parse(uri), "main", now)
+    found = dedup.results()
+    repo.upsert_discovered(found, now=now)
+    results = []
+    for index, item in enumerate(found):
+        results.append(
+            CheckResult(
+                fingerprint=item.fingerprint,
+                status=ProxyStatus.WORKING,
+                success=True,
+                stage=TestStage.COMPLETE,
+                level=ValidationLevel.PROTOCOL,
+                tested_at=now,
+                latency_ms=200.0,
+                attempts=3,
+                successes=3,
+                telegram_verified=index == 0,  # only the first one reached a Telegram DC
+            )
+        )
+    repo.save_test_results(results, QualityScorer(ScoringSettings()), now=now)
+    try:
+        with TestClient(create_app(settings, database=database)) as client:
+            items = client.get("/api/v1/telegram-proxies", params={"type": "socks5"}).json()["items"]
+            assert [item["host"] for item in items] == ["1.0.0.20"]
+            verified = client.get(f"/api/v1/proxies/{found[0].fingerprint[:16]}").json()
+            unverified = client.get(f"/api/v1/proxies/{found[1].fingerprint[:16]}").json()
+            assert verified["telegram_verified"] is True and unverified["telegram_verified"] is False
+    finally:
+        database.dispose()
+
+
+def test_host_search_is_literal(client: TestClient) -> None:
+    found = client.get("/api/v1/configs/working", params={"q": "1.0.0.1"}).json()
+    assert [item["host"] for item in found["items"]] == ["1.0.0.1"]
+    for wildcard in ("%", "_", "1.0.0._"):
+        assert client.get("/api/v1/configs", params={"q": wildcard}).json()["total"] == 0
+    assert client.get("/api/v1/configs", params={"q": "x" * 65}).status_code == 422

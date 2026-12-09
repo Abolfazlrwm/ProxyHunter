@@ -114,6 +114,77 @@
       </article>
     </section>
 
+    <section class="grid grid-two">
+      <article class="card">
+        <header class="card-header">
+          <h2>Failure reasons</h2>
+          <span class="hint">latest result of configurations that do not work</span>
+        </header>
+        <div id="failure-bars" class="bars bars-wide"></div>
+      </article>
+      <article class="card">
+        <header class="card-header">
+          <h2>Latency by protocol</h2>
+          <span class="hint">average of working configurations</span>
+        </header>
+        <div id="latency-bars" class="bars bars-wide"></div>
+      </article>
+    </section>
+
+    <section class="card" id="proxies-card">
+      <header class="card-header">
+        <h2>Proxies</h2>
+        <span class="hint" id="proxies-hint">&nbsp;</span>
+      </header>
+      <form class="toolbar" id="proxy-filters" autocomplete="off" role="search">
+        <input type="search" id="proxy-search" class="control" placeholder="Search host&hellip;" maxlength="64" aria-label="Search by host">
+        <select id="proxy-protocol" class="control" aria-label="Protocol">
+          <option value="">All protocols</option>
+          <option value="vmess">VMess</option>
+          <option value="vless">VLESS</option>
+          <option value="trojan">Trojan</option>
+          <option value="shadowsocks">Shadowsocks</option>
+          <option value="socks5">SOCKS5</option>
+          <option value="http">HTTP</option>
+          <option value="https">HTTPS</option>
+          <option value="mtproto">MTProto</option>
+        </select>
+        <select id="proxy-status" class="control" aria-label="Status">
+          <option value="working">Working</option>
+          <option value="pending">Untested</option>
+        </select>
+        <select id="proxy-sort" class="control" aria-label="Sort order">
+          <option value="score">Best score</option>
+          <option value="latency">Lowest latency</option>
+          <option value="last_checked">Recently checked</option>
+        </select>
+      </form>
+      <div class="table-wrap">
+        <table class="table" id="proxies-table">
+          <thead>
+            <tr>
+              <th scope="col">Protocol</th>
+              <th scope="col">Endpoint</th>
+              <th scope="col">Transport</th>
+              <th scope="col" class="num">Score</th>
+              <th scope="col">Confidence</th>
+              <th scope="col" class="num">Latency</th>
+              <th scope="col">Last checked</th>
+              <th scope="col">Sources</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="pager">
+        <button type="button" class="button" id="proxy-prev">Previous</button>
+        <span class="hint" id="proxy-page">&nbsp;</span>
+        <button type="button" class="button" id="proxy-next">Next</button>
+      </div>
+      <p class="hint notice">Share links are never displayed here. Public proxies are untrusted: operators can
+        monitor or modify traffic that is not end-to-end encrypted. A working status says nothing about privacy or security.</p>
+    </section>
+
     <section class="card">
       <header class="card-header">
         <h2>Sources</h2>

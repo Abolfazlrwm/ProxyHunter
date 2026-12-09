@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import Select, case, delete, func, or_, select, update
+from sqlalchemy import Select, and_, case, delete, func, or_, select, update
 from sqlalchemy.orm import Session, selectinload
 
 from proxyhunter.core.config import SourceDefinition
@@ -134,6 +134,8 @@ class ProxyQuery:
     max_latency_ms: float | None = None
     source: str | None = None
     telegram: bool | None = None
+    telegram_verified: bool | None = None
+    search: str | None = None
     source_policy: SourcePolicy | None = None
     verified_since: datetime | None = None
     require_level: str | None = None
@@ -759,6 +761,22 @@ class ProxyRepository:
             )
         if query.telegram is not None:
             stmt = stmt.where(ProxyRecord.is_telegram.is_(query.telegram))
+        if query.search:
+            # host substring only (never credentials); LIKE wildcards are escaped
+            escaped = query.search.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            stmt = stmt.where(func.lower(ProxyRecord.host).like(f"%{escaped}%", escape="\\"))
+        if query.telegram_verified:
+            # MTProto checks always go through Telegram; SOCKS5 needs a data-center check
+            # that is at least as recent as the latest success.
+            stmt = stmt.where(
+                or_(
+                    ProxyRecord.protocol == Protocol.MTPROTO.value,
+                    and_(
+                        ProxyRecord.telegram_verified_at.is_not(None),
+                        ProxyRecord.telegram_verified_at >= ProxyRecord.last_success_at,
+                    ),
+                )
+            )
         if query.source:
             stmt = stmt.where(
                 ProxyRecord.id.in_(
@@ -850,6 +868,24 @@ class ProxyRepository:
             return self._view(record) if record is not None else None
 
     # ---------------------------------------------------------------- statistics
+
+    def find_by_public_id(self, public_id: str) -> ProxyView | None:
+        """Look up a proxy by its public id (the first 16 hex digits of the fingerprint).
+
+        Uses a range condition instead of ``LIKE`` so the unique fingerprint index is used.
+        Returns ``None`` when nothing - or, in theory, more than one proxy - matches.
+        """
+        prefix = public_id.lower()
+        if not prefix or any(char not in "0123456789abcdef" for char in prefix):
+            return None
+        with self.db.session() as session:
+            records = session.scalars(
+                select(ProxyRecord)
+                .where(ProxyRecord.fingerprint >= prefix, ProxyRecord.fingerprint < prefix + "g")
+                .options(selectinload(ProxyRecord.links).selectinload(ProxySourceLink.source))
+                .limit(2)
+            ).all()
+            return self._view(records[0]) if len(records) == 1 else None
 
     def count_by_status(self) -> dict[str, int]:
         """Number of proxies per status."""
@@ -1012,6 +1048,26 @@ class ProxyRepository:
                 "status": run.status,
                 "details": dict(run.details or {}),
             }
+
+    def recent_runs(self, kinds: Sequence[str], *, limit: int = 20) -> list[dict[str, Any]]:
+        """Most recent runs of ``kinds`` (newest first, any status)."""
+        with self.db.session() as session:
+            runs = session.scalars(
+                select(RunRecord)
+                .where(RunRecord.kind.in_(list(kinds)))
+                .order_by(RunRecord.started_at.desc(), RunRecord.id.desc())
+                .limit(limit)
+            ).all()
+            return [
+                {
+                    "kind": run.kind,
+                    "started_at": run.started_at,
+                    "finished_at": run.finished_at,
+                    "status": run.status,
+                    "details": dict(run.details or {}),
+                }
+                for run in runs
+            ]
 
     # ------------------------------------------------------------------ pruning
 

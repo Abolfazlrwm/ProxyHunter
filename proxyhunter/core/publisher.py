@@ -110,6 +110,17 @@ class Publisher:
         """At least one source listing ``view`` permits publication."""
         return any(self.source_policy.allows(source) for source in view.sources)
 
+    @staticmethod
+    def telegram_verified(view: ProxyView) -> bool:
+        """The latest success came from a Telegram data-center check (always true for MTProto)."""
+        if view.status is not ProxyStatus.WORKING:
+            return False
+        if view.protocol is Protocol.MTPROTO:
+            return True
+        verified = ensure_utc(view.telegram_verified_at)
+        last_success = ensure_utc(view.last_success_at)
+        return verified is not None and last_success is not None and verified >= last_success
+
     def _not_expired(self, view: ProxyView, now: datetime) -> bool:
         expires = ensure_utc(view.expires_at)
         return expires is None or expires > now

@@ -193,6 +193,47 @@ h2 { font-size: 0.85rem; color: var(--muted); text-transform: uppercase; letter-
   .kpi-value { font-size: 1.6rem; }
 }
 
+/* --- v2: failure / latency charts, proxy table ---------------------------------- */
+.grid-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.bars-wide .bar-row { grid-template-columns: 170px 1fr 70px; }
+.bar-fill.f-timeout, .bar-fill.f-unstable { background: var(--warn); }
+.bar-fill.f-unreachable, .bar-fill.f-dns, .bar-fill.f-error { background: var(--bad); }
+.bar-fill.f-tls, .bar-fill.f-certificate { background: #f472b6; }
+.bar-fill.f-handshake, .bar-fill.f-tunnel { background: var(--accent); }
+.bar-fill.f-invalid, .bar-fill.f-blocked, .bar-fill.f-expired, .bar-fill.f-unsupported { background: #64748b; }
+.bar-fill.latency { background: linear-gradient(90deg, var(--accent-2), var(--accent)); }
+
+.toolbar { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+.control {
+  background: var(--bg-elevated);
+  color: var(--text);
+  border: 1px solid var(--card-border);
+  border-radius: 10px;
+  padding: 7px 10px;
+  font: inherit;
+  font-size: 0.85rem;
+}
+.control:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 1px; }
+#proxy-search { flex: 1 1 220px; min-width: 0; }
+.table .endpoint { font-family: var(--mono); font-size: 0.8rem; }
+.table .proto { display: inline-flex; align-items: center; gap: 6px; }
+.table .proto .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.badge-excellent { background: rgba(34, 197, 94, 0.15); color: var(--good); }
+.badge-good { background: rgba(34, 211, 238, 0.15); color: var(--accent-2); }
+.badge-average { background: rgba(245, 158, 11, 0.15); color: var(--warn); }
+.badge-poor, .badge-offline { background: rgba(239, 68, 68, 0.15); color: var(--bad); }
+.confidence-high { color: var(--good); }
+.confidence-medium { color: var(--warn); }
+.confidence-low { color: var(--muted); }
+.pager { display: flex; justify-content: flex-end; align-items: center; gap: 12px; margin-top: 12px; }
+.pager .button:disabled { opacity: 0.45; cursor: default; }
+.notice { margin: 12px 0 0; }
+
+@media (max-width: 900px) {
+  .grid-two { grid-template-columns: 1fr; }
+  .bars-wide .bar-row { grid-template-columns: 120px 1fr 60px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .bar-fill, .progress-fill { transition: none; }
 }

@@ -331,6 +331,245 @@
     if (activeSource && !activeSource.includes("api/v1")) $("docs-link").classList.add("hidden");
   }
 
+
+  // ------------------------------------------------------------------ v2 panels
+
+  const FAILURE_LABELS = {
+    timeout: "Timeout",
+    unreachable: "Unreachable",
+    dns: "DNS failure",
+    tls: "TLS error",
+    certificate: "Certificate",
+    handshake: "Handshake rejected",
+    tunnel: "No traffic through proxy",
+    unstable: "Unstable",
+    invalid: "Invalid",
+    blocked: "Blocked by policy",
+    expired: "Expired",
+    unsupported: "Unsupported transport",
+    error: "Other error",
+  };
+
+  function safeClass(value) {
+    return String(value || "").toLowerCase().replace(/[^a-z]/g, "");
+  }
+
+  function barRow(label, value, max, fillClass, display) {
+    const row = el("div", "bar-row");
+    const track = el("div", "bar-track");
+    const fill = el("div", `bar-fill ${fillClass}`);
+    track.appendChild(fill);
+    row.append(el("span", null, label), track, el("span", "bar-count", display));
+    requestAnimationFrame(() => { fill.style.width = `${max ? (value / max) * 100 : 0}%`; });
+    return row;
+  }
+
+  function renderFailures(stats) {
+    const container = $("failure-bars");
+    container.replaceChildren();
+    const totals = (stats.failures || {}).total || {};
+    const rows = Object.entries(totals)
+      .filter(([, count]) => Number(count) > 0)
+      .sort((a, b) => b[1] - a[1]);
+    if (!rows.length) {
+      container.appendChild(el("p", "hint", "No failed tests recorded yet"));
+      return;
+    }
+    const max = Math.max(...rows.map(([, count]) => Number(count)));
+    rows.forEach(([kind, count]) => {
+      container.appendChild(barRow(FAILURE_LABELS[kind] || kind, Number(count), max, `f-${safeClass(kind)}`, fmtNumber(count)));
+    });
+  }
+
+  function renderLatency(stats) {
+    const container = $("latency-bars");
+    container.replaceChildren();
+    const rows = (stats.protocols || [])
+      .filter((row) => row.average_latency_ms !== null && row.average_latency_ms !== undefined)
+      .sort((a, b) => a.average_latency_ms - b.average_latency_ms);
+    if (!rows.length) {
+      container.appendChild(el("p", "hint", "No working configurations yet"));
+      return;
+    }
+    const max = Math.max(...rows.map((row) => row.average_latency_ms));
+    rows.forEach((row) => {
+      container.appendChild(barRow(row.protocol, row.average_latency_ms, max, "latency", fmtMs(row.average_latency_ms)));
+    });
+  }
+
+  // Proxy table. Live mode uses the API (server-side filters); static mode (GitHub Pages)
+  // reads results/working-configs.json and filters in the browser. Share links in the
+  // data are never read or displayed.
+  const proxyState = { page: 1, pageSize: 25, protocol: "", status: "working", sort: "score", search: "" };
+  const staticCache = { url: null, items: null };
+  let proxyTicket = 0;
+
+  function apiBase() {
+    if (!activeSource || !activeSource.includes("api/v1")) return null;
+    return activeSource.replace(/stats(\?.*)?$/, "");
+  }
+
+  function staticConfigsUrl() {
+    if (!activeSource || !/statistics\.json(\?.*)?$/.test(activeSource)) return null;
+    return activeSource.replace(/statistics\.json(\?.*)?$/, "working-configs.json");
+  }
+
+  async function fetchJson(url) {
+    const response = await fetch(url, { cache: "no-store", headers: { Accept: "application/json" } });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response.json();
+  }
+
+  function sortItems(items, sort) {
+    const latency = (item) => (item.latency_ms === null || item.latency_ms === undefined ? Infinity : item.latency_ms);
+    const copy = items.slice();
+    if (sort === "latency") copy.sort((a, b) => latency(a) - latency(b));
+    else if (sort === "last_checked") copy.sort((a, b) => String(b.last_checked_at || "").localeCompare(String(a.last_checked_at || "")));
+    else copy.sort((a, b) => (b.quality_score || 0) - (a.quality_score || 0) || latency(a) - latency(b));
+    return copy;
+  }
+
+  async function loadProxyPage() {
+    const base = apiBase();
+    if (base) {
+      const params = new URLSearchParams({
+        page: String(proxyState.page),
+        page_size: String(proxyState.pageSize),
+        sort: proxyState.sort,
+        order: proxyState.sort === "latency" ? "asc" : "desc",
+        status: proxyState.status,
+      });
+      if (proxyState.protocol) params.append("protocol", proxyState.protocol);
+      if (proxyState.search) params.set("q", proxyState.search);
+      const page = await fetchJson(`${base}configs?${params.toString()}`);
+      return { items: page.items || [], total: page.total || 0, page: page.page || 1, pages: page.pages || 0, mode: "api" };
+    }
+    const url = staticConfigsUrl();
+    if (!url) return { items: [], total: 0, page: 1, pages: 0, mode: "unavailable" };
+    if (staticCache.url !== url || !staticCache.items) {
+      const data = await fetchJson(url);
+      staticCache.items = Array.isArray(data.configs) ? data.configs : [];
+      staticCache.url = url;
+    }
+    const needle = proxyState.search.toLowerCase();
+    const filtered = staticCache.items.filter(
+      (item) =>
+        (!proxyState.protocol || item.protocol === proxyState.protocol) &&
+        (!needle || String(item.host || "").toLowerCase().includes(needle)),
+    );
+    const items = sortItems(filtered, proxyState.sort);
+    const pages = items.length ? Math.ceil(items.length / proxyState.pageSize) : 0;
+    const page = Math.min(proxyState.page, Math.max(pages, 1));
+    const start = (page - 1) * proxyState.pageSize;
+    return { items: items.slice(start, start + proxyState.pageSize), total: items.length, page, pages, mode: "static" };
+  }
+
+  function endpointLabel(item) {
+    const host = String(item.host || "");
+    return host.includes(":") ? `[${host}]:${item.port}` : `${host}:${item.port}`;
+  }
+
+  function transportLabel(item) {
+    const parts = [item.network, item.security].filter((value) => value && value !== "none");
+    return parts.join(" / ") || "tcp";
+  }
+
+  function renderProxyRows(page) {
+    const body = $("proxies-table").querySelector("tbody");
+    body.replaceChildren();
+    if (!page.items.length) {
+      const row = el("tr");
+      const message = page.mode === "unavailable" ? "Proxy list not available for this data source" : "No matching configurations";
+      const cell = el("td", null, message);
+      cell.colSpan = 8;
+      row.appendChild(cell);
+      body.appendChild(row);
+    }
+    page.items.forEach((item) => {
+      const row = el("tr");
+      const protocolCell = el("td");
+      const wrap = el("span", "proto");
+      const dot = el("span", "dot");
+      dot.style.background = PROTOCOL_COLORS[item.protocol] || "#94a3b8";
+      wrap.append(dot, el("span", null, item.protocol));
+      protocolCell.appendChild(wrap);
+      const scoreCell = el("td", "num");
+      if (item.status === "working") {
+        scoreCell.append(
+          el("span", null, `${Number(item.quality_score || 0).toFixed(1)} `),
+          el("span", `badge badge-${safeClass(item.quality_category)}`, item.quality_category),
+        );
+      } else {
+        scoreCell.textContent = "untested";
+      }
+      const confidence = item.confidence || null;
+      row.append(
+        protocolCell,
+        el("td", "endpoint", endpointLabel(item)),
+        el("td", null, transportLabel(item)),
+        scoreCell,
+        el("td", confidence ? `confidence-${safeClass(confidence)}` : null, confidence || "–"),
+        el("td", "num", fmtMs(item.latency_ms)),
+        el("td", null, relativeTime(item.last_checked_at)),
+        el("td", null, (item.sources || []).join(", ") || "–"),
+      );
+      body.appendChild(row);
+    });
+    proxyState.page = page.page || 1;
+    $("proxy-page").textContent = page.total
+      ? `page ${page.page} of ${page.pages} · ${fmtNumber(page.total)} configs`
+      : "0 configs";
+    $("proxy-prev").disabled = page.page <= 1;
+    $("proxy-next").disabled = !page.pages || page.page >= page.pages;
+    $("proxy-status").disabled = page.mode !== "api";
+    const hints = { api: "live data from the API", static: "published working configurations (static data)" };
+    $("proxies-hint").textContent = hints[page.mode] || "";
+  }
+
+  async function refreshProxies() {
+    const ticket = ++proxyTicket;
+    try {
+      const page = await loadProxyPage();
+      if (ticket === proxyTicket) renderProxyRows(page);
+    } catch (error) {
+      if (ticket !== proxyTicket) return;
+      renderProxyRows({ items: [], total: 0, page: 1, pages: 0, mode: "unavailable" });
+      $("proxies-hint").textContent = `could not load proxies: ${error.message}`;
+    }
+  }
+
+  function bindProxyControls() {
+    let searchTimer = null;
+    $("proxy-filters").addEventListener("submit", (event) => event.preventDefault());
+    $("proxy-search").addEventListener("input", (event) => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => {
+        proxyState.search = String(event.target.value || "").trim().slice(0, 64);
+        proxyState.page = 1;
+        refreshProxies();
+      }, 300);
+    });
+    ["proxy-protocol", "proxy-status", "proxy-sort"].forEach((id) => {
+      $(id).addEventListener("change", () => {
+        proxyState.protocol = $("proxy-protocol").value;
+        proxyState.status = $("proxy-status").value;
+        proxyState.sort = $("proxy-sort").value;
+        proxyState.page = 1;
+        refreshProxies();
+      });
+    });
+    $("proxy-prev").addEventListener("click", () => {
+      if (proxyState.page > 1) {
+        proxyState.page -= 1;
+        refreshProxies();
+      }
+    });
+    $("proxy-next").addEventListener("click", () => {
+      proxyState.page += 1;
+      refreshProxies();
+    });
+  }
+
   let lastStats = null;
 
   async function refresh() {
@@ -345,7 +584,11 @@
       renderTelegram(stats);
       renderHistory(stats);
       renderSources(stats);
+      renderFailures(stats);
+      renderLatency(stats);
       renderMeta(stats);
+      staticCache.items = null; // pick up freshly published files on every refresh
+      refreshProxies();
     } catch (error) {
       banner.textContent = `Could not load statistics: ${error.message}`;
       banner.classList.remove("hidden");
@@ -357,6 +600,7 @@
 
   document.addEventListener("DOMContentLoaded", () => {
     $("refresh-button").addEventListener("click", refresh);
+    bindProxyControls();
     let resizeTimer = null;
     window.addEventListener("resize", () => {
       clearTimeout(resizeTimer);

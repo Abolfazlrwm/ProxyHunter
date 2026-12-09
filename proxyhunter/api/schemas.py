@@ -57,7 +57,8 @@ class ConfigOut(BaseModel):
     first_seen_at: datetime | None
     last_checked_at: datetime | None
     last_success_at: datetime | None
-    sources: list[str]
+    sources: list[str] = Field(description="public sources listing the configuration (never private ones)")
+    confidence: str | None = Field(default=None, description="confidence of the score: low, medium or high")
 
 
 class ConfigPage(BaseModel):
@@ -106,6 +107,76 @@ class HealthOut(BaseModel):
     time: datetime
     last_collection_at: str | None
     last_test_at: str | None
+
+
+class ScoreComponentOut(BaseModel):
+    """One score component: value in 0..1, normalised weight and contributed points."""
+
+    value: float
+    weight: float
+    points: float
+
+
+class ScoreExplanationOut(BaseModel):
+    """How a quality score was computed (component points add up to the score)."""
+
+    model: int
+    score: float
+    category: str
+    confidence: str | None = None
+    samples: int = 0
+    computed_at: str | None = None
+    components: dict[str, ScoreComponentOut] | None = None
+    expiry_factor: float | None = None
+    reason: str | None = None
+
+
+class HistoryPointOut(BaseModel):
+    """One historical connectivity test (no error text or addresses are exposed)."""
+
+    tested_at: datetime
+    success: bool
+    stage: str
+    validation_level: str
+    failure_kind: str | None
+    latency_ms: float | None
+    jitter_ms: float | None
+    attempts: int
+    successes: int
+
+
+class ProxyDetailOut(ConfigOut):
+    """A configuration with its score explanation and recent test history."""
+
+    failure_kind: str | None = Field(description="why the latest test failed (null while working)")
+    telegram_verified: bool = Field(description="the latest success came from a Telegram data-center check")
+    expires_at: datetime | None
+    check_count: int
+    success_count: int
+    score: ScoreExplanationOut | None
+    history: list[HistoryPointOut]
+    disclaimer: str
+
+
+class RunStatusOut(BaseModel):
+    """Most recent run of a pipeline stage (counts only)."""
+
+    kind: str
+    status: str
+    started_at: datetime | None
+    finished_at: datetime | None
+    summary: dict[str, Any]
+
+
+class StatusOut(BaseModel):
+    """Collection, validation and publication status."""
+
+    version: str
+    schema_version: int | None
+    totals: dict[str, int]
+    collection: RunStatusOut | None
+    validation: RunStatusOut | None
+    publication: RunStatusOut | None
 
 
 class ErrorOut(BaseModel):
