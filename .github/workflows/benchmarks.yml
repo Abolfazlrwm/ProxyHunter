@@ -1,8 +1,8 @@
 name: Benchmarks
 
 # Reproducible performance comparison between a released version and this branch on a
-# GitHub-hosted runner (see benchmarks/run_benchmarks.py). Runs manually and when the benchmark
-# harness changes on develop. Nothing is published or committed; the report is attached to the
+# GitHub-hosted runner (see benchmarks/run_benchmarks.py). Runs manually and when the code or the
+# benchmark harness changes on develop. Nothing is published or committed; the report is attached to the
 # run summary and uploaded as an artifact.
 
 on:
@@ -10,6 +10,7 @@ on:
     branches: [develop]
     paths:
       - "benchmarks/**"
+      - "proxyhunter/**"
       - .github/workflows/benchmarks.yml
   workflow_dispatch:
     inputs:

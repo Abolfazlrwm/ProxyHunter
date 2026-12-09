@@ -358,18 +358,26 @@ class Publisher:
         """
         problems: list[str] = []
         disclosed = self.repository.disclosed_source_names(self.source_policy)
+        # The same link appears in several files: parse and fingerprint each one only once.
+        parsed: dict[str, tuple[Protocol, str] | str] = {}
         for name, lines in output.lists.items():
             expected = output.expected_protocols.get(name)
             fingerprints: set[str] = set()
             for number, line in enumerate(lines, start=1):
-                try:
-                    config = self.registry.parse(line)
-                except ProxyHunterError as exc:
-                    problems.append(f"{name}:{number}: unparsable link ({type(exc).__name__})")
+                outcome = parsed.get(line)
+                if outcome is None:
+                    try:
+                        config = self.registry.parse(line)
+                        outcome = (config.protocol, self.registry.fingerprint(config))
+                    except ProxyHunterError as exc:
+                        outcome = type(exc).__name__
+                    parsed[line] = outcome
+                if isinstance(outcome, str):
+                    problems.append(f"{name}:{number}: unparsable link ({outcome})")
                     continue
-                if expected is not None and config.protocol not in expected:
-                    problems.append(f"{name}:{number}: {config.protocol.value} link in a {name} list")
-                fingerprint = self.registry.fingerprint(config)
+                protocol, fingerprint = outcome
+                if expected is not None and protocol not in expected:
+                    problems.append(f"{name}:{number}: {protocol.value} link in a {name} list")
                 if fingerprint in fingerprints:
                     problems.append(f"{name}:{number}: duplicate configuration")
                 fingerprints.add(fingerprint)
