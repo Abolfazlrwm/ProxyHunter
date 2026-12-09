@@ -208,6 +208,12 @@ class TestingSettings(_Section):
     max_tests_per_run: int = Field(default=5000, ge=1, le=1_000_000)
     max_runtime_seconds: float = Field(default=1800.0, gt=0, le=86_400)
     retest_working_after_minutes: float = Field(default=30.0, ge=0)
+    working_retest_share: float = Field(
+        default=0.25,
+        ge=0.0,
+        le=1.0,
+        description="share of each run's test budget reserved for re-verifying working configurations",
+    )
     offline_backoff_minutes: float = Field(default=60.0, ge=0)
     offline_backoff_max_hours: float = Field(default=24.0, ge=0)
     tunnel_test: bool = True

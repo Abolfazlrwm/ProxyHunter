@@ -9,6 +9,7 @@ from proxyhunter.core.config import DatabaseSettings, ScoringSettings, SourceDef
 from proxyhunter.core.dedup import Deduplicator
 from proxyhunter.core.models import (
     CheckResult,
+    FailureKind,
     Protocol,
     ProxyStatus,
     QualityCategory,
@@ -307,3 +308,60 @@ def test_private_sources_never_store_their_location(repo: ProxyRepository) -> No
     repo.sync_sources([public, SourceDefinition(name="hidden", type="url", url=url, private=True)])
     locations = {row["name"]: row["location"] for row in repo.source_rows()}
     assert locations == {"pub": "https://example.com/a", "hidden": "private"}
+
+
+def test_failure_kinds_and_telegram_verification_are_persisted(
+    repo: ProxyRepository, registry: ProtocolRegistry
+) -> None:
+    found = discover(registry, [("socks5://1.2.3.4:1080", "s"), ("trojan://pw@9.9.9.9:443", "s")])
+    found[1].expires_at = NOW - timedelta(minutes=1)
+    blocked = {found[0].fingerprint: PolicyVerdict(False, "blocked by policy: port", "policy")}
+    repo.upsert_discovered(found, verdicts=blocked, now=NOW)
+    assert repo.get(found[0].fingerprint).failure_kind == "blocked"
+    assert repo.get(found[1].fingerprint).failure_kind == "expired"
+
+    repo.upsert_discovered(found[:1], verdicts={found[0].fingerprint: PolicyVerdict(True)}, now=NOW)
+    assert repo.get(found[0].fingerprint).failure_kind is None  # back to pending
+    scorer = QualityScorer(ScoringSettings())
+    failed = result(found[0].fingerprint, False, NOW)
+    failed.failure = FailureKind.TIMEOUT
+    repo.save_test_results([failed], scorer, now=NOW)
+    view = repo.get(found[0].fingerprint)
+    assert view.failure_kind == "timeout" and view.telegram_verified_at is None
+    assert repo.proxy_history(found[0].fingerprint)[0]["failure_kind"] == "timeout"
+
+    verified = result(found[0].fingerprint, True, NOW + timedelta(minutes=5))
+    verified.telegram_verified = True
+    repo.save_test_results([verified], scorer, now=NOW + timedelta(minutes=5))
+    view = repo.get(found[0].fingerprint)
+    assert view.failure_kind is None and view.telegram_verified_at == NOW + timedelta(minutes=5)
+
+
+def test_working_configs_keep_a_share_of_the_test_budget(
+    repo: ProxyRepository, registry: ProtocolRegistry
+) -> None:
+    working = discover(
+        registry, [(f"socks5://1.2.4.{i}:1080", "s") for i in range(1, 5)], NOW - timedelta(days=1)
+    )
+    repo.upsert_discovered(working, now=NOW - timedelta(days=1))
+    scorer = QualityScorer(ScoringSettings())
+    repo.save_test_results(
+        [result(item.fingerprint, True, NOW - timedelta(hours=3)) for item in working], scorer, now=NOW
+    )
+    backlog = discover(registry, [(f"socks5://1.2.5.{i}:1080", "s") for i in range(1, 21)])
+    repo.upsert_discovered(backlog, now=NOW)
+    working_fps = {item.fingerprint for item in working}
+    options = {
+        "limit": 8,
+        "retest_working_after": timedelta(minutes=30),
+        "offline_backoff": timedelta(minutes=60),
+        "offline_backoff_max": timedelta(hours=24),
+        "now": NOW,
+    }
+    starved = repo.select_for_testing(**options)  # v1 behaviour: the backlog takes everything
+    assert not working_fps & {candidate.fingerprint for candidate in starved}
+    shared = repo.select_for_testing(**options, working_share=0.25)
+    chosen = [candidate.fingerprint for candidate in shared]
+    assert len(chosen) == 8 and len(set(chosen)) == 8
+    assert set(chosen[:2]) <= working_fps  # ceil(8 * 0.25) = 2 slots re-verify working configs first
+    assert len(working_fps & set(chosen)) == 2

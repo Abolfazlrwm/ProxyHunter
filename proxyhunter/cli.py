@@ -151,6 +151,9 @@ def cmd_test(settings: Settings, args: argparse.Namespace) -> int:
     )
     for protocol, counts in sorted(summary.by_protocol.items()):
         print(f"  {protocol:<12} {counts['working']:>6} / {counts['tested']:<6} working")
+    if summary.failures:
+        failures = ", ".join(f"{kind} {count}" for kind, count in sorted(summary.failures.items()))
+        print(f"  failures: {failures}")
     return EXIT_OK
 
 
@@ -299,6 +302,8 @@ def cmd_check(settings: Settings, args: argparse.Namespace) -> int:
         "jitter_ms": result.jitter_ms,
         "attempts": result.attempts,
         "successes": result.successes,
+        "failure": result.failure.value if result.failure else None,
+        "telegram_verified": result.telegram_verified or None,
         "error": result.error,
     }
     if args.json:

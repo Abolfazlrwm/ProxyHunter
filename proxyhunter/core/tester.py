@@ -24,10 +24,12 @@ from dataclasses import dataclass
 
 from proxyhunter.core.config import Settings
 from proxyhunter.core.exceptions import SecurityPolicyError
+from proxyhunter.core.failures import classify_failure
 from proxyhunter.core.logging import StructuredLogger, get_logger
 from proxyhunter.core.models import (
     AttemptResult,
     CheckResult,
+    FailureKind,
     ProxyConfig,
     ProxyStatus,
     TestStage,
@@ -118,10 +120,10 @@ class SafeDialer:
             self._progress.reach(ValidationLevel.TLS)
             return tls_stream
         if isinstance(last_error, TimeoutError):
-            raise ConnectionError("TCP connect timed out")
+            raise ConnectionError("TCP connect timed out") from last_error
         raise ConnectionError(
             f"TCP connect failed: {describe_exception(last_error) if last_error else 'no address'}"
-        )
+        ) from last_error
 
     async def close_all(self) -> None:
         """Close every connection opened by this dialer."""
@@ -195,6 +197,7 @@ class ConnectivityTester:
         stage: TestStage,
         level: ValidationLevel,
         error: str | None = None,
+        failure: FailureKind | None = None,
     ) -> CheckResult:
         return CheckResult(
             fingerprint=item.fingerprint,
@@ -204,6 +207,7 @@ class ConnectivityTester:
             level=level,
             tested_at=utcnow(),
             error=error,
+            failure=failure,
         )
 
     # ------------------------------------------------------------------ public
@@ -253,24 +257,40 @@ class ConnectivityTester:
         config = item.config
         verdict = self.validator.check_static(config)
         if not verdict.ok:
+            kind = FailureKind.BLOCKED if verdict.kind == "policy" else FailureKind.INVALID
             return self._result(
-                item, ProxyStatus.INVALID, TestStage.POLICY, ValidationLevel.NONE, verdict.reason
+                item, ProxyStatus.INVALID, TestStage.POLICY, ValidationLevel.NONE, verdict.reason, kind
             )
         handler = self.registry.handler(config.protocol)
         capability = handler.capability(config)
         if capability.capability is Capability.UNTESTABLE and not self.telegram.handles(config):
             return self._result(
-                item, ProxyStatus.UNTESTABLE, TestStage.POLICY, ValidationLevel.SYNTAX, capability.reason
+                item,
+                ProxyStatus.UNTESTABLE,
+                TestStage.POLICY,
+                ValidationLevel.SYNTAX,
+                capability.reason,
+                FailureKind.UNSUPPORTED,
             )
         try:
             addresses = await self._resolve(config)
         except SecurityPolicyError as exc:
             return self._result(
-                item, ProxyStatus.INVALID, TestStage.DNS, ValidationLevel.SYNTAX, f"blocked by policy: {exc}"
+                item,
+                ProxyStatus.INVALID,
+                TestStage.DNS,
+                ValidationLevel.SYNTAX,
+                f"blocked by policy: {exc}",
+                FailureKind.BLOCKED,
             )
         except OSError as exc:
             return self._result(
-                item, ProxyStatus.OFFLINE, TestStage.DNS, ValidationLevel.SYNTAX, describe_exception(exc)
+                item,
+                ProxyStatus.OFFLINE,
+                TestStage.DNS,
+                ValidationLevel.SYNTAX,
+                describe_exception(exc),
+                FailureKind.DNS,
             )
 
         attempts: list[AttemptResult] = []
@@ -317,20 +337,22 @@ class ConnectivityTester:
             limiter=self._connection_limiter,
         )
         ctx = self._context(dialer, progress)
+        via_telegram = self.telegram.handles(config)
         try:
-            if self.telegram.handles(config):
+            if via_telegram:
                 outcome = await asyncio.wait_for(
                     self.telegram.check(config, ctx), self.testing.attempt_timeout
                 )
             else:
                 outcome = await asyncio.wait_for(handler.check(config, ctx), self.testing.attempt_timeout)
-        except TimeoutError:
+        except TimeoutError as exc:
             return AttemptResult(
                 success=False,
                 stage=progress.stage,
                 level=progress.level,
                 connect_ms=progress.connect_ms,
                 error=f"timeout during {progress.stage.value} stage",
+                failure=classify_failure(exc, progress.stage),
             )
         except Exception as exc:
             return AttemptResult(
@@ -339,6 +361,7 @@ class ConnectivityTester:
                 level=progress.level,
                 connect_ms=progress.connect_ms,
                 error=describe_exception(exc),
+                failure=classify_failure(exc, progress.stage),
             )
         finally:
             await dialer.close_all()
@@ -348,6 +371,7 @@ class ConnectivityTester:
             level=outcome.level,
             latency_ms=round(progress.elapsed_ms, 2),
             connect_ms=progress.connect_ms,
+            telegram_verified=via_telegram,
         )
 
     def _aggregate(self, item: TestItem, attempts: Sequence[AttemptResult]) -> CheckResult:
@@ -372,14 +396,17 @@ class ConnectivityTester:
                 jitter_ms=round(jitter, 2) if jitter is not None else None,
                 attempts=total,
                 successes=len(successes),
+                telegram_verified=any(attempt.telegram_verified for attempt in successes),
             )
         failed = next((attempt for attempt in reversed(attempts) if not attempt.success), None)
         best_level = max(
             (attempt.level for attempt in attempts), key=lambda value: value.rank, default=ValidationLevel.DNS
         )
         error = failed.error if failed else "no attempts executed"
+        failure = (failed.failure if failed else None) or FailureKind.ERROR
         if successes:
             error = f"unstable: {len(successes)}/{total} attempts succeeded; last error: {error}"
+            failure = FailureKind.UNSTABLE
         return CheckResult(
             fingerprint=item.fingerprint,
             status=ProxyStatus.OFFLINE,
@@ -391,6 +418,7 @@ class ConnectivityTester:
             attempts=total,
             successes=len(successes),
             error=error,
+            failure=failure,
         )
 
     async def _throughput(

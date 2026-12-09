@@ -86,6 +86,30 @@ class TestStage(StrEnum):
     COMPLETE = "complete"
 
 
+class FailureKind(StrEnum):
+    """Why a configuration is not working (``None`` while it works).
+
+    Derived from the exception and the stage at which a test stopped, so statistics can
+    separate dead endpoints (``unreachable``) from slow ones (``timeout``), broken TLS
+    (``tls`` / ``certificate``), rejected credentials or transports (``handshake``) and
+    proxies that accept connections but do not forward traffic (``tunnel``).
+    """
+
+    INVALID = "invalid"  # failed syntax or structural validation
+    BLOCKED = "blocked"  # endpoint not permitted by the security / testing policy
+    EXPIRED = "expired"  # past the expiry date announced by its source
+    UNSUPPORTED = "unsupported"  # transport that cannot be verified safely
+    DNS = "dns"  # the hostname did not resolve
+    TIMEOUT = "timeout"  # no answer within the configured timeout
+    UNREACHABLE = "unreachable"  # connection refused, reset or no route
+    TLS = "tls"  # TLS handshake failed
+    CERTIFICATE = "certificate"  # certificate verification failed
+    HANDSHAKE = "handshake"  # proxy or transport (WebSocket / HTTP upgrade) handshake rejected
+    TUNNEL = "tunnel"  # handshake accepted, but traffic through the proxy failed
+    UNSTABLE = "unstable"  # some attempts succeeded, fewer than the required ratio
+    ERROR = "error"  # anything else
+
+
 class Trust(StrEnum):
     """Trust level assigned to a source by the operator."""
 
@@ -177,6 +201,8 @@ class AttemptResult:
     latency_ms: float | None = None
     connect_ms: float | None = None
     error: str | None = None
+    failure: FailureKind | None = None
+    telegram_verified: bool = False
 
 
 @dataclass(slots=True)
@@ -198,6 +224,8 @@ class CheckResult:
     error: str | None = None
     resolved_ip: str | None = None
     details: dict[str, Any] = field(default_factory=dict)
+    failure: FailureKind | None = None
+    telegram_verified: bool = False  # success came from a Telegram data-center check
 
     @property
     def success_ratio(self) -> float:

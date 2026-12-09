@@ -54,6 +54,11 @@ class StatisticsService:
 
         last_collection = self.repository.last_run(["collect", "run"])
         last_test = self.repository.last_run(["test", "run"])
+        failures_by_protocol = self.repository.failure_breakdown()
+        failure_totals: dict[str, int] = {}
+        for kinds in failures_by_protocol.values():
+            for kind, count in kinds.items():
+                failure_totals[kind] = failure_totals.get(kind, 0) + count
         return {
             "generated_at": isoformat(now),
             "version": __version__,
@@ -61,6 +66,10 @@ class StatisticsService:
             "average_latency_ms": round(sum(latencies) / len(latencies), 1) if latencies else None,
             "median_latency_ms": round(median(latencies) or 0.0, 1) if latencies else None,
             "protocols": self.repository.protocol_breakdown(),
+            "failures": {
+                "total": dict(sorted(failure_totals.items())),
+                "by_protocol": failures_by_protocol,
+            },
             "quality": {
                 category.value: quality.get(category.value, 0)
                 for category in QualityCategory

@@ -8,6 +8,7 @@ ORM instances to avoid detached-instance surprises in async code and the API.
 
 from __future__ import annotations
 
+import math
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -21,6 +22,7 @@ from proxyhunter.core.config import SourceDefinition
 from proxyhunter.core.models import (
     CheckResult,
     DiscoveredConfig,
+    FailureKind,
     Protocol,
     ProxyConfig,
     ProxyStatus,
@@ -391,22 +393,30 @@ class ProxyRepository:
                     if verdict is not None and not verdict.ok:
                         record.status = ProxyStatus.INVALID.value
                         record.status_reason = truncate(verdict.reason or "invalid", 290)
+                        record.failure_kind = (
+                            FailureKind.BLOCKED.value
+                            if verdict.kind == "policy"
+                            else FailureKind.INVALID.value
+                        )
                         record.quality_score = 0.0
                         record.quality_category = QualityCategory.OFFLINE.value
                         summary.invalid += 1
                     elif record.status == ProxyStatus.INVALID.value:
                         record.status = ProxyStatus.PENDING.value
                         record.status_reason = None
+                        record.failure_kind = None
                     expires = ensure_utc(record.expires_at)
                     if expires is not None and expires <= now and record.status != ProxyStatus.INVALID.value:
                         record.status = ProxyStatus.EXPIRED.value
                         record.status_reason = "expired according to source"
+                        record.failure_kind = FailureKind.EXPIRED.value
                         record.quality_score = 0.0
                         record.quality_category = QualityCategory.OFFLINE.value
                         summary.expired += 1
                     elif record.status == ProxyStatus.EXPIRED.value and (expires is None or expires > now):
                         record.status = ProxyStatus.PENDING.value
                         record.status_reason = None
+                        record.failure_kind = None
                 session.flush()
                 proxy_ids = [existing[item.fingerprint].id for item in batch]
                 links = {
@@ -451,6 +461,7 @@ class ProxyRepository:
                 .values(
                     status=ProxyStatus.EXPIRED.value,
                     status_reason="expired according to source",
+                    failure_kind=FailureKind.EXPIRED.value,
                     quality_score=0.0,
                     quality_category=QualityCategory.OFFLINE.value,
                 )
@@ -466,11 +477,16 @@ class ProxyRepository:
         offline_backoff_max: timedelta,
         protocols: Sequence[Protocol] | None = None,
         now: datetime | None = None,
+        working_share: float = 0.0,
     ) -> list[TestCandidate]:
-        """Choose configurations to test, prioritising new, then working, then offline ones.
+        """Choose configurations to test.
 
-        Offline configurations are retried with exponential backoff based on their
-        consecutive failures, so dead endpoints are contacted less and less often.
+        Order: up to ``working_share`` of the budget for working configurations that are
+        due for re-verification (so published lists stay fresh while a large backlog of
+        new configurations is processed), then untested configurations (round-robin across
+        protocols), then the remaining due working ones, then offline ones. Offline
+        configurations are retried with exponential backoff based on their consecutive
+        failures, so dead endpoints are contacted less and less often.
         """
         now = now or utcnow()
         self.expire_due(now)
@@ -492,6 +508,19 @@ class ProxyRepository:
             )
 
         with self.db.session() as session:
+            cutoff = now - retest_working_after
+            due_working = session.scalars(
+                base()
+                .where(
+                    ProxyRecord.status == ProxyStatus.WORKING.value,
+                    or_(ProxyRecord.last_checked_at.is_(None), ProxyRecord.last_checked_at <= cutoff),
+                )
+                .order_by(ProxyRecord.last_checked_at.asc())
+                .limit(limit)
+            ).all()
+            reserved = min(len(due_working), math.ceil(limit * working_share)) if working_share > 0 else 0
+            candidates.extend(to_candidate(record) for record in due_working[:reserved])
+
             # Untested configurations: newest first *within each protocol*, interleaved
             # round-robin so one large source cannot consume the whole test budget.
             pending_by_protocol: list[list[ProxyRecord]] = []
@@ -514,20 +543,12 @@ class ProxyRepository:
                         ).all()
                     )
                 )
-            candidates.extend(to_candidate(record) for record in interleave(pending_by_protocol, limit))
+            candidates.extend(
+                to_candidate(record) for record in interleave(pending_by_protocol, limit - len(candidates))
+            )
             remaining = limit - len(candidates)
             if remaining > 0:
-                cutoff = now - retest_working_after
-                working = session.scalars(
-                    base()
-                    .where(
-                        ProxyRecord.status == ProxyStatus.WORKING.value,
-                        or_(ProxyRecord.last_checked_at.is_(None), ProxyRecord.last_checked_at <= cutoff),
-                    )
-                    .order_by(ProxyRecord.last_checked_at.asc())
-                    .limit(remaining)
-                ).all()
-                candidates.extend(to_candidate(record) for record in working)
+                candidates.extend(to_candidate(record) for record in due_working[reserved:][:remaining])
             remaining = limit - len(candidates)
             if remaining > 0:
                 cutoff = now - offline_backoff
@@ -586,6 +607,8 @@ class ProxyRepository:
     def _apply_result(session: Session, record: ProxyRecord, result: CheckResult) -> None:
         record.last_checked_at = result.tested_at
         record.validation_level = result.level.value
+        failure = None if result.success else (result.failure or FailureKind.ERROR).value
+        record.failure_kind = failure
         if result.status in (ProxyStatus.INVALID, ProxyStatus.UNTESTABLE):
             record.status = result.status.value
             record.status_reason = truncate(result.error or result.status.value, 290)
@@ -605,6 +628,7 @@ class ProxyRepository:
                 attempts=result.attempts,
                 successes=result.successes,
                 error=truncate(result.error, 290) if result.error else None,
+                failure_kind=failure,
             )
         )
         record.check_count = (record.check_count or 0) + 1
@@ -619,6 +643,8 @@ class ProxyRepository:
             record.jitter_ms = result.jitter_ms
             if result.throughput_kbps is not None:
                 record.throughput_kbps = result.throughput_kbps
+            if result.telegram_verified:
+                record.telegram_verified_at = result.tested_at
         else:
             record.failure_count = (record.failure_count or 0) + 1
             record.consecutive_failures = (record.consecutive_failures or 0) + 1
@@ -930,9 +956,23 @@ class ProxyRepository:
                     "attempts": row.attempts,
                     "successes": row.successes,
                     "error": row.error,
+                    "failure_kind": row.failure_kind,
                 }
                 for row in rows
             ]
+
+    def failure_breakdown(self) -> dict[str, dict[str, int]]:
+        """Current failure kind of every non-working configuration, counted per protocol."""
+        with self.db.session() as session:
+            rows = session.execute(
+                select(ProxyRecord.protocol, ProxyRecord.failure_kind, func.count())
+                .where(ProxyRecord.failure_kind.is_not(None))
+                .group_by(ProxyRecord.protocol, ProxyRecord.failure_kind)
+            ).all()
+        breakdown: dict[str, dict[str, int]] = {}
+        for protocol, kind, count in rows:
+            breakdown.setdefault(str(protocol), {})[str(kind)] = int(count)
+        return {protocol: dict(sorted(kinds.items())) for protocol, kinds in sorted(breakdown.items())}
 
     # ------------------------------------------------------------------- runs
 

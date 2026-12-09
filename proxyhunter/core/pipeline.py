@@ -11,7 +11,14 @@ from typing import Any
 from proxyhunter.core.config import Settings
 from proxyhunter.core.exceptions import ProxyHunterError
 from proxyhunter.core.logging import StructuredLogger, get_logger
-from proxyhunter.core.models import CheckResult, Protocol, ProxyStatus, TestStage, ValidationLevel
+from proxyhunter.core.models import (
+    CheckResult,
+    FailureKind,
+    Protocol,
+    ProxyStatus,
+    TestStage,
+    ValidationLevel,
+)
 from proxyhunter.core.publisher import Publisher, PublishReport
 from proxyhunter.core.redaction import describe_exception
 from proxyhunter.core.scoring import QualityScorer
@@ -56,6 +63,7 @@ class TestSummary:
     untestable: int = 0
     duration_s: float = 0.0
     by_protocol: dict[str, dict[str, int]] = field(default_factory=dict)
+    failures: dict[str, int] = field(default_factory=dict)
 
 
 class Pipeline:
@@ -170,6 +178,7 @@ class Pipeline:
             offline_backoff=timedelta(minutes=testing.offline_backoff_minutes),
             offline_backoff_max=timedelta(hours=testing.offline_backoff_max_hours),
             protocols=protocols,
+            working_share=testing.working_retest_share,
         )
         items: list[TestItem] = []
         unparsable: list[CheckResult] = []
@@ -186,6 +195,7 @@ class Pipeline:
                         level=ValidationLevel.NONE,
                         tested_at=utcnow(),
                         error=describe_exception(exc),
+                        failure=FailureKind.INVALID,
                     )
                 )
                 continue
@@ -240,6 +250,9 @@ class Pipeline:
             ProxyStatus.UNTESTABLE: "untestable",
         }.get(result.status, "offline")
         setattr(summary, key, getattr(summary, key) + 1)
+        if not result.success:
+            kind = (result.failure or FailureKind.ERROR).value
+            summary.failures[kind] = summary.failures.get(kind, 0) + 1
         if protocol:
             bucket = summary.by_protocol.setdefault(protocol, {"tested": 0, "working": 0})
             bucket["tested"] += 1
