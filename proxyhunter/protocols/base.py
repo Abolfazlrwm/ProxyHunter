@@ -146,6 +146,9 @@ class ProtocolHandler(ABC):
         Raises:
             ConfigValidationError: if the configuration is invalid.
         """
+        invalid_types = config.type_errors()
+        if invalid_types:
+            raise ConfigValidationError(f"invalid value type for {', '.join(invalid_types)}")
         if not config.host:
             raise ConfigValidationError("missing host")
         if not 1 <= config.port <= 65535:

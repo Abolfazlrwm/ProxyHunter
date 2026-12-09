@@ -178,6 +178,59 @@ class ProxyConfig:
         """Log-safe description that never contains credentials."""
         return f"{self.protocol.value}://{self.endpoint}"
 
+    def type_errors(self) -> list[str]:
+        """Names of fields whose run-time type does not match the declaration.
+
+        Parsers build configurations from untrusted documents; a list or mapping where a
+        string belongs must be rejected before the value is rendered, hashed or stored.
+        """
+        errors = [name for name in _TEXT_FIELDS if not isinstance(getattr(self, name), str)]
+        errors += [
+            name
+            for name in _OPTIONAL_TEXT_FIELDS
+            if getattr(self, name) is not None and not isinstance(getattr(self, name), str)
+        ]
+        errors += [
+            name
+            for name in ("port", "alter_id")
+            if not isinstance(getattr(self, name), int) or isinstance(getattr(self, name), bool)
+        ]
+        errors += [
+            name for name in ("allow_insecure", "is_telegram") if not isinstance(getattr(self, name), bool)
+        ]
+        if not isinstance(self.protocol, Protocol):
+            errors.append("protocol")
+        if not isinstance(self.alpn, tuple) or not all(isinstance(item, str) for item in self.alpn):
+            errors.append("alpn")
+        if not isinstance(self.extra, dict) or not all(
+            isinstance(key, str) and isinstance(value, str) for key, value in self.extra.items()
+        ):
+            errors.append("extra")
+        return errors
+
+
+_TEXT_FIELDS = ("host", "network", "security", "remark")
+_OPTIONAL_TEXT_FIELDS = (
+    "uuid",
+    "password",
+    "username",
+    "method",
+    "secret",
+    "sni",
+    "fingerprint",
+    "path",
+    "host_header",
+    "service_name",
+    "header_type",
+    "flow",
+    "encryption",
+    "reality_public_key",
+    "reality_short_id",
+    "reality_spider_x",
+    "plugin",
+    "plugin_opts",
+)
+
 
 @dataclass(slots=True)
 class DiscoveredConfig:

@@ -143,7 +143,12 @@ class Collector:
                 if len(dedup) >= limit:
                     self.log.warning("collect.total_limit_reached", limit=limit)
                     break
-                dedup.add(config, result.name, seen_at, expires_at)
+                try:
+                    dedup.add(config, result.name, seen_at, expires_at)
+                except Exception as exc:  # one configuration that cannot be rendered never aborts the run
+                    result.configs -= 1
+                    result.invalid += 1
+                    self.log.warning("collect.config_rejected", source=result.name, error=type(exc).__name__)
         report = CollectionReport(
             started_at=started_at,
             finished_at=utcnow(),

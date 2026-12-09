@@ -35,7 +35,7 @@ from proxyhunter.core.exceptions import (
 from proxyhunter.core.models import Protocol, ProxyConfig
 from proxyhunter.core.security import parse_ip
 from proxyhunter.core.utils import b64decode_text, looks_like_base64, sanitize_text
-from proxyhunter.protocols.common import normalize_host, parse_port, split_alpn
+from proxyhunter.protocols.common import normalize_host, parse_bool, parse_port, split_alpn
 from proxyhunter.protocols.registry import ProtocolRegistry
 from proxyhunter.protocols.xray_common import normalize_network
 from proxyhunter.telegram_proxy.discovery import find_telegram_links
@@ -56,37 +56,87 @@ _TRAILING_JUNK = ".,;:!?)]}*>"
 MAX_NESTING = 2
 MAX_STRUCTURED_BYTES = 8 * 1024 * 1024  # YAML/JSON documents above this are scanned as plain text
 MAX_STRUCTURED_DEPTH = 64  # nesting limit for YAML documents (real subscriptions use < 10)
+# Size of a YAML document once every alias is expanded (characters of scalars plus one per
+# node). Aliases let a few hundred bytes describe gigabytes ("billion laughs"); documents
+# that would expand beyond this are rejected before any value is looked at.
+MAX_STRUCTURED_EXPANSION = 2 * MAX_STRUCTURED_BYTES
+CANDIDATES_PER_CONFIG = 10  # work budget: at most this many candidates per allowed config
 # Hostile structured input must never abort extraction: numbers longer than Python's
 # int-conversion limit raise ValueError and deep nesting raises RecursionError.
 _STRUCTURED_ERRORS = (ValueError, RecursionError)
+# Plain scalars stay strings except null and merge keys ("<<"): credentials such as
+# ``password: 0123`` or ``short-id: 1_000`` keep their literal text instead of becoming
+# YAML 1.1 numbers, booleans or timestamps. Booleans and numbers are parsed per field.
+_TEXT_SCALAR_TAGS = {"tag:yaml.org,2002:null", "tag:yaml.org,2002:merge"}
 
 
 class _BoundedSafeLoader(yaml.SafeLoader):
-    """``yaml.SafeLoader`` that rejects documents nested deeper than ``MAX_STRUCTURED_DEPTH``."""
+    """``yaml.SafeLoader`` with depth and alias-expansion limits.
+
+    Rejects documents nested deeper than ``MAX_STRUCTURED_DEPTH``, recursive aliases and
+    documents whose alias-expanded size exceeds ``MAX_STRUCTURED_EXPANSION``.
+    """
 
     def __init__(self, stream: str) -> None:
         super().__init__(stream)
         self._depth = 0
+        self._expanded: dict[int, int] = {}  # id(node) -> size with every alias expanded
 
     def compose_node(self, parent: yaml.Node | None, index: Any) -> yaml.Node | None:
+        is_alias = self.check_event(yaml.AliasEvent)
         self._depth += 1
         try:
             if self._depth > MAX_STRUCTURED_DEPTH:
                 raise yaml.YAMLError(f"document nesting exceeds {MAX_STRUCTURED_DEPTH} levels")
-            return super().compose_node(parent, index)
+            node = super().compose_node(parent, index)
         finally:
             self._depth -= 1
+        if node is None:
+            return node
+        if is_alias:
+            if id(node) not in self._expanded:  # alias to a node that is still being composed
+                raise yaml.YAMLError("recursive YAML aliases are not supported")
+            return node
+        self._expanded[id(node)] = self._expanded_size(node)
+        return node
+
+    def _expanded_size(self, node: yaml.Node) -> int:
+        if isinstance(node, yaml.ScalarNode):
+            return 1 + len(node.value)
+        children: list[yaml.Node] = []
+        if isinstance(node, yaml.SequenceNode):
+            children = list(node.value)
+        elif isinstance(node, yaml.MappingNode):
+            children = [item for pair in node.value for item in pair]
+        size = 1 + sum(self._expanded[id(child)] for child in children)
+        if size > MAX_STRUCTURED_EXPANSION:
+            raise yaml.YAMLError(f"document expands to more than {MAX_STRUCTURED_EXPANSION} units")
+        return size
 
 
-def safe_load_yaml(text: str) -> Any:
-    """Parse untrusted YAML with the safe loader, a depth limit and bounded errors.
+class _TextScalarLoader(_BoundedSafeLoader):
+    """:class:`_BoundedSafeLoader` that keeps plain scalars (numbers, booleans) as text."""
+
+    yaml_implicit_resolvers = {
+        first: [(tag, regexp) for tag, regexp in resolvers if tag in _TEXT_SCALAR_TAGS]
+        for first, resolvers in yaml.SafeLoader.yaml_implicit_resolvers.items()
+    }
+
+
+def safe_load_yaml(text: str, *, text_scalars: bool = False) -> Any:
+    """Parse untrusted YAML with the safe loader and depth / alias-expansion limits.
+
+    Args:
+        text: The document.
+        text_scalars: Keep plain scalars as strings (only ``null`` and merge keys are
+            resolved), so values keep their literal text.
 
     Raises:
         yaml.YAMLError: for invalid, too deeply nested or otherwise hostile documents.
     """
     if len(text) > MAX_STRUCTURED_BYTES:
         raise yaml.YAMLError(f"document larger than {MAX_STRUCTURED_BYTES} bytes")
-    loader = _BoundedSafeLoader(text)
+    loader = _TextScalarLoader(text) if text_scalars else _BoundedSafeLoader(text)
     try:
         return loader.get_single_data()
     except _STRUCTURED_ERRORS as exc:
@@ -241,7 +291,7 @@ class ConfigExtractor:
 
     def _extract_clash(self, text: str, state: _State, depth: int) -> bool:
         try:
-            data = safe_load_yaml(text)
+            data = safe_load_yaml(text, text_scalars=True)
         except yaml.YAMLError:
             return False  # fall back to plain-text extraction
         if not isinstance(data, dict) or not isinstance(data.get("proxies"), list):
@@ -310,10 +360,15 @@ class _State:
         self.allow_web_uris = allow_web_uris
         self.result = ExtractionResult()
         self.seen: set[str] = set()
+        self.max_candidates = max(1000, extractor.max_configs * CANDIDATES_PER_CONFIG)
 
     @property
     def full(self) -> bool:
-        return len(self.result.configs) >= self.extractor.max_configs
+        """No more configurations or candidates may be processed for this document."""
+        return (
+            len(self.result.configs) >= self.extractor.max_configs
+            or self.result.candidates >= self.max_candidates
+        )
 
     def _accept(self, config: ProxyConfig) -> bool:
         if self.full:
@@ -348,6 +403,9 @@ class _State:
 
     def count_unsupported(self, uri: str) -> None:
         """Record a link of a protocol ProxyHunter does not support."""
+        if self.full:
+            self.result.truncated = True
+            return
         if uri not in self.seen:
             self.seen.add(uri)
             self.result.candidates += 1
@@ -364,7 +422,7 @@ class _State:
         except UnsupportedProtocolError:
             self.result.unsupported += 1
             return True
-        except (ProxyHunterError, ValueError, TypeError, KeyError, AttributeError):
+        except (ProxyHunterError, ValueError, TypeError, KeyError, AttributeError, ArithmeticError):
             self.result.invalid += 1
             return True
         if config is None:
@@ -433,8 +491,74 @@ def _get(data: dict[str, Any], *keys: str, default: Any = None) -> Any:
     return default
 
 
+# Structured documents are untrusted: every value is converted explicitly, so a list or
+# mapping where a string belongs makes the entry invalid instead of reaching the
+# configuration (or being turned into an arbitrarily large string by ``str()``).
+
+
+def _text(value: Any) -> str | None:
+    """Scalar value as text (``None`` for missing / empty values).
+
+    Raises:
+        ParseError: for lists, mappings and other non-scalar values.
+    """
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, str | int | float):
+        return str(value) or None
+    raise ParseError(f"expected a text value, got {type(value).__name__}")
+
+
+def _label(value: Any) -> str:
+    """Display name from structured data (non-scalar names are ignored, never rejected)."""
+    try:
+        return sanitize_text(_text(value))
+    except ParseError:
+        return ""
+
+
+def _flag(value: Any) -> bool:
+    """Boolean from structured data (``true``, ``"true"``, ``1``, ``"yes"`` ...)."""
+    if value is None:
+        return False
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int | float | str):
+        return parse_bool(value)
+    raise ParseError(f"expected a boolean, got {type(value).__name__}")
+
+
+def _integer(value: Any, default: int = 0) -> int:
+    """Non-negative integer from structured data (``alterId`` and similar)."""
+    text = _text(value)
+    if text is None:
+        return default
+    try:
+        number = int(text.strip())
+    except ValueError as exc:
+        raise ParseError("expected an integer") from exc
+    if number < 0:
+        raise ParseError("expected a non-negative integer")
+    return number
+
+
+def _alpn(value: Any) -> tuple[str, ...]:
+    if isinstance(value, list):
+        return tuple(item for item in (_text(entry) for entry in value) if item)
+    return split_alpn(_text(value))
+
+
+def _host(value: Any) -> str:
+    text = _text(value)
+    if text is None:
+        raise ParseError("missing server")
+    return normalize_host(text)
+
+
 def _from_clash(item: dict[str, Any]) -> ProxyConfig | None:
-    proxy_type = str(item.get("type", "")).lower()
+    proxy_type = (_text(item.get("type")) or "").lower()
     protocol_map = {
         "ss": Protocol.SHADOWSOCKS,
         "vmess": Protocol.VMESS,
@@ -446,81 +570,83 @@ def _from_clash(item: dict[str, Any]) -> ProxyConfig | None:
     protocol = protocol_map.get(proxy_type)
     if protocol is None:
         return None
-    tls = bool(item.get("tls"))
+    tls = _flag(item.get("tls"))
     if protocol is Protocol.HTTP and tls:
         protocol = Protocol.HTTPS
     config = ProxyConfig(
         protocol=protocol,
-        host=normalize_host(str(item["server"])),
-        port=parse_port(item["port"]),
-        remark=sanitize_text(str(item.get("name", ""))),
-        sni=_get(item, "servername", "sni"),
-        allow_insecure=bool(item.get("skip-cert-verify", False)),
-        fingerprint=item.get("client-fingerprint"),
+        host=_host(item.get("server")),
+        port=parse_port(_text(item.get("port"))),
+        remark=_label(item.get("name")),
+        sni=_text(_get(item, "servername", "sni")),
+        allow_insecure=_flag(item.get("skip-cert-verify")),
+        fingerprint=_text(item.get("client-fingerprint")),
     )
-    alpn = item.get("alpn")
-    if isinstance(alpn, list):
-        config.alpn = tuple(str(value) for value in alpn)
-    network = normalize_network(str(item.get("network", "tcp")))
+    config.alpn = _alpn(item.get("alpn"))
+    network = normalize_network(_text(item.get("network")) or "tcp")
     config.network = network
     ws_opts = item.get("ws-opts") or {}
     if isinstance(ws_opts, dict) and network == "ws":
-        config.path = ws_opts.get("path")
+        config.path = _text(ws_opts.get("path"))
         headers = ws_opts.get("headers") or {}
         if isinstance(headers, dict):
-            config.host_header = _get(headers, "Host", "host")
+            config.host_header = _text(_get(headers, "Host", "host"))
     h2_opts = item.get("h2-opts") or {}
     if isinstance(h2_opts, dict) and network == "h2":
-        config.path = h2_opts.get("path")
+        config.path = _text(h2_opts.get("path"))
         hosts = h2_opts.get("host")
         if isinstance(hosts, list) and hosts:
-            config.host_header = str(hosts[0])
+            config.host_header = _text(hosts[0])
     grpc_opts = item.get("grpc-opts") or {}
     if isinstance(grpc_opts, dict) and network == "grpc":
-        config.service_name = grpc_opts.get("grpc-service-name")
+        config.service_name = _text(grpc_opts.get("grpc-service-name"))
     reality = item.get("reality-opts") or {}
+    reality_key = _text(reality.get("public-key")) if isinstance(reality, dict) else None
 
     if protocol is Protocol.SHADOWSOCKS:
-        config.method = str(item.get("cipher", "")).lower()
-        config.password = str(item.get("password", ""))
-        plugin = item.get("plugin")
+        config.method = (_text(item.get("cipher")) or "").lower()
+        config.password = _text(item.get("password")) or ""
+        plugin = _text(item.get("plugin"))
         if plugin:
             options = item.get("plugin-opts") or {}
-            config.plugin = "obfs-local" if plugin == "obfs" else str(plugin)
+            config.plugin = "obfs-local" if plugin == "obfs" else plugin
             if isinstance(options, dict):
                 parts = []
                 for key, value in options.items():
                     name = {
                         "mode": "obfs" if plugin == "obfs" else "mode",
                         "host": "obfs-host" if plugin == "obfs" else "host",
-                    }.get(key, key)
-                    parts.append(f"{name}={str(value).lower() if isinstance(value, bool) else value}")
+                    }.get(str(key), str(key))
+                    option = _text(value)
+                    if isinstance(value, bool) and option is not None:
+                        option = option.lower()
+                    parts.append(f"{name}={option or ''}")
                 config.plugin_opts = ";".join(parts) or None
     elif protocol is Protocol.VMESS:
-        config.uuid = str(item.get("uuid", ""))
-        config.alter_id = int(item.get("alterId", 0) or 0)
-        config.method = str(item.get("cipher", "auto")).lower()
+        config.uuid = _text(item.get("uuid")) or ""
+        config.alter_id = _integer(item.get("alterId"))
+        config.method = (_text(item.get("cipher")) or "auto").lower()
         config.security = "tls" if tls else "none"
     elif protocol is Protocol.VLESS:
-        config.uuid = str(item.get("uuid", ""))
-        config.flow = item.get("flow") or None
+        config.uuid = _text(item.get("uuid")) or ""
+        config.flow = _text(item.get("flow"))
         config.encryption = "none"
-        if isinstance(reality, dict) and reality.get("public-key"):
+        if isinstance(reality, dict) and reality_key:
             config.security = "reality"
-            config.reality_public_key = reality.get("public-key")
-            config.reality_short_id = reality.get("short-id")
+            config.reality_public_key = reality_key
+            config.reality_short_id = _text(reality.get("short-id"))
         else:
             config.security = "tls" if tls else "none"
     elif protocol is Protocol.TROJAN:
-        config.password = str(item.get("password", ""))
+        config.password = _text(item.get("password")) or ""
         config.security = "tls"
-        if isinstance(reality, dict) and reality.get("public-key"):
+        if isinstance(reality, dict) and reality_key:
             config.security = "reality"
-            config.reality_public_key = reality.get("public-key")
-            config.reality_short_id = reality.get("short-id")
+            config.reality_public_key = reality_key
+            config.reality_short_id = _text(reality.get("short-id"))
     else:
-        config.username = item.get("username") or None
-        config.password = item.get("password") if config.username else None
+        config.username = _text(item.get("username"))
+        config.password = _text(item.get("password")) if config.username else None
         config.network = "tcp"
         if protocol is Protocol.HTTPS:
             config.security = "tls"
@@ -528,7 +654,7 @@ def _from_clash(item: dict[str, Any]) -> ProxyConfig | None:
 
 
 def _from_singbox(item: dict[str, Any]) -> ProxyConfig | None:
-    proxy_type = str(item.get("type"))
+    proxy_type = _text(item.get("type"))
     protocol = {
         "vmess": Protocol.VMESS,
         "vless": Protocol.VLESS,
@@ -536,78 +662,77 @@ def _from_singbox(item: dict[str, Any]) -> ProxyConfig | None:
         "shadowsocks": Protocol.SHADOWSOCKS,
         "socks": Protocol.SOCKS5,
         "http": Protocol.HTTP,
-    }[proxy_type]
+    }.get(proxy_type or "")
+    if protocol is None:
+        return None
     tls = item.get("tls") or {}
-    tls_enabled = isinstance(tls, dict) and bool(tls.get("enabled"))
+    tls_enabled = isinstance(tls, dict) and _flag(tls.get("enabled"))
     if protocol is Protocol.HTTP and tls_enabled:
         protocol = Protocol.HTTPS
     config = ProxyConfig(
         protocol=protocol,
-        host=normalize_host(str(item["server"])),
-        port=parse_port(item["server_port"]),
-        remark=sanitize_text(str(item.get("tag", ""))),
+        host=_host(item.get("server")),
+        port=parse_port(_text(item.get("server_port"))),
+        remark=_label(item.get("tag")),
     )
     if tls_enabled:
         config.security = "tls"
-        config.sni = tls.get("server_name")
-        config.allow_insecure = bool(tls.get("insecure", False))
-        alpn = tls.get("alpn")
-        if isinstance(alpn, list):
-            config.alpn = tuple(str(value) for value in alpn)
-        elif isinstance(alpn, str):
-            config.alpn = split_alpn(alpn)
+        config.sni = _text(tls.get("server_name"))
+        config.allow_insecure = _flag(tls.get("insecure"))
+        config.alpn = _alpn(tls.get("alpn"))
         utls = tls.get("utls") or {}
-        if isinstance(utls, dict) and utls.get("enabled"):
-            config.fingerprint = utls.get("fingerprint")
+        if isinstance(utls, dict) and _flag(utls.get("enabled")):
+            config.fingerprint = _text(utls.get("fingerprint"))
         reality = tls.get("reality") or {}
-        if isinstance(reality, dict) and reality.get("enabled"):
+        if isinstance(reality, dict) and _flag(reality.get("enabled")):
             config.security = "reality"
-            config.reality_public_key = reality.get("public_key")
-            config.reality_short_id = reality.get("short_id")
+            config.reality_public_key = _text(reality.get("public_key"))
+            config.reality_short_id = _text(reality.get("short_id"))
     transport = item.get("transport") or {}
     if isinstance(transport, dict) and transport.get("type"):
-        config.network = normalize_network(str(transport["type"]))
-        config.path = transport.get("path")
+        config.network = normalize_network(_text(transport.get("type")) or "tcp")
+        config.path = _text(transport.get("path"))
         headers = transport.get("headers") or {}
         host = transport.get("host")
         if isinstance(headers, dict) and _get(headers, "Host", "host"):
             host = _get(headers, "Host", "host")
         if isinstance(host, list):
             host = host[0] if host else None
-        config.host_header = host
-        config.service_name = transport.get("service_name")
+        config.host_header = _text(host)
+        config.service_name = _text(transport.get("service_name"))
     if protocol in {Protocol.VMESS, Protocol.VLESS}:
-        config.uuid = str(item.get("uuid", ""))
+        config.uuid = _text(item.get("uuid")) or ""
     if protocol is Protocol.VMESS:
-        config.method = str(item.get("security", "auto")).lower()
-        config.alter_id = int(item.get("alter_id", 0) or 0)
+        config.method = (_text(item.get("security")) or "auto").lower()
+        config.alter_id = _integer(item.get("alter_id"))
     if protocol is Protocol.VLESS:
-        config.flow = item.get("flow") or None
+        config.flow = _text(item.get("flow"))
         config.encryption = "none"
     if protocol is Protocol.TROJAN:
-        config.password = str(item.get("password", ""))
+        config.password = _text(item.get("password")) or ""
     if protocol is Protocol.SHADOWSOCKS:
-        config.method = str(item.get("method", "")).lower()
-        config.password = str(item.get("password", ""))
-        if item.get("plugin"):
-            config.plugin = str(item["plugin"])
-            config.plugin_opts = item.get("plugin_opts") or None
+        config.method = (_text(item.get("method")) or "").lower()
+        config.password = _text(item.get("password")) or ""
+        plugin = _text(item.get("plugin"))
+        if plugin:
+            config.plugin = plugin
+            config.plugin_opts = _text(item.get("plugin_opts"))
     if protocol in {Protocol.SOCKS5, Protocol.HTTP, Protocol.HTTPS}:
-        config.username = item.get("username") or None
-        config.password = item.get("password") if config.username else None
+        config.username = _text(item.get("username"))
+        config.password = _text(item.get("password")) if config.username else None
     return config
 
 
 def _from_sip008(item: dict[str, Any]) -> ProxyConfig:
     return ProxyConfig(
         protocol=Protocol.SHADOWSOCKS,
-        host=normalize_host(str(item["server"])),
-        port=parse_port(item["server_port"]),
-        method=str(item.get("method", "")).lower(),
-        password=str(item.get("password", "")),
-        plugin=item.get("plugin") or None,
-        plugin_opts=item.get("plugin_opts") or None,
-        remark=sanitize_text(str(item.get("remarks", ""))),
+        host=_host(item.get("server")),
+        port=parse_port(_text(item.get("server_port"))),
+        method=(_text(item.get("method")) or "").lower(),
+        password=_text(item.get("password")) or "",
+        plugin=_text(item.get("plugin")),
+        plugin_opts=_text(item.get("plugin_opts")),
+        remark=_label(item.get("remarks")),
     )
 
 
@@ -616,14 +741,14 @@ def _from_generic(item: dict[str, Any], default_protocol: Protocol | None) -> Pr
     port = _get(item, "port", "server_port")
     if host is None or port is None:
         return None
-    secret = _get(item, "secret")
-    proxy_type = str(_get(item, "type", "protocol", "scheme", default="")).lower()
+    secret = _text(_get(item, "secret"))
+    proxy_type = (_text(_get(item, "type", "protocol", "scheme")) or "").lower()
     if secret:
-        decoded = MTProtoSecret.parse(str(secret))
+        decoded = MTProtoSecret.parse(secret)
         return ProxyConfig(
             protocol=Protocol.MTPROTO,
-            host=normalize_host(str(host)),
-            port=parse_port(port),
+            host=_host(host),
+            port=parse_port(_text(port)),
             secret=decoded.to_hex(),
             is_telegram=True,
             extra={
@@ -639,13 +764,13 @@ def _from_generic(item: dict[str, Any], default_protocol: Protocol | None) -> Pr
     }.get(proxy_type, default_protocol)
     if protocol not in {Protocol.SOCKS5, Protocol.HTTP, Protocol.HTTPS}:
         return None
-    username = _get(item, "user", "username", "login")
+    username = _text(_get(item, "user", "username", "login"))
     return ProxyConfig(
         protocol=protocol,
-        host=normalize_host(str(host)),
-        port=parse_port(port),
-        username=str(username) if username else None,
-        password=str(_get(item, "pass", "password", default="")) if username else None,
+        host=_host(host),
+        port=parse_port(_text(port)),
+        username=username,
+        password=(_text(_get(item, "pass", "password")) or "") if username else None,
         security="tls" if protocol is Protocol.HTTPS else "none",
     )
 

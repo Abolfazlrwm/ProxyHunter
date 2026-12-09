@@ -258,3 +258,135 @@ def test_large_json_documents_fall_back_to_plain_text(
     result = extractor.extract(document)
     assert "json" not in result.formats
     assert protocols(result) == ["trojan", "trojan", "trojan"]
+
+
+def _entry_field_bomb(levels: int) -> str:
+    """Alias expansion hidden in a proxy's name: tiny document, exponential ``str()``."""
+    lines = ["l0: &l0 [aaaaaaaaaa, aaaaaaaaaa, aaaaaaaaaa, aaaaaaaaaa, aaaaaaaaaa]"]
+    for level in range(1, levels + 1):
+        lines.append(f"l{level}: &l{level} [{', '.join([f'*l{level - 1}'] * 10)}]")
+    lines.append(
+        f"proxies:\n  - {{name: *l{levels}, type: trojan, server: 192.0.2.1, port: 443, password: pw}}"
+    )
+    return "\n".join(lines) + "\n"
+
+
+def test_alias_expansion_is_bounded_before_values_are_used(extractor: ConfigExtractor) -> None:
+    # 10^9 expanded values from ~700 bytes: rejected while composing, never rendered
+    document = _entry_field_bomb(9)
+    assert len(document) < 1000
+    with pytest.raises(yaml.YAMLError, match="expands"):
+        safe_load_yaml(document)
+    assert extractor.extract(document).configs == []
+    with pytest.raises(yaml.YAMLError, match="recursive"):
+        safe_load_yaml("a: &a [1, *a]")
+
+
+def test_yaml_anchors_and_merge_keys_still_work(extractor: ConfigExtractor) -> None:
+    clash = """
+base: &base {type: trojan, port: 443, password: pw, sni: t.example.com}
+proxies:
+  - {<<: *base, name: one, server: 192.0.2.1}
+  - {<<: *base, name: two, server: 192.0.2.2}
+"""
+    result = extractor.extract(clash)
+    assert [(c.host, c.password, c.sni) for c in result.configs] == [
+        ("192.0.2.1", "pw", "t.example.com"),
+        ("192.0.2.2", "pw", "t.example.com"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("document", "fmt"),
+    [
+        pytest.param(
+            "proxies:\n  - {name: a, type: trojan, server: 192.0.2.1, port: 443, password: pw, sni: [a, b]}\n"
+            "  - {name: b, type: http, server: 192.0.2.3, port: 8080, username: [x], password: p}\n",
+            "clash",
+            id="clash-lists",
+        ),
+        pytest.param(
+            json.dumps(
+                {
+                    "outbounds": [
+                        {
+                            "type": "vless",
+                            "server": "192.0.2.1",
+                            "server_port": 443,
+                            "uuid": UUID,
+                            "transport": {"type": "ws", "path": ["a"]},
+                        },
+                        {"type": "socks", "server": "192.0.2.3", "server_port": 1080, "username": {"a": 1}},
+                    ]
+                }
+            ),
+            "singbox",
+            id="singbox-containers",
+        ),
+        pytest.param(
+            json.dumps(
+                {
+                    "servers": [
+                        {
+                            "server": "192.0.2.1",
+                            "server_port": 8388,
+                            "method": "aes-256-gcm",
+                            "password": "pw",
+                            "plugin": {"a": 1},
+                        }
+                    ]
+                }
+            ),
+            "sip008",
+            id="sip008-plugin-mapping",
+        ),
+    ],
+)
+def test_malformed_structured_entries_are_counted_not_fatal(
+    extractor: ConfigExtractor, document: str, fmt: str
+) -> None:
+    valid = {
+        "clash": "  - {name: ok, type: trojan, server: 192.0.2.2, port: 443, password: pw}\n",
+        "singbox": None,
+        "sip008": None,
+    }[fmt]
+    if valid:
+        document += valid
+    result = extractor.extract(document)  # used to raise TypeError / AttributeError
+    assert result.invalid >= 1
+    for config in result.configs:
+        assert config.type_errors() == []
+    if valid:
+        assert [config.host for config in result.configs] == ["192.0.2.2"]
+
+
+def test_clash_scalars_keep_their_literal_text(extractor: ConfigExtractor) -> None:
+    clash = f"""
+proxies:
+  - {{name: 2024, type: trojan, server: 192.0.2.1, port: 443, password: 0123, sni: a.example,
+      skip-cert-verify: false}}
+  - {{name: sexagesimal, type: trojan, server: 192.0.2.2, port: "443", password: 1:30, tls: true}}
+  - {{name: yes-no, type: socks5, server: 192.0.2.3, port: 1080, username: yes, password: 1_000}}
+  - {{name: reality, type: vless, server: 192.0.2.4, port: 443, uuid: {UUID}, tls: true, alterId: 0,
+      servername: www.example.com, reality-opts: {{public-key: SbVKOEMjK0sIlbwg4akyBg5mL5KZwwB-ed4eEE7YnRc,
+      short-id: 01234567}}}}
+  - {{name: insecure, type: vmess, server: 192.0.2.5, port: 443, uuid: {UUID}, alterId: 0, cipher: auto,
+      tls: "true", skip-cert-verify: true}}
+"""
+    configs = {config.remark: config for config in extractor.extract(clash).configs}
+    assert configs["2024"].password == "0123" and configs["2024"].allow_insecure is False
+    assert configs["sexagesimal"].password == "1:30"
+    assert (configs["yes-no"].username, configs["yes-no"].password) == ("yes", "1_000")
+    assert configs["reality"].reality_short_id == "01234567"
+    assert configs["insecure"].security == "tls" and configs["insecure"].allow_insecure is True
+
+
+def test_candidate_budget_bounds_work_per_document(registry: ProtocolRegistry) -> None:
+    small = ConfigExtractor(registry, max_configs=5)
+    document = "\n".join(f"trojan://pw@192.0.2.{index % 250 + 1}:{index + 1}" for index in range(3000))
+    result = small.extract(document)
+    assert len(result.configs) == 5 and result.truncated
+    junk = "\n".join(f"vless://broken-{index}" for index in range(3000))
+    result = small.extract(junk)
+    assert result.configs == [] and result.truncated
+    assert result.candidates == 1000  # max(1000, 10 x max_configs)

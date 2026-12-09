@@ -291,3 +291,32 @@ async def test_one_failing_document_does_not_discard_the_others(
     report = await Collector(settings, registry, http_client=FakeHttp({})).collect()  # type: ignore[arg-type]
     result = report.sources[0]
     assert result.ok and result.failed_documents == 1 and result.configs == 1
+
+
+async def test_collection_survives_configurations_that_cannot_be_rendered(
+    registry: ProtocolRegistry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = Settings.model_validate(
+        {"sources": [{"name": "mixed", "type": "url", "url": "https://example.com/mixed"}]}
+    )
+    clash = (
+        "proxies:\n"
+        "  - {name: list-sni, type: trojan, server: 192.0.2.1, port: 443, password: pw, sni: [a, b]}\n"
+        "  - {name: list-user, type: http, server: 192.0.2.2, port: 8080, username: [x], password: p}\n"
+        "  - {name: render-bug, type: trojan, server: 192.0.2.66, port: 443, password: pw}\n"
+        "  - {name: fine, type: trojan, server: 192.0.2.3, port: 443, password: pw}\n"
+    )
+    original = registry.to_uri
+
+    def to_uri(config: object) -> str:
+        if getattr(config, "host", None) == "192.0.2.66":
+            raise TypeError("simulated renderer bug")
+        return original(config)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(registry, "to_uri", to_uri)
+    http = FakeHttp({"https://example.com/mixed": clash})
+    report = await Collector(settings, registry, http_client=http).collect()  # type: ignore[arg-type]
+    result = report.sources[0]
+    assert result.ok
+    assert [item.config.host for item in report.discovered] == ["192.0.2.3"]
+    assert result.configs == 1 and result.invalid == 3
