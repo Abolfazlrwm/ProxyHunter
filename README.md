@@ -457,7 +457,8 @@ Content-Security-Policy) and never displays links or credentials.
 
 ![ProxyHunter dashboard](docs/images/dashboard.png)
 
-*Dashboard from a local run with three public sources.*
+*The live dashboard on [GitHub Pages](https://abolfazlrwm.github.io/ProxyHunter/) after the first
+automated update run (2026-12-09); the numbers change with every run.*
 
 <!-- Screenshot placeholders: replace with captures from your own deployment. -->
 | API documentation (`/docs`) | Command line |
