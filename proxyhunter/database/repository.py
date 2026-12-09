@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import Select, and_, case, delete, func, or_, select, update
+from sqlalchemy import ColumnElement, Select, and_, case, delete, func, literal, or_, select, update
 from sqlalchemy.orm import Session, selectinload
 
 from proxyhunter.core.config import SourceDefinition
@@ -183,6 +183,33 @@ def _config_metadata(config: ProxyConfig) -> dict[str, Any]:
             if key in config.extra:
                 data[key] = config.extra[key]
     return data
+
+
+def _offline_retest_due(now: datetime, backoff: timedelta, backoff_max: timedelta) -> ColumnElement[bool]:
+    """SQL condition: an offline configuration's exponential retest backoff has elapsed.
+
+    The wait after ``n`` consecutive failures is ``min(backoff * 2**(n - 1), backoff_max)``.
+    It only takes a handful of distinct values before reaching the cap, so it is expressed
+    as a ``CASE`` over failure counts and evaluated by the database: the oldest *due*
+    configurations are selected directly, however many long-dead ones were checked earlier.
+    """
+    last_checked = ProxyRecord.last_checked_at
+    if backoff <= timedelta(0):
+        return or_(last_checked.is_(None), last_checked <= literal(now, last_checked.type))
+    failures = func.coalesce(ProxyRecord.consecutive_failures, 1)
+    whens: list[tuple[ColumnElement[bool], Any]] = []
+    level = 1
+    while level <= 17:  # the exponent is capped at 16, as in the original formula
+        wait = backoff * (2 ** (level - 1))
+        if wait >= backoff_max:
+            break
+        whens.append((failures <= level, literal(now - wait, last_checked.type)))
+        level += 1
+    final_wait = min(backoff * (2**16), backoff_max) if level > 17 else backoff_max
+    cutoff = literal(now - final_wait, last_checked.type)
+    if whens:
+        return or_(last_checked.is_(None), last_checked <= case(*whens, else_=cutoff))
+    return or_(last_checked.is_(None), last_checked <= cutoff)
 
 
 def interleave(groups: Sequence[Sequence[Any]], limit: int) -> list[Any]:
@@ -553,24 +580,16 @@ class ProxyRepository:
                 candidates.extend(to_candidate(record) for record in due_working[reserved:][:remaining])
             remaining = limit - len(candidates)
             if remaining > 0:
-                cutoff = now - offline_backoff
                 offline = session.scalars(
                     base()
                     .where(
                         ProxyRecord.status == ProxyStatus.OFFLINE.value,
-                        or_(ProxyRecord.last_checked_at.is_(None), ProxyRecord.last_checked_at <= cutoff),
+                        _offline_retest_due(now, offline_backoff, offline_backoff_max),
                     )
-                    .order_by(ProxyRecord.last_checked_at.asc())
-                    .limit(remaining * 4)
+                    .order_by(ProxyRecord.last_checked_at.asc(), ProxyRecord.id.asc())
+                    .limit(remaining)
                 ).all()
-                for record in offline:
-                    failures = max(1, record.consecutive_failures or 1)
-                    wait = min(offline_backoff * (2 ** min(failures - 1, 16)), offline_backoff_max)
-                    last = ensure_utc(record.last_checked_at)
-                    if last is None or last <= now - wait:
-                        candidates.append(to_candidate(record))
-                        if len(candidates) >= limit:
-                            break
+                candidates.extend(to_candidate(record) for record in offline)
         return candidates
 
     def save_test_results(

@@ -368,3 +368,47 @@ def test_working_configs_keep_a_share_of_the_test_budget(
     assert len(chosen) == 8 and len(set(chosen)) == 8
     assert set(chosen[:2]) <= working_fps  # ceil(8 * 0.25) = 2 slots re-verify working configs first
     assert len(working_fps & set(chosen)) == 2
+
+
+def test_offline_backoff_finds_due_configurations_behind_long_dead_ones(
+    repo: ProxyRepository, registry: ProtocolRegistry
+) -> None:
+    from sqlalchemy import update
+
+    from proxyhunter.database.models import ProxyRecord
+
+    dead = discover(registry, [(f"socks5://198.51.100.{i}:1080", "s") for i in range(1, 61)])
+    due = discover(registry, [(f"socks5://203.0.113.{i}:1080", "s") for i in range(1, 6)])
+    edge = discover(registry, [("socks5://192.0.2.77:1080", "s")])
+    repo.upsert_discovered([*dead, *due, *edge], now=NOW)
+    groups = [
+        (dead, 10, NOW - timedelta(days=3)),  # waits min(6h * 2**9, 7d) = 7d: not due yet
+        (due, 1, NOW - timedelta(days=1)),  # waits 6h: due
+        (edge, 3, NOW - timedelta(hours=24)),  # waits exactly 24h: due (inclusive)
+    ]
+    with repo.db.session() as session:
+        for items, failures, checked in groups:
+            session.execute(
+                update(ProxyRecord)
+                .where(ProxyRecord.fingerprint.in_([item.fingerprint for item in items]))
+                .values(status="offline", consecutive_failures=failures, last_checked_at=checked)
+            )
+    selected = repo.select_for_testing(
+        limit=6,
+        retest_working_after=timedelta(minutes=30),
+        offline_backoff=timedelta(hours=6),
+        offline_backoff_max=timedelta(days=7),
+        now=NOW,
+    )
+    # the 60 long-dead configurations were checked earlier but are not due; they must not hide
+    # the due ones (a fixed-size window of the oldest rows selected none of them)
+    expected = {item.fingerprint for item in [*due, *edge]}
+    assert {candidate.fingerprint for candidate in selected} == expected
+    capped = repo.select_for_testing(
+        limit=100,
+        retest_working_after=timedelta(minutes=30),
+        offline_backoff=timedelta(hours=6),
+        offline_backoff_max=timedelta(days=2),  # cap below 3 days: the dead ones are due as well
+        now=NOW,
+    )
+    assert len(capped) == 66

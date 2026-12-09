@@ -27,6 +27,9 @@ All notable changes to this project are documented here. The format follows
 - Re-raising a cached DNS failure grew its traceback (and kept every earlier frame alive) for each
   configuration on the same host during a test run.
 - Extraction work per document is bounded (at most ten candidates per allowed configuration).
+- Offline configurations whose retest backoff had elapsed could be skipped indefinitely: selection
+  looked only at a fixed window of the longest-unchecked rows and filtered the backoff afterwards, so
+  enough long-dead configurations hid every due one. The exponential backoff is now evaluated in SQL.
 
 ### Added
 
