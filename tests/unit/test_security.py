@@ -93,6 +93,7 @@ def test_normalize_hostname() -> None:
     assert normalize_hostname("Example.COM.") == "example.com"
     assert normalize_hostname.cache_info().hits >= 1
 
+
 def test_domain_matching() -> None:
     assert domain_matches("raw.githubusercontent.com", ["githubusercontent.com"])
     assert domain_matches("t.me", ["t.me"])
