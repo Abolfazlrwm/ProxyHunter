@@ -312,7 +312,13 @@ class ApiSettings(_Section):
     enable_dashboard: bool = True
     default_page_size: int = Field(default=50, ge=1, le=1000)
     max_page_size: int = Field(default=500, ge=1, le=5000)
-    expose_config_uris: bool = True
+    expose_config_uris: bool = Field(
+        default=False,
+        description=(
+            "include share links (which embed proxy credentials) in API responses; keep false "
+            "for public deployments - the same links are available in the published files"
+        ),
+    )
 
 
 class SourceDefinition(BaseModel):
@@ -357,6 +363,14 @@ class SourceDefinition(BaseModel):
     timeout: float | None = Field(default=None, gt=0, le=3600)
     max_configs: int | None = Field(default=None, ge=1)
     tags: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _private_sources_are_not_published(cls, data: Any) -> Any:
+        """Private sources are never published unless ``publish: true`` is set explicitly."""
+        if isinstance(data, dict) and data.get("private") and "publish" not in data:
+            return {**data, "publish": False}
+        return data
 
     @field_validator("name")
     @classmethod

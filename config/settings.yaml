@@ -156,4 +156,6 @@ api:
   enable_dashboard: true
   default_page_size: 50
   max_page_size: 500
-  expose_config_uris: true
+  # Share links embed proxy credentials. Keep false for public deployments; the same
+  # (policy-filtered) links are available in the published files.
+  expose_config_uris: false

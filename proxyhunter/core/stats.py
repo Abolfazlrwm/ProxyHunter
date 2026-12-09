@@ -38,9 +38,13 @@ class StatisticsService:
         quality = self.repository.quality_distribution()
 
         sources = []
+        private_sources = 0
         for row in self.repository.source_rows():
             if not row["enabled"] and not row["fetch_count"]:
                 continue  # configured-but-unused examples are not part of the public statistics
+            if row.pop("private", False):
+                private_sources += 1  # private sources are only ever reported as a count
+                continue
             fetches = row["fetch_count"]
             row["fetch_success_rate"] = round(row["fetch_success_count"] / fetches, 4) if fetches else None
             row["reliability"] = round(row["working"] / row["configs"], 4) if row["configs"] else None
@@ -83,6 +87,7 @@ class StatisticsService:
                 else None,
             },
             "sources": sources,
+            "private_sources": private_sources,
             "last_collection_at": isoformat(last_collection["finished_at"]) if last_collection else None,
             "last_test_at": isoformat(last_test["finished_at"]) if last_test else None,
             "history": self.repository.history(self.history_days, now=now),

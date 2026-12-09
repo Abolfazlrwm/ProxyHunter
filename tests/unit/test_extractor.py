@@ -4,8 +4,9 @@ import base64
 import json
 
 import pytest
+import yaml
 
-from proxyhunter.core.extractor import ConfigExtractor
+from proxyhunter.core.extractor import MAX_STRUCTURED_DEPTH, ConfigExtractor, safe_load_yaml
 from proxyhunter.core.models import Protocol
 from proxyhunter.protocols.registry import ProtocolRegistry
 
@@ -199,3 +200,61 @@ def test_structured_size_limit_falls_back_to_plain_text(
     limited = extractor.extract(clash)
     assert "clash" not in limited.formats
     assert limited.configs == []
+
+
+def _alias_bomb() -> str:
+    """'Billion laughs' style YAML: 10 levels of 10 aliases each."""
+    lines = ["a: &a [x, x, x, x, x, x, x, x, x, x]"]
+    for level in "bcdefghij":
+        previous = chr(ord(level) - 1)
+        lines.append(f"{level}: &{level} [{', '.join([f'*{previous}'] * 10)}]")
+    lines.append("proxies: [*j]")
+    return "\n".join(lines) + "\n"
+
+
+HUGE_NUMBER = "9" * 5000  # longer than Python's int-conversion limit (4300 digits)
+
+
+@pytest.mark.parametrize(
+    "document",
+    [
+        pytest.param("proxies:\n  - " + "[" * 5000 + "]" * 5000 + "\n", id="yaml-recursion"),
+        pytest.param(
+            "proxies:\n  - " + "[" * (MAX_STRUCTURED_DEPTH + 1) + "]" * (MAX_STRUCTURED_DEPTH + 1) + "\n",
+            id="yaml-over-depth-limit",
+        ),
+        pytest.param("[" * 100_000 + "]" * 100_000, id="json-recursion"),
+        pytest.param(f"[{HUGE_NUMBER}]", id="json-huge-integer"),
+        pytest.param(
+            f"proxies:\n  - {{name: x, type: ss, server: 192.0.2.1, port: {HUGE_NUMBER}, cipher: x, password: p}}\n",
+            id="yaml-huge-integer",
+        ),
+        pytest.param(_alias_bomb(), id="yaml-alias-expansion"),
+    ],
+)
+def test_hostile_structured_documents_never_abort_extraction(
+    extractor: ConfigExtractor, document: str
+) -> None:
+    result = extractor.extract(document)  # must not raise
+    assert result.configs == []
+
+
+def test_safe_yaml_loader_limits() -> None:
+    nested = "a: " + "[" * MAX_STRUCTURED_DEPTH + "]" * MAX_STRUCTURED_DEPTH
+    with pytest.raises(yaml.YAMLError, match="nesting"):
+        safe_load_yaml(nested)
+    assert safe_load_yaml("a: [[1]]") == {"a": [[1]]}
+    with pytest.raises(yaml.YAMLError, match="unsafe"):
+        safe_load_yaml(f"a: {HUGE_NUMBER}")
+    with pytest.raises(yaml.YAMLError):
+        safe_load_yaml("!!python/object/apply:os.system ['echo unsafe']")  # tags are never executed
+
+
+def test_large_json_documents_fall_back_to_plain_text(
+    extractor: ConfigExtractor, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    document = json.dumps([{"uri": f"trojan://pw@1.2.3.{index}:443"} for index in range(1, 4)])
+    monkeypatch.setattr("proxyhunter.core.extractor.MAX_STRUCTURED_BYTES", 16)
+    result = extractor.extract(document)
+    assert "json" not in result.formats
+    assert protocols(result) == ["trojan", "trojan", "trojan"]

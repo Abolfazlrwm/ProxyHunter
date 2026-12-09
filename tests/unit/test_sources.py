@@ -261,3 +261,33 @@ async def test_private_source_hides_location_and_error_details(registry: Protoco
     assert visible.location == "https://example.com/public"
     assert "404" in (visible.error or "")
     assert create_source(settings.sources[0], settings).public_location() == "private"
+
+
+async def test_one_failing_document_does_not_discard_the_others(
+    registry: ProtocolRegistry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from proxyhunter.core.extractor import ConfigExtractor
+    from proxyhunter.sources.base import BaseSource, RawDocument
+
+    class TwoDocuments(BaseSource):
+        async def fetch(self, ctx: SourceContext) -> list[RawDocument]:
+            return [self.document("boom", "first"), self.document("trojan://pw@1.2.3.4:443", "second")]
+
+    original = ConfigExtractor.extract
+
+    def extract(self: ConfigExtractor, content: str, **kwargs: object) -> object:
+        if content == "boom":
+            raise RuntimeError("parser bug")
+        return original(self, content, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(ConfigExtractor, "extract", extract)
+    monkeypatch.setattr(
+        "proxyhunter.sources.collector.create_source",
+        lambda definition, settings: TwoDocuments(definition),
+    )
+    settings = Settings.model_validate(
+        {"sources": [{"name": "two", "type": "url", "url": "https://example.com/x"}]}
+    )
+    report = await Collector(settings, registry, http_client=FakeHttp({})).collect()  # type: ignore[arg-type]
+    result = report.sources[0]
+    assert result.ok and result.failed_documents == 1 and result.configs == 1

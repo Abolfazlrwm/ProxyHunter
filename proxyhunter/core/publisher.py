@@ -28,11 +28,11 @@ from typing import Any
 from proxyhunter.core.config import Settings
 from proxyhunter.core.exceptions import ProxyHunterError
 from proxyhunter.core.logging import StructuredLogger, get_logger
-from proxyhunter.core.models import Protocol, ProxyStatus, Trust, ValidationLevel
+from proxyhunter.core.models import Protocol, ProxyStatus, ValidationLevel
 from proxyhunter.core.redaction import describe_exception
 from proxyhunter.core.stats import StatisticsService
 from proxyhunter.core.utils import b64encode_text, ensure_utc, isoformat, sanitize_text, utcnow
-from proxyhunter.database.repository import ProxyRepository, ProxyView
+from proxyhunter.database.repository import ProxyRepository, ProxyView, SourcePolicy
 from proxyhunter.protocols.registry import ProtocolRegistry
 from proxyhunter.telegram_proxy.links import build_telegram_link
 
@@ -99,19 +99,16 @@ class Publisher:
         self.repository = repository
         self.registry = registry
         self.log = logger or get_logger(__name__)
+        self.source_policy = SourcePolicy(
+            excluded=tuple(self.policy.excluded_sources),
+            exclude_untrusted=self.policy.exclude_untrusted_sources,
+        )
 
     # ----------------------------------------------------------------- policy
 
     def source_allowed(self, view: ProxyView) -> bool:
         """At least one source listing ``view`` permits publication."""
-        excluded = set(self.policy.excluded_sources)
-        for source in view.sources:
-            if source.name in excluded or not source.publish:
-                continue
-            if self.policy.exclude_untrusted_sources and source.trust == Trust.UNTRUSTED.value:
-                continue
-            return True
-        return False
+        return any(self.source_policy.allows(source) for source in view.sources)
 
     def _not_expired(self, view: ProxyView, now: datetime) -> bool:
         expires = ensure_utc(view.expires_at)
@@ -179,8 +176,7 @@ class Publisher:
         except ValueError:
             return None
 
-    @staticmethod
-    def _entry(view: ProxyView, link: str) -> dict[str, Any]:
+    def _entry(self, view: ProxyView, link: str) -> dict[str, Any]:
         return {
             "protocol": view.protocol.value,
             "uri": link,
@@ -199,7 +195,7 @@ class Publisher:
             "first_seen_at": isoformat(view.first_seen_at),
             "last_checked_at": isoformat(view.last_checked_at),
             "last_success_at": isoformat(view.last_success_at),
-            "sources": view.source_names,
+            "sources": view.public_source_names(self.source_policy),
         }
 
     def _json(self, payload: Any) -> str:

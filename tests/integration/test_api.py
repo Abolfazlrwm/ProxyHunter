@@ -16,6 +16,7 @@ from proxyhunter.core.utils import utcnow
 from proxyhunter.database.engine import Database
 from proxyhunter.database.repository import ProxyRepository
 from proxyhunter.protocols.registry import create_default_registry
+from proxyhunter.sources.collector import SourceRunResult
 from tests.conftest import SettingsFactory
 
 pytestmark = pytest.mark.integration
@@ -73,7 +74,9 @@ def seed(settings: Settings) -> Database:
 
 @pytest.fixture
 def client(make_settings: SettingsFactory) -> Iterator[TestClient]:
-    settings = make_settings(api={"rate_limit_per_minute": 6000, "rate_limit_burst": 1000})
+    settings = make_settings(
+        api={"rate_limit_per_minute": 6000, "rate_limit_burst": 1000, "expose_config_uris": True}
+    )
     database = seed(settings)
     with TestClient(create_app(settings, database=database)) as test_client:
         yield test_client
@@ -159,13 +162,53 @@ def test_rate_limiting(make_settings: SettingsFactory) -> None:
         database.dispose()
 
 
-def test_uris_can_be_hidden(make_settings: SettingsFactory) -> None:
-    settings = make_settings(api={"expose_config_uris": False})
+def test_api_is_credential_free_by_default(make_settings: SettingsFactory) -> None:
+    settings = make_settings()
+    assert settings.api.expose_config_uris is False
     database = seed(settings)
     try:
         with TestClient(create_app(settings, database=database)) as hidden:
-            items = hidden.get("/api/v1/configs/working").json()["items"]
+            listing = hidden.get("/api/v1/configs", params={"page_size": 50})
+            items = listing.json()["items"]
             assert items and all(item["uri"] is None for item in items)
-            assert hidden.get("/api/v1/telegram-proxies").json()["items"][0]["link"] is None
+            telegram = hidden.get("/api/v1/telegram-proxies")
+            assert telegram.json()["items"][0]["link"] is None
+            for body in (listing.text, telegram.text):
+                assert UUID not in body and "pw1" not in body and "0123456789abcdef" not in body
+    finally:
+        database.dispose()
+
+
+def test_private_sources_are_never_disclosed(make_settings: SettingsFactory) -> None:
+    settings = make_settings(api={"expose_config_uris": True})
+    database = seed(settings)
+    repo = ProxyRepository(database)
+    registry = create_default_registry()
+    private = SourceDefinition(name="secret-feed", type="url", url="https://z", private=True, publish=True)
+    assert private.publish is True  # explicit opt-in: its configurations may be published ...
+    repo.sync_sources(
+        [
+            SourceDefinition(name="main", type="url", url="https://x", trust=Trust.TRUSTED),
+            SourceDefinition(name="shady", type="url", url="https://y", trust=Trust.UNTRUSTED),
+            private,
+        ]
+    )
+    dedup = Deduplicator(registry)
+    dedup.add(
+        registry.parse(f"vless://{UUID}@1.0.0.1:443?security=tls&sni=a.example"), "secret-feed", utcnow()
+    )
+    repo.upsert_discovered(dedup.results())
+    repo.record_source_runs([SourceRunResult(name="secret-feed", type="url", ok=True, started_at=utcnow())])
+    try:
+        with TestClient(create_app(settings, database=database)) as client:
+            listing = client.get("/api/v1/configs", params={"page_size": 50})
+            assert "secret-feed" not in listing.text  # ... but the source is never named
+            assert any(item["sources"] == ["main"] for item in listing.json()["items"])
+            probe = client.get("/api/v1/configs", params={"source": "secret-feed"}).json()
+            assert probe["total"] == 0  # membership of a private source cannot be probed
+            assert client.get("/api/v1/configs", params={"source": "main"}).json()["total"] > 0
+            stats = client.get("/api/v1/stats").json()
+            assert stats["private_sources"] == 1
+            assert "secret-feed" not in client.get("/api/v1/sources").text
     finally:
         database.dispose()

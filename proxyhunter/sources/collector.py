@@ -46,6 +46,7 @@ class SourceRunResult:
     invalid: int = 0
     unsupported: int = 0
     truncated: bool = False
+    failed_documents: int = 0
     location: str = ""
     error: str | None = None
 
@@ -179,14 +180,19 @@ class Collector:
             documents = documents[: self.settings.collection.max_documents_per_source]
             result.documents = len(documents)
             for document in documents:
-                extraction = await asyncio.to_thread(
-                    extractor.extract,
-                    document.content,
-                    format_hint=document.format_hint,
-                    default_protocol=document.default_protocol,
-                    telegram=document.telegram,
-                    allow_web_uris=document.allow_web_uris,
-                )
+                try:
+                    extraction = await asyncio.to_thread(
+                        extractor.extract,
+                        document.content,
+                        format_hint=document.format_hint,
+                        default_protocol=document.default_protocol,
+                        telegram=document.telegram,
+                        allow_web_uris=document.allow_web_uris,
+                    )
+                except Exception as exc:  # one hostile document must not discard the others
+                    result.failed_documents += 1
+                    self.log.warning("source.document_failed", source=source.name, error=type(exc).__name__)
+                    continue
                 result.candidates += extraction.candidates
                 result.invalid += extraction.invalid
                 result.unsupported += extraction.unsupported

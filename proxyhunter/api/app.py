@@ -153,7 +153,7 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
             first_seen_at=view.first_seen_at,
             last_checked_at=view.last_checked_at,
             last_success_at=view.last_success_at,
-            sources=view.source_names,
+            sources=view.public_source_names(source_policy()),
         )
 
     def paginate(query: ProxyQuery, page: int, page_size: int) -> tuple[list[ProxyView], int, int]:
@@ -179,6 +179,8 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
         page: int,
         page_size: int,
     ) -> ConfigPage:
+        if source is not None and source not in repository.disclosed_source_names(source_policy()):
+            return ConfigPage(items=[], total=0, page=page, page_size=page_size, pages=0)
         query = base_query(statuses)
         query.protocols = protocol
         query.category = category
@@ -357,7 +359,7 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
                     quality_category=view.quality_category,
                     last_checked_at=view.last_checked_at,
                     last_success_at=view.last_success_at,
-                    sources=view.source_names,
+                    sources=view.public_source_names(source_policy()),
                 )
                 for view in items
             ],

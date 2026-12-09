@@ -54,7 +54,45 @@ _IP_PORT_RE = re.compile(
 )
 _TRAILING_JUNK = ".,;:!?)]}*>"
 MAX_NESTING = 2
-MAX_STRUCTURED_BYTES = 8 * 1024 * 1024  # YAML parsing limit (pure-Python parser)
+MAX_STRUCTURED_BYTES = 8 * 1024 * 1024  # YAML/JSON documents above this are scanned as plain text
+MAX_STRUCTURED_DEPTH = 64  # nesting limit for YAML documents (real subscriptions use < 10)
+# Hostile structured input must never abort extraction: numbers longer than Python's
+# int-conversion limit raise ValueError and deep nesting raises RecursionError.
+_STRUCTURED_ERRORS = (ValueError, RecursionError)
+
+
+class _BoundedSafeLoader(yaml.SafeLoader):
+    """``yaml.SafeLoader`` that rejects documents nested deeper than ``MAX_STRUCTURED_DEPTH``."""
+
+    def __init__(self, stream: str) -> None:
+        super().__init__(stream)
+        self._depth = 0
+
+    def compose_node(self, parent: yaml.Node | None, index: Any) -> yaml.Node | None:
+        self._depth += 1
+        try:
+            if self._depth > MAX_STRUCTURED_DEPTH:
+                raise yaml.YAMLError(f"document nesting exceeds {MAX_STRUCTURED_DEPTH} levels")
+            return super().compose_node(parent, index)
+        finally:
+            self._depth -= 1
+
+
+def safe_load_yaml(text: str) -> Any:
+    """Parse untrusted YAML with the safe loader, a depth limit and bounded errors.
+
+    Raises:
+        yaml.YAMLError: for invalid, too deeply nested or otherwise hostile documents.
+    """
+    if len(text) > MAX_STRUCTURED_BYTES:
+        raise yaml.YAMLError(f"document larger than {MAX_STRUCTURED_BYTES} bytes")
+    loader = _BoundedSafeLoader(text)
+    try:
+        return loader.get_single_data()
+    except _STRUCTURED_ERRORS as exc:
+        raise yaml.YAMLError(f"unsafe YAML document: {type(exc).__name__}") from exc
+    finally:
+        loader.dispose()
 
 
 @dataclass(slots=True)
@@ -202,12 +240,10 @@ class ConfigExtractor:
         return True
 
     def _extract_clash(self, text: str, state: _State, depth: int) -> bool:
-        if len(text) > MAX_STRUCTURED_BYTES:
-            return False  # fall back to plain-text extraction
         try:
-            data = yaml.safe_load(text)
+            data = safe_load_yaml(text)
         except yaml.YAMLError:
-            return False
+            return False  # fall back to plain-text extraction
         if not isinstance(data, dict) or not isinstance(data.get("proxies"), list):
             return False
         state.result.formats.add("clash")
@@ -219,9 +255,11 @@ class ConfigExtractor:
         return True
 
     def _extract_json(self, text: str, state: _State, depth: int) -> bool:
+        if len(text) > MAX_STRUCTURED_BYTES:
+            return False  # fall back to plain-text extraction
         try:
             data = json.loads(text)
-        except (json.JSONDecodeError, RecursionError):
+        except _STRUCTURED_ERRORS:  # JSONDecodeError is a ValueError
             return False
         if isinstance(data, dict) and isinstance(data.get("outbounds"), list):
             state.result.formats.add("singbox")

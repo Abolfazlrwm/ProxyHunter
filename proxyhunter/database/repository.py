@@ -25,6 +25,7 @@ from proxyhunter.core.models import (
     ProxyConfig,
     ProxyStatus,
     QualityCategory,
+    Trust,
     ValidationLevel,
 )
 from proxyhunter.core.scoring import QualityScorer, Sample
@@ -53,6 +54,7 @@ class SourceRef:
     name: str
     trust: str
     publish: bool
+    private: bool = False
 
 
 @dataclass(slots=True)
@@ -87,11 +89,18 @@ class ProxyView:
     expires_at: datetime | None
     extra: dict[str, Any] = field(default_factory=dict)
     sources: list[SourceRef] = field(default_factory=list)
+    failure_kind: str | None = None
+    score_details: dict[str, Any] | None = None
+    telegram_verified_at: datetime | None = None
 
     @property
     def source_names(self) -> list[str]:
-        """Names of the sources listing this proxy."""
+        """Names of *all* sources listing this proxy (internal use only, includes private ones)."""
         return [source.name for source in self.sources]
+
+    def public_source_names(self, policy: SourcePolicy) -> list[str]:
+        """Sources that may be named in public outputs (never private sources)."""
+        return [source.name for source in self.sources if policy.discloses(source)]
 
 
 @dataclass(slots=True)
@@ -100,6 +109,16 @@ class SourcePolicy:
 
     excluded: Sequence[str] = ()
     exclude_untrusted: bool = True
+
+    def allows(self, source: SourceRef) -> bool:
+        """Whether configurations listed by ``source`` may be published."""
+        if not source.publish or source.name in self.excluded:
+            return False
+        return not (self.exclude_untrusted and source.trust == Trust.UNTRUSTED.value)
+
+    def discloses(self, source: SourceRef) -> bool:
+        """Whether ``source`` may be *named* publicly: private sources never are."""
+        return not source.private and self.allows(source)
 
 
 @dataclass(slots=True)
@@ -208,6 +227,7 @@ class ProxyRepository:
                 record.trust = definition.trust.value
                 record.publish = definition.publish
                 record.enabled = definition.enabled
+                record.private = definition.private
                 location = (
                     "private"
                     if definition.private
@@ -271,6 +291,7 @@ class ProxyRepository:
                         "location": record.location,
                         "trust": record.trust,
                         "publish": record.publish,
+                        "private": bool(record.private),
                         "enabled": record.enabled,
                         "fetch_count": record.fetch_count or 0,
                         "fetch_success_count": record.fetch_success_count or 0,
@@ -286,6 +307,23 @@ class ProxyRepository:
                     }
                 )
             return rows
+
+    def disclosed_source_names(self, policy: SourcePolicy) -> set[str]:
+        """Names of the configured sources that may be named publicly under ``policy``."""
+        with self.db.session() as session:
+            records = session.scalars(select(SourceRecord)).all()
+            return {
+                record.name
+                for record in records
+                if policy.discloses(
+                    SourceRef(
+                        name=record.name,
+                        trust=record.trust,
+                        publish=record.publish,
+                        private=bool(record.private),
+                    )
+                )
+            }
 
     # ------------------------------------------------------------------ proxies
 
@@ -661,8 +699,16 @@ class ProxyRepository:
             failure_count=record.failure_count or 0,
             expires_at=record.expires_at,
             extra=dict(record.extra or {}),
+            failure_kind=record.failure_kind,
+            score_details=dict(record.score_details) if record.score_details else None,
+            telegram_verified_at=record.telegram_verified_at,
             sources=[
-                SourceRef(name=link.source.name, trust=link.source.trust, publish=link.source.publish)
+                SourceRef(
+                    name=link.source.name,
+                    trust=link.source.trust,
+                    publish=link.source.publish,
+                    private=bool(link.source.private),
+                )
                 for link in record.links
                 if link.source is not None
             ],

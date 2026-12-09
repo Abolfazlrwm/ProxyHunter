@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from proxyhunter.core.config import Settings, load_settings
+from proxyhunter.core.config import Settings, SourceDefinition, load_settings
 from proxyhunter.core.exceptions import ConfigurationError
 from proxyhunter.core.models import Protocol, Trust
 
@@ -88,6 +88,8 @@ def test_extra_sources_file_is_appended(tmp_path: Path) -> None:
     assert settings.sources[1].publish is False
     # sources from the extra (secret) file are private unless they opt out explicitly
     assert [source.private for source in settings.sources] == [False, True, False]
+    # ... and private sources are not published unless publish: true is set explicitly
+    assert [source.publish for source in settings.sources] == [True, False, True]
     missing = tmp_path / "missing-extra.yaml"
     with pytest.raises(ConfigurationError):
         load_settings(config, env={"PROXYHUNTER__COLLECTION__EXTRA_SOURCES_FILE": str(missing)})
@@ -130,3 +132,10 @@ def test_repository_configuration_files_are_valid(monkeypatch: pytest.MonkeyPatc
         if source.format == "ip_port":
             assert source.default_protocol in {Protocol.SOCKS5, Protocol.HTTP, Protocol.HTTPS}
     assert settings.publishing.subscription_protocols
+
+
+def test_private_sources_are_unpublished_unless_opted_in() -> None:
+    assert SourceDefinition(name="a", type="url", url="https://x", private=True).publish is False
+    assert SourceDefinition(name="b", type="url", url="https://x", private=True, publish=True).publish is True
+    assert SourceDefinition(name="c", type="url", url="https://x").publish is True
+    assert Settings().api.expose_config_uris is False

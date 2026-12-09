@@ -185,3 +185,57 @@ def test_atomic_write(tmp_path: Path) -> None:
     atomic_write(target, "c\n")
     assert target.read_text() == "c\n"
     assert [p.name for p in target.parent.iterdir()] == ["file.txt"]
+
+
+def test_private_sources_are_never_named_or_published_by_default(
+    make_settings: SettingsFactory, registry: ProtocolRegistry, tmp_path: Path
+) -> None:
+    settings = make_settings(publishing={"output_dir": str(tmp_path / "private-out")})
+    database = Database(settings.database)
+    database.create_schema()
+    _OPEN_DATABASES.append(database)
+    repo = ProxyRepository(database)
+    repo.sync_sources(
+        [
+            SourceDefinition(name="public-src", type="url", url="https://x"),
+            SourceDefinition(name="my-private-feed", type="url", url="https://p", private=True),
+        ]
+    )
+    shared = "trojan://sharedpw@1.0.1.1:443"
+    private_only = "trojan://privatepw@1.0.1.2:443"
+    dedup = Deduplicator(registry)
+    now = utcnow()
+    dedup.add(registry.parse(shared), "public-src", now)
+    dedup.add(registry.parse(shared), "my-private-feed", now)
+    dedup.add(registry.parse(private_only), "my-private-feed", now)
+    found = dedup.results()
+    repo.upsert_discovered(found, now=now)
+    repo.save_test_results(
+        [
+            CheckResult(
+                fingerprint=item.fingerprint,
+                status=ProxyStatus.WORKING,
+                success=True,
+                stage=TestStage.COMPLETE,
+                level=ValidationLevel.PROTOCOL,
+                tested_at=now,
+                latency_ms=200.0,
+                attempts=3,
+                successes=3,
+            )
+            for item in found
+        ],
+        QualityScorer(ScoringSettings()),
+        now=now,
+    )
+    Publisher(settings, repo, registry).publish(now)
+    output = tmp_path / "private-out"
+    working = (output / "working-configs.txt").read_text(encoding="utf-8")
+    assert "sharedpw" in working  # also listed by a public source
+    assert "privatepw" not in working  # only in a private source: not published by default
+    for path in output.iterdir():
+        assert "my-private-feed" not in path.read_text(encoding="utf-8"), path.name
+    entry = json.loads((output / "working-configs.json").read_text(encoding="utf-8"))["configs"][0]
+    assert entry["sources"] == ["public-src"]
+    statistics = json.loads((output / "statistics.json").read_text(encoding="utf-8"))
+    assert statistics["private_sources"] == 1
