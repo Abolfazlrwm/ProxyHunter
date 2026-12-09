@@ -24,6 +24,7 @@ database:
   history_retention_days: 30      # test history kept for reliability trends
   prune_offline_after_days: 14    # delete configs offline (and unseen) for this long
   prune_invalid_after_days: 3
+  backup_before_migration: true   # copy a SQLite file to <db>.schema-vN.bak before upgrading
 
 http:
   # Client used to fetch sources (not used for proxy tests).
@@ -84,6 +85,7 @@ testing:
   max_tests_per_run: 5000
   max_runtime_seconds: 1800
   retest_working_after_minutes: 30
+  working_retest_share: 0.25      # budget share reserved for re-verifying working configs
   offline_backoff_minutes: 60     # doubled after each consecutive failure ...
   offline_backoff_max_hours: 24   # ... up to this ceiling
   # End-to-end verification: a request to this URL must succeed *through* the proxy.
@@ -115,12 +117,15 @@ testing:
       5: 149.154.171.5
 
 scoring:
+  # Model v2: weights are normalised by their sum; every stored score carries an
+  # explanation (points per component) and a confidence level. See docs/configuration.md.
   weights:
-    success_rate: 0.35
+    success_rate: 0.30            # recent availability
     latency: 0.25
-    stability: 0.20
+    stability: 0.15
     recency: 0.10
-    validation: 0.10
+    validation: 0.10              # depth of the verified handshake
+    reliability: 0.10             # lifetime success ratio
   thresholds:
     excellent: 80
     good: 60
@@ -129,6 +134,10 @@ scoring:
   latency_max_ms: 5000
   recency_half_life_hours: 24
   history_window: 20
+  expiry_warning_hours: 72        # scores fade to 50 % as an announced expiry approaches
+  confidence_high_samples: 5      # runs needed for "high" confidence
+  confidence_medium_samples: 2
+  confidence_max_age_hours: 24    # older last checks lower the confidence one level
 
 publishing:
   output_dir: results

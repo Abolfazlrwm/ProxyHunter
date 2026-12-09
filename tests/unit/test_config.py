@@ -139,3 +139,13 @@ def test_private_sources_are_unpublished_unless_opted_in() -> None:
     assert SourceDefinition(name="b", type="url", url="https://x", private=True, publish=True).publish is True
     assert SourceDefinition(name="c", type="url", url="https://x").publish is True
     assert Settings().api.expose_config_uris is False
+
+
+def test_shipped_settings_keep_secure_v2_defaults() -> None:
+    shipped = load_settings(Path(__file__).resolve().parents[2] / "config" / "settings.yaml", env={})
+    assert shipped.api.expose_config_uris is False
+    assert shipped.security.allow_private_addresses is False and shipped.security.enforce_source_allowlist
+    assert shipped.security.allow_plugins is False
+    weights = shipped.scoring.weights.as_dict()
+    assert set(weights) == set(Settings().scoring.weights.as_dict())
+    assert abs(sum(weights.values()) - 1.0) < 1e-9

@@ -234,17 +234,29 @@ class TestingSettings(_Section):
 
 
 class ScoringWeights(_Section):
-    """Relative weights of the quality score components."""
+    """Relative weights of the quality score components (normalised by their sum)."""
 
-    success_rate: float = Field(default=0.35, ge=0)
+    success_rate: float = Field(default=0.30, ge=0, description="recent availability")
     latency: float = Field(default=0.25, ge=0)
-    stability: float = Field(default=0.20, ge=0)
+    stability: float = Field(default=0.15, ge=0)
     recency: float = Field(default=0.10, ge=0)
-    validation: float = Field(default=0.10, ge=0)
+    validation: float = Field(default=0.10, ge=0, description="depth of the verified handshake")
+    reliability: float = Field(default=0.10, ge=0, description="lifetime success ratio")
+
+    def as_dict(self) -> dict[str, float]:
+        """Weights keyed by component name."""
+        return {
+            "success_rate": self.success_rate,
+            "latency": self.latency,
+            "stability": self.stability,
+            "recency": self.recency,
+            "validation": self.validation,
+            "reliability": self.reliability,
+        }
 
     @model_validator(mode="after")
     def _non_zero(self) -> ScoringWeights:
-        if self.success_rate + self.latency + self.stability + self.recency + self.validation <= 0:
+        if sum(self.as_dict().values()) <= 0:
             raise ValueError("at least one scoring weight must be positive")
         return self
 
@@ -272,6 +284,14 @@ class ScoringSettings(_Section):
     latency_max_ms: float = Field(default=5000.0, gt=0)
     recency_half_life_hours: float = Field(default=24.0, gt=0)
     history_window: int = Field(default=20, ge=1, le=1000)
+    expiry_warning_hours: float = Field(
+        default=72.0, ge=0, description="scores fade to half as the announced expiry approaches"
+    )
+    confidence_high_samples: int = Field(default=5, ge=1, le=1000)
+    confidence_medium_samples: int = Field(default=2, ge=1, le=1000)
+    confidence_max_age_hours: float = Field(
+        default=24.0, gt=0, description="older last checks lower the confidence by one level"
+    )
 
     @model_validator(mode="after")
     def _latency_bounds(self) -> ScoringSettings:

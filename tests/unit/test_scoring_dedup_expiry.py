@@ -98,7 +98,16 @@ def test_categories_follow_thresholds() -> None:
 def test_custom_weights() -> None:
     latency_only = QualityScorer(
         ScoringSettings.model_validate(
-            {"weights": {"success_rate": 0, "latency": 1, "stability": 0, "recency": 0, "validation": 0}}
+            {
+                "weights": {
+                    "success_rate": 0,
+                    "latency": 1,
+                    "stability": 0,
+                    "recency": 0,
+                    "validation": 0,
+                    "reliability": 0,
+                }
+            }
         )
     )
     assert latency_only.score([sample(0, latency=200)], now=NOW, working=True).score == 100.0
@@ -133,3 +142,57 @@ def test_expiry_from_remark() -> None:
     assert expiry_from_remark("valid until 2026.5.4") == datetime(2026, 5, 4, 23, 59, 59, tzinfo=UTC)
     assert expiry_from_remark("node 2026-02-03") is None  # no keyword -> not treated as expiry
     assert expiry_from_remark("exp 2026-13-40") is None
+
+
+def test_explanation_points_add_up_to_the_score() -> None:
+    scorer = QualityScorer(ScoringSettings())
+    history = [sample(hours) for hours in (0, 1, 2)] + [sample(3, success=False)]
+    breakdown = scorer.score(history, now=NOW, working=True, lifetime=(8, 10))
+    explanation = breakdown.explain(computed_at=NOW)
+    points = sum(component["points"] for component in explanation["components"].values())
+    assert abs(points - breakdown.score) <= 0.05
+    assert explanation["model"] == 2 and explanation["score"] == breakdown.score
+    assert set(explanation["components"]) == {
+        "success_rate",
+        "latency",
+        "stability",
+        "recency",
+        "validation",
+        "reliability",
+    }
+    assert abs(sum(c["weight"] for c in explanation["components"].values()) - 1.0) < 0.001
+    assert explanation["computed_at"].startswith("2026-01-15T12:00")
+    offline = scorer.score([sample(0, success=False)], now=NOW, working=False).explain()
+    assert offline["category"] == "offline" and "components" not in offline and offline["reason"]
+
+
+def test_reliability_uses_lifetime_history() -> None:
+    scorer = QualityScorer(ScoringSettings())
+    history = [sample(0), sample(1)]
+    reliable = scorer.score(history, now=NOW, working=True, lifetime=(40, 40))
+    flaky = scorer.score(history, now=NOW, working=True, lifetime=(10, 40))
+    assert reliable.reliability > 0.95 and flaky.reliability < 0.3
+    assert reliable.score > flaky.score
+    unknown = scorer.score(history, now=NOW, working=True)  # defaults to the window
+    assert unknown.reliability == round(3 / 4, 4)
+
+
+def test_confidence_levels() -> None:
+    scorer = QualityScorer(ScoringSettings())
+    assert scorer.score([sample(0)], now=NOW, working=True).confidence == "low"
+    assert scorer.score([sample(0), sample(1)], now=NOW, working=True).confidence == "medium"
+    five = [sample(hours) for hours in range(5)]
+    assert scorer.score(five, now=NOW, working=True).confidence == "high"
+    stale = [sample(hours + 30) for hours in range(5)]
+    assert scorer.score(stale, now=NOW, working=True).confidence == "medium"  # last check > 24 h ago
+
+
+def test_expiry_factor_fades_scores_before_expiry() -> None:
+    scorer = QualityScorer(ScoringSettings(expiry_warning_hours=72))
+    history = [sample(0), sample(1)]
+    base = scorer.score(history, now=NOW, working=True)
+    soon = scorer.score(history, now=NOW, working=True, expires_at=NOW + timedelta(hours=36))
+    assert soon.expiry_factor == 0.75 and soon.score == pytest.approx(base.score * 0.75, abs=0.02)
+    assert scorer.expiry_factor(NOW + timedelta(days=10), NOW) == 1.0
+    assert scorer.expiry_factor(NOW - timedelta(hours=1), NOW) == 0.5
+    assert scorer.expiry_factor(None, NOW) == 1.0

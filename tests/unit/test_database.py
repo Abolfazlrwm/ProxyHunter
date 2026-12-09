@@ -335,6 +335,9 @@ def test_failure_kinds_and_telegram_verification_are_persisted(
     repo.save_test_results([verified], scorer, now=NOW + timedelta(minutes=5))
     view = repo.get(found[0].fingerprint)
     assert view.failure_kind is None and view.telegram_verified_at == NOW + timedelta(minutes=5)
+    details = view.score_details or {}
+    assert details["score"] == view.quality_score and details["confidence"] in {"low", "medium", "high"}
+    assert details["components"]["reliability"]["value"] == round(2 / 4, 4)  # 1 of 2 runs succeeded
 
 
 def test_working_configs_keep_a_share_of_the_test_budget(

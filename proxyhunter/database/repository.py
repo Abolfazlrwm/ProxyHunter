@@ -599,9 +599,12 @@ class ProxyRepository:
                         history.get(record.id, []),
                         now=now,
                         working=record.status == ProxyStatus.WORKING.value,
+                        lifetime=(record.success_count or 0, record.check_count or 0),
+                        expires_at=record.expires_at,
                     )
                     record.quality_score = breakdown.score
                     record.quality_category = breakdown.category.value
+                    record.score_details = breakdown.explain(computed_at=now)
 
     @staticmethod
     def _apply_result(session: Session, record: ProxyRecord, result: CheckResult) -> None:
