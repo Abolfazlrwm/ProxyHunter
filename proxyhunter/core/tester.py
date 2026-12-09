@@ -174,7 +174,9 @@ class ConnectivityTester:
     async def _resolve(self, config: ProxyConfig) -> list[str]:
         cached = self._dns_cache.get(config.host)
         if isinstance(cached, BaseException):
-            raise cached
+            # drop the previous traceback: re-raising the same object would otherwise grow
+            # it (and keep every earlier frame alive) for each configuration on this host
+            raise cached.with_traceback(None)
         if cached is not None:
             return cached
         try:

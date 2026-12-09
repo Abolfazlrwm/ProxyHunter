@@ -225,3 +225,27 @@ async def test_telegram_checks_mark_results_as_telegram_verified(
     no_dc_check = make_settings(testing={"telegram": {"verify_socks_via_telegram": False}})
     plain = await check(no_dc_check, registry, f"tg://socks?server=127.0.0.1&port={socks.port}")
     assert plain.telegram_verified is False  # an HTTP probe never proves Telegram compatibility
+
+
+async def test_cached_dns_failures_do_not_accumulate_tracebacks(
+    make_settings: SettingsFactory, registry: ProtocolRegistry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import traceback
+
+    tester = ConnectivityTester(make_settings(), registry)
+    lookups = 0
+
+    async def failing_resolve(config: object, **kwargs: object) -> list[str]:
+        nonlocal lookups
+        lookups += 1
+        raise OSError("DNS resolution failed for dead.example")
+
+    monkeypatch.setattr(tester.validator, "resolve", failing_resolve)
+    config = registry.parse("trojan://pw@dead.example:443")
+    depths = []
+    for _ in range(6):
+        with pytest.raises(OSError, match="dead.example") as caught:
+            await tester._resolve(config)
+        depths.append(len(traceback.extract_tb(caught.value.__traceback__)))
+    assert lookups == 1  # one DNS query per host and run
+    assert len(set(depths[1:])) == 1  # re-raising the cached error does not grow its traceback
