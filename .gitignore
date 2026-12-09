@@ -12,6 +12,7 @@ dist/
 .coverage.*
 coverage.xml
 htmlcov/
+.hypothesis/
 
 # Virtual environments / tooling
 .venv/

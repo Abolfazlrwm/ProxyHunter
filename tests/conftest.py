@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
+from hypothesis import HealthCheck
+from hypothesis import settings as hypothesis_settings
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
@@ -19,6 +22,16 @@ from tests.helpers.certs import CertBundle, make_cert  # noqa: E402
 from tests.helpers.servers import HttpTargetServer  # noqa: E402
 
 SettingsFactory = Callable[..., Settings]
+
+# Property-based tests: no per-example deadline (shared CI runners and Windows are slow to
+# start); HYPOTHESIS_PROFILE=thorough runs 20x more examples for local deep checks.
+hypothesis_settings.register_profile(
+    "default", deadline=None, max_examples=100, suppress_health_check=[HealthCheck.too_slow]
+)
+hypothesis_settings.register_profile(
+    "thorough", deadline=None, max_examples=2000, suppress_health_check=[HealthCheck.too_slow]
+)
+hypothesis_settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "default"))
 
 
 def deep_merge(base: dict[str, Any], update: dict[str, Any]) -> dict[str, Any]:
