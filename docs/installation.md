@@ -90,7 +90,7 @@ python main.py migrate
 ```
 
 Migrations render their DDL for the connected database. CI runs every database, API, pipeline and
-publishing test on PostgreSQL 17 and upgrades a database created by the released v1.0.0 code there.
+publishing test on PostgreSQL 16 and 17 and upgrades a database created by the released v1.0.0 code there.
 Automatic backups before an upgrade exist only for SQLite files: take a `pg_dump` first.
 
 ## Upgrading
