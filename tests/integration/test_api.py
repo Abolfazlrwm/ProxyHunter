@@ -167,6 +167,28 @@ def test_rate_limiting(make_settings: SettingsFactory) -> None:
         database.dispose()
 
 
+def test_forwarded_for_uses_the_address_appended_by_the_trusted_proxy(make_settings: SettingsFactory) -> None:
+    settings = make_settings(
+        api={"rate_limit_per_minute": 1, "rate_limit_burst": 2, "trust_forwarded_headers": True}
+    )
+    database = seed(settings)
+    try:
+        with TestClient(create_app(settings, database=database)) as client:
+            # rotating forged left-most entries does not escape the limit of the real address
+            codes = [
+                client.get(
+                    "/api/v1/health", headers={"X-Forwarded-For": f"10.9.8.{index}, 203.0.113.7"}
+                ).status_code
+                for index in range(4)
+            ]
+            assert codes == [200, 200, 429, 429]
+            # another client, as seen by the proxy, has its own budget
+            other = client.get("/api/v1/health", headers={"X-Forwarded-For": "198.51.100.9"})
+            assert other.status_code == 200
+    finally:
+        database.dispose()
+
+
 def test_api_is_credential_free_by_default(make_settings: SettingsFactory) -> None:
     settings = make_settings()
     assert settings.api.expose_config_uris is False

@@ -348,7 +348,7 @@ empty values are ignored). A `.env` file in the working directory is loaded auto
 | `testing` | `concurrency`, `per_ip_concurrency`, `connections_per_second`, timeouts, `attempts`, `test_url`, `expected_status`, `tunnel_test`, `tls_verify`, `max_tests_per_run`, `policy.*`, `throughput.*`, `telegram.*` |
 | `scoring` | `weights.*`, `thresholds.*`, `latency_excellent_ms`, `latency_max_ms`, `recency_half_life_hours` |
 | `publishing` | `min_quality_score`, `max_age_hours`, `include_untested_in_all`, `exclude_untrusted_sources`, `excluded_sources`, `require_protocol_verification`, `remark_template`, `telegram_link_style`, `subscription_protocols` |
-| `api` | `host`, `port`, `rate_limit_per_minute`, `rate_limit_burst`, `cors_origins`, `trust_forwarded_headers`, `expose_config_uris` |
+| `api` | `host`, `port`, `rate_limit_per_minute`, `rate_limit_burst`, `cors_origins`, `trust_forwarded_headers`, `trusted_proxy_count`, `expose_config_uris` |
 
 Examples:
 

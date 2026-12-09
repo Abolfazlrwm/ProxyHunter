@@ -106,6 +106,7 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
         RateLimitMiddleware,
         limiter=KeyedRateLimiter(api.rate_limit_per_minute / 60.0, api.rate_limit_burst),
         trust_forwarded=api.trust_forwarded_headers,
+        trusted_proxies=api.trusted_proxy_count,
     )
     app.add_middleware(SecurityHeadersMiddleware)
     if api.cors_origins:

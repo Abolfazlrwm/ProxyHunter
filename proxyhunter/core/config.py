@@ -338,6 +338,15 @@ class ApiSettings(_Section):
     rate_limit_per_minute: float = Field(default=120.0, gt=0)
     rate_limit_burst: int = Field(default=30, ge=1)
     trust_forwarded_headers: bool = False
+    trusted_proxy_count: int = Field(
+        default=1,
+        ge=1,
+        le=10,
+        description=(
+            "reverse proxies in front of the API that append to X-Forwarded-For; the client is the "
+            "address this many entries from the right (entries further left can be forged)"
+        ),
+    )
     cors_origins: list[str] = Field(default_factory=list)
     enable_dashboard: bool = True
     default_page_size: int = Field(default=50, ge=1, le=1000)

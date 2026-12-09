@@ -161,6 +161,7 @@ api:
   rate_limit_per_minute: 120
   rate_limit_burst: 30
   trust_forwarded_headers: false  # enable only behind a trusted reverse proxy
+  trusted_proxy_count: 1  # reverse proxies that append to X-Forwarded-For (client = Nth entry from the right)
   cors_origins: []
   enable_dashboard: true
   default_page_size: 50

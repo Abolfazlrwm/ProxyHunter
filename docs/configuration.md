@@ -165,6 +165,7 @@ The tables below are generated from the code defaults of version 2.0.0rc1.
 | `api.rate_limit_per_minute` | `120.0` | requests per client per minute |
 | `api.rate_limit_burst` | `30` | burst size |
 | `api.trust_forwarded_headers` | `false` | use X-Forwarded-For (only behind a trusted proxy) |
+| `api.trusted_proxy_count` | `1` | reverse proxies that append to X-Forwarded-For; the client is the entry this many positions from the right (left-most entries can be forged) |
 | `api.cors_origins` | `[]` | allowed CORS origins (GET only) |
 | `api.enable_dashboard` | `true` | serve the dashboard at `/dashboard/` |
 | `api.default_page_size` | `50` | items per page |
