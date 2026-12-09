@@ -2,7 +2,7 @@
  * ProxyHunter dashboard.
  *
  * Data source resolution (first that responds wins):
- *   1. ?data=<url> query parameter
+ *   1. ?data=<url> query parameter (same-origin URLs only)
  *   2. ../api/v1/stats            (served by `python main.py serve`)
  *   3. ./results/statistics.json   (static hosting, e.g. GitHub Pages)
  *   4. ../results/statistics.json  (dashboard opened from the repository checkout)
@@ -77,7 +77,16 @@
     const params = new URLSearchParams(window.location.search);
     const urls = [];
     const custom = params.get("data");
-    if (custom) urls.push(custom);
+    if (custom) {
+      // Same-origin only: a crafted link must not make this page display someone else's data
+      // (the Content-Security-Policy's connect-src 'self' enforces the same in the browser).
+      try {
+        const resolved = new URL(custom, window.location.href);
+        if (resolved.origin === window.location.origin) urls.push(resolved.pathname + resolved.search);
+      } catch (error) {
+        // ignore malformed values
+      }
+    }
     urls.push("../api/v1/stats", "./results/statistics.json", "../results/statistics.json", "./statistics.json");
     return urls;
   }

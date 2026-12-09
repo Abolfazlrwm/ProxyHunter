@@ -37,7 +37,9 @@ tuning of public deployments.
 
 * **Untrusted input everywhere** - source documents, share links and remarks are treated as hostile:
   size limits, strict parsers, header-injection checks for paths/hosts, sanitised remarks, and the
-  dashboard renders data with `textContent` only under a strict Content-Security-Policy.
+  dashboard renders data with `textContent` only under a strict Content-Security-Policy, which the
+  page also declares itself for static hosting (GitHub Pages cannot send headers). The dashboard's
+  `?data=` parameter only accepts same-origin URLs.
 * **SSRF protection for collection** - http(s) only, no embedded credentials, allowed ports, domain
   allowlist (enforced by default), manual and re-validated redirects, `trust_env=False`, private /
   loopback / link-local / CGNAT / multicast / reserved / documentation ranges blocked (including

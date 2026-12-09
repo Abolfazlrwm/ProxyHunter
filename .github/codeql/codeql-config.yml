@@ -1,0 +1,6 @@
+name: ProxyHunter CodeQL configuration
+
+# Test helpers implement protocol servers (Trojan, VMess, Shadowsocks) whose wire formats require
+# MD5 / SHA-224 and assertion-style URL checks; analysing them only produces false positives.
+paths-ignore:
+  - tests

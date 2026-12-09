@@ -141,6 +141,10 @@ def test_security_headers_and_dashboard(client: TestClient) -> None:
     page = client.get("/dashboard/")
     assert page.status_code == 200 and "ProxyHunter" in page.text
     assert "default-src 'self'" in page.headers["content-security-policy"]
+    # static hosting (GitHub Pages) cannot send headers: the page carries the same policy itself
+    assert "connect-src 'self'" in page.text and 'http-equiv="Content-Security-Policy"' in page.text
+    script = client.get("/dashboard/app.js").text
+    assert "resolved.origin === window.location.origin" in script  # ?data= is same-origin only
     assert page.headers["cache-control"] == "no-cache"
     assert client.get("/dashboard/app.js").status_code == 200
     assert client.get("/openapi.json").json()["info"]["title"] == "ProxyHunter API"
