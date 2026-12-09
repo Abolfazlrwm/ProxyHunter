@@ -147,7 +147,8 @@ def test_security_headers_and_dashboard(client: TestClient) -> None:
 
 
 def test_rate_limiting(make_settings: SettingsFactory) -> None:
-    settings = make_settings(api={"rate_limit_per_minute": 60, "rate_limit_burst": 3})
+    # 1 token per minute: no refill can happen during the test, even on a heavily loaded machine
+    settings = make_settings(api={"rate_limit_per_minute": 1, "rate_limit_burst": 3})
     database = seed(settings)
     try:
         with TestClient(create_app(settings, database=database)) as limited:
@@ -308,3 +309,14 @@ def test_host_search_is_literal(client: TestClient) -> None:
     for wildcard in ("%", "_", "1.0.0._"):
         assert client.get("/api/v1/configs", params={"q": wildcard}).json()["total"] == 0
     assert client.get("/api/v1/configs", params={"q": "x" * 65}).status_code == 422
+
+
+def test_api_cannot_trigger_network_activity(client: TestClient) -> None:
+    """Read-only by design: no write methods and no parameter that names a target to contact."""
+    schema = client.get("/openapi.json").json()
+    for path, methods in schema["paths"].items():
+        assert set(methods) == {"get"}, path
+        for operation in methods.values():
+            names = {parameter["name"] for parameter in operation.get("parameters", [])}
+            assert not names & {"url", "uri", "link", "target", "endpoint", "address"}, path
+    assert client.post("/api/v1/configs").status_code == 405
