@@ -50,7 +50,7 @@ class AppSettings(_Section):
 
     name: str = "ProxyHunter"
     data_dir: Path = Path("data")
-    project_url: str = "https://github.com/your-org/ProxyHunter"
+    project_url: str = "https://github.com/Abolfazlrwm/ProxyHunter"
 
 
 class LoggingSettings(_Section):
@@ -78,7 +78,7 @@ class DatabaseSettings(_Section):
 class HttpSettings(_Section):
     """Outbound HTTP client used for source collection."""
 
-    user_agent: str = f"ProxyHunter/{__version__} (+https://github.com/your-org/ProxyHunter)"
+    user_agent: str = f"ProxyHunter/{__version__} (+https://github.com/Abolfazlrwm/ProxyHunter)"
     connect_timeout: float = Field(default=10.0, gt=0, le=120)
     read_timeout: float = Field(default=30.0, gt=0, le=300)
     total_timeout: float = Field(default=60.0, gt=0, le=600)

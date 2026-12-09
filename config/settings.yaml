@@ -9,7 +9,7 @@
 app:
   name: ProxyHunter
   data_dir: data
-  project_url: https://github.com/your-org/ProxyHunter
+  project_url: https://github.com/Abolfazlrwm/ProxyHunter
 
 logging:
   level: INFO            # DEBUG | INFO | WARNING | ERROR

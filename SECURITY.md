@@ -9,9 +9,9 @@
 
 ## Reporting a vulnerability
 
-Please **do not open public issues for security problems.** Use GitHub's
-[private vulnerability reporting](https://docs.github.com/en/code-security/security-advisories/guidance-on-reporting-and-writing-information-about-vulnerabilities/privately-reporting-a-security-vulnerability)
-("Security" tab → "Report a vulnerability") and include:
+Please **do not open public issues for security problems.** Use GitHub's private vulnerability
+reporting: **[Report a vulnerability](https://github.com/Abolfazlrwm/ProxyHunter/security/advisories/new)** (Security tab → "Report a
+vulnerability") and include:
 
 * affected version / commit and configuration (redact credentials),
 * steps to reproduce and impact,

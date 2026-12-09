@@ -158,7 +158,7 @@ sources:
   # --- Examples (disabled) ----------------------------------------------------------
   - name: example-clash-subscription
     type: subscription
-    url: https://raw.githubusercontent.com/your-org/your-repo/main/clash.yaml
+    url: https://raw.githubusercontent.com/example-user/example-repo/main/clash.yaml
     format: clash
     enabled: false
     trust: untrusted
