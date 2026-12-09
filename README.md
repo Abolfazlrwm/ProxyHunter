@@ -4,46 +4,60 @@
 
 # ProxyHunter
 
-**Smart multi-source proxy aggregator, validator & Telegram proxy monitor**
+**Automated multi-source proxy aggregator, validator, quality scorer and Telegram proxy monitor.**
 
-Discovers public proxy / VPN configurations from configurable sources, validates them with real
-protocol handshakes, scores their quality over time and publishes only verified-working
-configurations in plain text, JSON and subscription formats.
+[![CI](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/ci.yml)
+[![Update proxies](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/update-proxies.yml/badge.svg)](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/update-proxies.yml)
+[![Docker](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/docker.yml/badge.svg?branch=main)](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/docker.yml)
+[![Pages](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/pages.yml/badge.svg)](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/pages.yml)
+<br>
+[![Python](https://img.shields.io/badge/python-3.12%20%7C%203.13-3776AB?logo=python&logoColor=white)](pyproject.toml)
+[![License](https://img.shields.io/github/license/Abolfazlrwm/ProxyHunter)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/Abolfazlrwm/ProxyHunter?sort=semver)](https://github.com/Abolfazlrwm/ProxyHunter/releases)
+[![Ruff](https://img.shields.io/badge/lint-ruff-261230)](https://docs.astral.sh/ruff/)
+[![mypy](https://img.shields.io/badge/types-mypy-2a6db2)](https://mypy-lang.org/)
 
-[Features](#features) · [Quick start](#quick-start) · [Configuration](#configuration) ·
-[GitHub Actions](#github-actions-setup) · [REST API](#rest-api) · [Security](#security-policy)
+[Live dashboard](https://abolfazlrwm.github.io/ProxyHunter/) · [Subscription](https://raw.githubusercontent.com/Abolfazlrwm/ProxyHunter/main/results/subscription.txt) ·
+[Telegram proxies](https://raw.githubusercontent.com/Abolfazlrwm/ProxyHunter/main/results/telegram-proxies.txt) · [Quick start](#quick-start) · [API](#rest-api) ·
+[Security](#security-and-privacy)
 
 </div>
 
+ProxyHunter discovers publicly shared proxy and VPN configurations, **proves** that they work with
+real protocol handshakes, scores their quality over time and publishes only verified results as plain
+text, JSON and base64 subscriptions - automatically, every few hours, through GitHub Actions.
+
+> [!IMPORTANT]
 > **Responsible use.** ProxyHunter is intended for legitimate network testing, research and education.
 > It only reads *public* sources through public interfaces, never bypasses authentication or access
-> controls, and only contacts the endpoints listed in the configurations it tests (plus the test URL you
-> configure). You are responsible for complying with the laws and terms of service that apply to you.
-
----
+> controls, and only contacts the endpoints listed in the configurations it tests plus the test URL you
+> configure. You are responsible for complying with the laws and terms of service that apply to you.
 
 ## Table of contents
 
-- [Overview](#overview)
+- [Why ProxyHunter](#why-proxyhunter)
 - [Features](#features)
 - [Supported protocols and verification depth](#supported-protocols-and-verification-depth)
 - [Architecture](#architecture)
+- [Using the published lists](#using-the-published-lists)
+- [Telegram proxy support](#telegram-proxy-support)
 - [Installation](#installation)
 - [Quick start](#quick-start)
+- [CLI reference](#cli-reference)
 - [Docker deployment](#docker-deployment)
 - [Configuration](#configuration)
 - [Sources](#sources)
-- [GitHub Actions setup](#github-actions-setup)
+- [GitHub Actions](#github-actions)
 - [REST API](#rest-api)
-- [Dashboard](#dashboard)
+- [Dashboard and screenshots](#dashboard-and-screenshots)
 - [Output formats](#output-formats)
 - [Quality scoring](#quality-scoring)
+- [Security and privacy](#security-and-privacy)
 - [Troubleshooting](#troubleshooting)
-- [Security policy](#security-policy)
 - [Contributing](#contributing)
 - [License](#license)
 
-## Overview
+## Why ProxyHunter
 
 Public proxy lists are noisy: most entries are dead, duplicated, malformed, expired or only *look*
 alive because a port is open. ProxyHunter treats every configuration as untrusted input and runs it
@@ -57,11 +71,11 @@ through a pipeline:
 3. **Deduplicate** by protocol identity (endpoint + credentials + transport), merging sources.
 4. **Test** each endpoint safely: DNS (with rebinding protection) → TCP → TLS → transport (WebSocket /
    HTTP upgrade) → protocol handshake → a real request **through** the proxy to a connectivity-check
-   URL (or, for Telegram proxies, a `req_pq_multi` exchange with a Telegram data center).
+   URL (for Telegram proxies: a `req_pq_multi` exchange with a Telegram data center).
 5. **Score** quality from success rate, latency, stability, recency and verification depth; keep
    history for reliability trends.
-6. **Publish** only configurations that passed, per protocol, as text/JSON/base64 subscription,
-   with a separate Telegram proxy list - automatically via GitHub Actions if you like.
+6. **Publish** only configurations that passed, per protocol, as text/JSON/base64 subscription, with
+   a separate Telegram proxy list and a live dashboard.
 
 ## Features
 
@@ -70,14 +84,15 @@ through a pipeline:
 | Sources | GitHub (paths or glob patterns via API), public Telegram channels (`t.me/s/<channel>` web preview), subscriptions (honours `Subscription-Userinfo` expiry), websites, URLs, local files, plugins (`module:Class`, entry points) |
 | Collection | asyncio + aiohttp, bounded concurrency, per-source timeouts, retries with exponential backoff + jitter (`Retry-After` aware), per-host token-bucket rate limiting, response size caps, source reliability statistics |
 | Formats | share links, base64 (nested), HTML (links + text), Clash/Clash.Meta YAML, sing-box JSON, SIP008, generic JSON lists, `ip:port`, `user:pass@ip:port`, `ip:port:user:pass` |
-| Validation | syntax & structural validation, endpoint normalisation (IDNA, IPv6), policy checks (ports, private ranges, allow/deny lists), DNS checks, TCP, TLS, protocol handshakes, end-to-end tunnel test, latency, jitter, stability (repeated attempts), optional byte-capped throughput, expiry detection, duplicate detection |
-| Telegram | MTProto (simple, `dd` secure, `ee` fake-TLS with HMAC-verified ServerHello) and SOCKS5 proxies verified against a Telegram DC, published separately as `t.me` or `tg://` links, secrets never logged |
+| Validation | syntax & structural validation, endpoint normalisation (IDNA, IPv6), policy checks (ports, private ranges, allow/deny lists), DNS, TCP, TLS, protocol handshakes, end-to-end tunnel test, latency, jitter, stability (repeated attempts), optional byte-capped throughput, expiry detection, duplicate detection |
+| Fair scheduling | untested configurations are tested round-robin across protocols; offline ones are retried with exponential backoff, so no single large source starves the others |
+| Telegram | MTProto (simple, `dd` secure, `ee` fake-TLS with HMAC-verified ServerHello) and SOCKS5 proxies verified against a Telegram DC, published separately as `t.me` or `tg://` links |
 | Scoring | configurable weights and thresholds, categories Excellent / Good / Average / Poor / Offline, history-based reliability trends |
 | Storage | SQLAlchemy 2 (SQLite by default, PostgreSQL-ready), test history with retention, pruning of dead entries |
-| Publishing | `results/` text, JSON and base64 subscription files, protocol-specific files, statistics, publication policies (quality threshold, max age, trusted/untrusted/excluded sources, protocol-verified only), atomic writes |
-| API & UI | optional FastAPI service with pagination, filtering, validation and rate limiting; dependency-free dark dashboard (also works from static `statistics.json`, e.g. on GitHub Pages) |
-| Security | SSRF protection, private/loopback blocking, DNS-rebinding protection, URL validation, source allowlist, redirect validation, plugin gating, concurrency/resource limits, secret redaction in logs, pinned dependencies |
-| Operations | CLI, structured (JSON) logging, Docker image, docker-compose (API + worker), Makefile, scheduled GitHub Actions workflow, CI with lint/type-check/tests and an Xray-core interoperability job |
+| Publishing | text, JSON and base64 subscription files, protocol-specific files, statistics, publication policies (quality threshold, max age, trusted/untrusted/excluded sources, protocol-verified only), atomic writes |
+| API & UI | optional FastAPI service with pagination, filtering, validation and rate limiting; dependency-free dark dashboard that also runs from static files on GitHub Pages |
+| Security | SSRF protection, private/loopback blocking, DNS-rebinding protection, URL validation, source allowlist, redirect re-validation, plugin gating, concurrency/resource limits, secret redaction, hash-pinned dependencies |
+| Operations | CLI, structured JSON logging, hardened Docker image, docker-compose (API + worker), Makefile, scheduled GitHub Actions pipeline, CI with lint/type-check/tests/dependency audit and an Xray-core interoperability job |
 
 ## Supported protocols and verification depth
 
@@ -140,24 +155,92 @@ ProxyHunter/
 
 More detail: [docs/architecture.md](docs/architecture.md) · writing plugins: [docs/plugins.md](docs/plugins.md).
 
+## Using the published lists
+
+The scheduled workflow commits fresh results to [`results/`](results/) every six hours. Use the raw
+URLs directly in clients or scripts (files are created by the first successful run):
+
+| What | URL |
+| --- | --- |
+| Base64 subscription (VMess, VLESS, Trojan, Shadowsocks) | `https://raw.githubusercontent.com/Abolfazlrwm/ProxyHunter/main/results/subscription.txt` |
+| All verified-working configurations | `https://raw.githubusercontent.com/Abolfazlrwm/ProxyHunter/main/results/working-configs.txt` |
+| VLESS only (likewise `vmess.txt`, `trojan.txt`, `shadowsocks.txt`, `socks5.txt`, `http.txt`) | `https://raw.githubusercontent.com/Abolfazlrwm/ProxyHunter/main/results/vless.txt` |
+| Telegram proxies (`https://t.me/proxy?...` / `t.me/socks` links) | `https://raw.githubusercontent.com/Abolfazlrwm/ProxyHunter/main/results/telegram-proxies.txt` |
+| Metadata (latency, score, validation level, sources) | `https://raw.githubusercontent.com/Abolfazlrwm/ProxyHunter/main/results/working-configs.json` |
+| Statistics (no links or secrets) | `https://raw.githubusercontent.com/Abolfazlrwm/ProxyHunter/main/results/statistics.json` |
+
+**Subscription clients.** Add `subscription.txt` as a subscription URL in any client that accepts
+base64-encoded share-link subscriptions (for example v2rayN, v2rayNG, NekoBox or Hiddify). The decoded
+content is one share link per line; published remarks follow `publishing.remark_template`:
+
+```text
+vless://<uuid>@203.0.113.7:443?encryption=none&security=tls&sni=<sni>&type=ws&path=%2Fws#VLESS%20%7C%20182ms%20%7C%20Excellent%20%7C%20ProxyHunter
+trojan://<password>@198.51.100.9:443?security=tls&sni=<sni>&type=tcp#Trojan%20%7C%20240ms%20%7C%20Good%20%7C%20ProxyHunter
+ss://<base64url(method:password)>@192.0.2.33:8388#Shadowsocks%20%7C%20310ms%20%7C%20Good%20%7C%20ProxyHunter
+```
+
+*Placeholders and documentation IP ranges are shown above; the real files contain the actual
+published configurations.* JSON entries look like this:
+
+```json
+{
+  "protocol": "vless",
+  "uri": "vless://<uuid>@203.0.113.7:443?...#VLESS%20%7C%20182ms%20%7C%20Excellent%20%7C%20ProxyHunter",
+  "host": "203.0.113.7",
+  "port": 443,
+  "network": "ws",
+  "security": "tls",
+  "latency_ms": 182.3,
+  "jitter_ms": 11.0,
+  "quality_score": 91.4,
+  "quality_category": "excellent",
+  "validation_level": "protocol",
+  "last_success_at": "2026-01-15T06:20:44Z",
+  "sources": ["barry-far"]
+}
+```
+
+Public configurations change quickly - always use the latest files, and prefer entries with
+`validation_level: protocol` (see [verification depth](#supported-protocols-and-verification-depth)).
+
+## Telegram proxy support
+
+ProxyHunter has a dedicated Telegram subsystem ([`proxyhunter/telegram_proxy`](proxyhunter/telegram_proxy)):
+
+* **Discovery** - `tg://proxy`, `tg://socks`, `https://t.me/proxy` and `https://t.me/socks` links in any
+  source (including HTML pages of public channels), plus JSON lists with `server`/`port`/`secret`.
+* **Secrets** - hex and base64 secrets; simple (16 bytes), secure (`dd`) and fake-TLS (`ee` + domain).
+* **Verification** - MTProto proxies are checked with the obfuscated2 transport (and, for fake-TLS, a
+  ClientHello whose ServerHello must carry the correct HMAC). A `req_pq_multi` request must then return
+  a `resPQ` with our nonce from a Telegram data center - so a decoy web server can never pass. Telegram
+  SOCKS5 proxies must relay the same exchange to the configured DC (`testing.telegram.*`).
+* **Publication** - working proxies go to `telegram-proxies.txt` (link style `https` or `tg` via
+  `publishing.telegram_link_style`) and `telegram-proxies.json` (latency, score, secret type).
+* **Privacy** - secrets are redacted from every log line, error message and statistics file.
+
+```text
+https://t.me/proxy?server=203.0.113.20&port=443&secret=<secret>
+https://t.me/socks?server=198.51.100.44&port=1080
+```
+
 ## Installation
 
-Requirements: **Python 3.12+** (tested on 3.12 and 3.13), Linux, macOS or Windows.
+Requirements: **Python 3.12+** (CI tests 3.12 and 3.13 on Linux and 3.13 on Windows).
 
 ```bash
-git clone https://github.com/your-org/ProxyHunter.git
+git clone https://github.com/Abolfazlrwm/ProxyHunter.git
 cd ProxyHunter
 python -m venv .venv
 source .venv/bin/activate            # Windows: .venv\Scripts\activate
-pip install -r requirements.txt      # pinned runtime dependencies (with hashes)
-pip install -e . --no-deps           # optional: installs the `proxyhunter` command
+pip install --require-hashes -r requirements.txt   # pinned runtime dependencies
+pip install --no-deps -e .                         # optional: installs the `proxyhunter` command
 ```
 
-Development setup (tests, linters): `pip install -r requirements-dev.txt && pip install -e . --no-deps`
+Development setup (tests, linters): `pip install --require-hashes -r requirements-dev.txt && pip install --no-deps -e .`
 or simply `make dev`.
 
 PostgreSQL (optional): `pip install -e ".[postgres]"` and set
-`PROXYHUNTER__DATABASE__URL=postgresql+psycopg://user:password@host:5432/proxyhunter`.
+`PROXYHUNTER__DATABASE__URL=postgresql+psycopg://<user>:<password>@<host>:5432/proxyhunter`.
 
 ## Quick start
 
@@ -167,20 +250,27 @@ python main.py test --limit 500 # validate + test up to 500 configurations
 python main.py publish          # write results/*
 python main.py stats            # show statistics
 python main.py run              # collect + test + publish in one go
+python main.py serve            # REST API + dashboard on http://127.0.0.1:8000/
 ```
 
-Other commands:
+## CLI reference
 
-```bash
-python main.py sources                  # sources and their reliability
-python main.py check "vless://..."      # test one share link ad hoc (nothing is stored)
-python main.py serve --port 8000        # REST API + dashboard on http://127.0.0.1:8000/
-python main.py run --loop --interval 3600   # long-running worker mode
-python main.py prune                    # apply retention rules
-python main.py --help                   # all options (--config, --log-level, --log-format json, ...)
-```
+| Command | Purpose |
+| --- | --- |
+| `collect [--source NAME ...]` | collect from enabled (or the named) sources and store new configurations |
+| `test [--limit N] [--protocol P ...] [--concurrency N]` | validate and connectivity-test stored configurations |
+| `publish [--output DIR]` | write all result files |
+| `run [--limit N] [--skip-collect] [--skip-test] [--loop --interval S]` | full pipeline, optionally as a long-running worker |
+| `stats [--json]` | statistics (totals, protocols, Telegram, quality, sources) |
+| `sources [--json]` | sources and their reliability |
+| `check URI [--json]` | test one share link ad hoc (nothing is stored, credentials are never echoed) |
+| `serve [--host H] [--port P]` | REST API and dashboard |
+| `init-db` / `prune` | create the schema / apply retention rules |
 
-Example `check` output (credentials are never echoed):
+Global options: `--config PATH`, `--log-level {DEBUG,INFO,WARNING,ERROR}`, `--log-format {console,json}`,
+`--version`. Exit codes: `0` success, `1` failure, `2` usage or configuration error.
+
+Example `check` output:
 
 ```text
 endpoint          socks5://203.0.113.10:1080
@@ -201,14 +291,16 @@ successes         3
 cp .env.example .env                 # optional overrides
 docker compose up -d --build         # api (127.0.0.1:8000) + worker (runs every hour)
 docker compose logs -f worker
+docker compose run --rm worker stats # one-off commands
 ```
 
 * `api` serves the REST API and dashboard; `worker` runs `run --loop`.
 * Data lives in the `proxyhunter-data` volume (SQLite); published files in `./results`.
-* Containers run as a non-root user with a read-only root filesystem and no capabilities.
-* One-off commands: `docker compose run --rm worker stats`.
+* Containers run as a non-root user with a read-only root filesystem, no capabilities and a health
+  check (`/api/v1/health`). The [Docker workflow](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/docker.yml) builds the image and validates
+  exactly this hardened runtime on every relevant change.
 
-Standalone image: `docker build -t proxyhunter . && docker run --rm -v "$PWD/results:/app/results" proxyhunter run`.
+Standalone: `docker build -t proxyhunter . && docker run --rm -v "$PWD/results:/app/results" proxyhunter run`.
 
 ## Configuration
 
@@ -274,34 +366,37 @@ sources:
   public lists change often - review them with `python main.py sources`.
 * Custom sources: see [docs/plugins.md](docs/plugins.md) and [`examples/plugins`](examples/plugins).
 
-## GitHub Actions setup
+## GitHub Actions
 
-Four workflows are included:
+| Workflow | Trigger | What it does |
+| --- | --- | --- |
+| [CI](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/ci.yml) | push / pull request | Ruff lint + format check, mypy, actionlint, `pip-audit` on both lock files, pytest on Linux (3.12, 3.13) and Windows (3.13) with JUnit/coverage reports, Xray-core interoperability tests |
+| [Update proxies](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/update-proxies.yml) | every 6 hours, manual | collect → validate/test → deduplicate/score → publish → statistics → commit `results/` when changed |
+| [Docker](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/docker.yml) | Docker-related changes, tags, manual | build, CLI smoke tests, hardened container start, health check, API probes; optional GHCR publish |
+| [Pages](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/pages.yml) | after each update, dashboard changes, manual | deploys the dashboard and public results to <https://abolfazlrwm.github.io/ProxyHunter/> |
 
-| Workflow | Purpose |
-| --- | --- |
-| [`ci.yml`](.github/workflows/ci.yml) | lint (ruff), type check (mypy), unit + integration tests on Python 3.12/3.13, Xray-core interoperability tests |
-| [`update-proxies.yml`](.github/workflows/update-proxies.yml) | scheduled collect → test → publish → stats → commit `results/` |
-| [`docker.yml`](.github/workflows/docker.yml) | builds the image on PRs, pushes to GHCR on tags |
-| [`pages.yml`](.github/workflows/pages.yml) | optional: publishes the dashboard + `results/` to GitHub Pages |
+Security design of the workflows:
 
-Setup:
+* Every action is pinned to a full commit SHA; Dependabot keeps pins, Python and Docker dependencies current.
+* The default `GITHUB_TOKEN` is read-only; each job requests only what it needs.
+* The update pipeline processes untrusted public content in a **read-only** job without persisted git
+  credentials; a separate job with `contents: write` only commits the generated files. Commits made with
+  `GITHUB_TOKEN` do not trigger other workflows, so there are no loops.
+* Manual inputs are validated before use; secrets are passed only through environment variables.
 
-1. Push the repository to GitHub.
-2. **Settings → Actions → General → Workflow permissions**: allow *Read and write permissions*
-   (the update workflow commits `results/`).
-3. Optional **Secrets** (*Settings → Secrets and variables → Actions*):
-   * `PROXYHUNTER_DATABASE_URL` - external database (e.g. PostgreSQL); default is a cached SQLite file.
-   * `PROXYHUNTER_PRIVATE_SOURCES` - YAML list of private sources (never committed).
-   * The built-in `GITHUB_TOKEN` is used automatically for GitHub API calls.
-4. Optional **Variables**: `PROXYHUNTER_TEST_LIMIT` (default 3000), `PROXYHUNTER_TEST_CONCURRENCY`
-   (default 128), `PROXYHUNTER_MIN_QUALITY` (default 0).
-5. Schedule: edit the `cron` expression in `update-proxies.yml` (default every 6 hours; GitHub
-   requires literal cron values). Runs can also be started manually (*Run workflow*) with inputs.
-6. Optional Pages: *Settings → Pages → Source: GitHub Actions*.
+Configuration (*Settings → Secrets and variables → Actions*):
 
-The SQLite database is persisted between runs with `actions/cache` (rolling key); databases and
-credentials are never committed. Concurrent runs are serialised with a concurrency group.
+| Name | Kind | Purpose |
+| --- | --- | --- |
+| `PROXYHUNTER_DATABASE_URL` | secret | optional external database (default: SQLite persisted with `actions/cache`) |
+| `PROXYHUNTER_PRIVATE_SOURCES` | secret | optional YAML list of private sources, never committed |
+| `PROXYHUNTER_TEST_LIMIT` | variable | configurations tested per run (default 3000) |
+| `PROXYHUNTER_TEST_CONCURRENCY` | variable | parallel tests (default 128) |
+| `PROXYHUNTER_MIN_QUALITY` | variable | minimum score for working lists (default 0) |
+| `PUBLISH_DOCKER_IMAGE` | variable | `true` to publish `ghcr.io/abolfazlrwm/proxyhunter` for version tags / manual runs |
+
+To change the schedule, edit the `cron` expression in
+[`update-proxies.yml`](.github/workflows/update-proxies.yml) (GitHub requires literal values).
 
 ## REST API
 
@@ -347,20 +442,20 @@ curl "http://127.0.0.1:8000/api/v1/configs/working?protocol=vless&sort=latency&o
 }
 ```
 
-## Dashboard
+## Dashboard and screenshots
 
-`python main.py serve` → <http://127.0.0.1:8000/> (redirects to `/dashboard/`). The dashboard shows
-totals, working/offline counts, protocol distribution, quality categories, Telegram proxy statistics,
-average latency, source reliability, last collection time and historical reliability. It is a static
-page with no third-party scripts (strict CSP); it can also read `results/statistics.json`, so the
-Pages workflow can host it for free.
+The dashboard is published at **<https://abolfazlrwm.github.io/ProxyHunter/>** after each update and is also served locally by
+`python main.py serve` at <http://127.0.0.1:8000/>. It shows totals, working/offline counts, protocol
+distribution, quality categories, Telegram statistics, average latency, source reliability, the last
+collection time and historical reliability. It is a static page without third-party scripts (strict
+Content-Security-Policy) and never displays links or credentials.
 
 ![ProxyHunter dashboard](docs/images/dashboard.png)
 
-*Dashboard from a local test run with three public sources (statistics only - the dashboard never shows links).*
+*Dashboard from a local run with three public sources.*
 
 <!-- Screenshot placeholders: replace with captures from your own deployment. -->
-| API docs | CLI |
+| API documentation (`/docs`) | Command line |
 | --- | --- |
 | ![API documentation screenshot placeholder](docs/images/api-docs-placeholder.svg) | ![CLI screenshot placeholder](docs/images/cli-placeholder.svg) |
 
@@ -376,8 +471,7 @@ Pages workflow can host it for free.
 | `results/working-configs.json`, `telegram-proxies.json` | the same data with metadata (latency, jitter, score, category, validation level, timestamps, sources) |
 | `results/statistics.json` | totals, protocol distribution, quality, Telegram stats, latency, sources, history - **no links or secrets** |
 
-Published remarks are normalised with `publishing.remark_template`
-(default `{protocol} | {latency} | {category} | ProxyHunter`) so source advertising is not republished.
+Configurations that failed validation (invalid, offline, expired, untestable) are never published.
 
 ## Quality scoring
 
@@ -394,23 +488,10 @@ Published remarks are normalised with `publishing.remark_template`
 Categories: **Excellent** ≥ 80, **Good** ≥ 60, **Average** ≥ 40, **Poor** < 40, **Offline** when the
 latest test failed. Latency is the end-to-end time of the verification request through the proxy.
 
-## Troubleshooting
+## Security and privacy
 
-| Symptom | Likely cause / fix |
-| --- | --- |
-| `0 working` although sources were collected | Your network may block many endpoints or the test URL; try another `testing.test_url`, run in CI, or use `python main.py check <uri>` to see the failing stage. |
-| Telegram channel sources time out | `t.me` is blocked on your network; they work from GitHub-hosted runners. |
-| VMess always fails at the tunnel stage | VMess AEAD rejects clocks off by > 120 s - sync your system clock (NTP). |
-| `host ... is not in security.source_allowlist` | add the domain to `security.source_allowlist` (subdomains match automatically). |
-| `blocked by policy: ... not public` | private/loopback targets are blocked by design; for a lab use `security.allowed_networks` or `allow_private_addresses: true`. |
-| GitHub `HTTP 403` for `pattern` sources | API rate limit - set `GITHUB_TOKEN` (automatic in Actions). |
-| `database is locked` | only one writer at a time on SQLite; don't run two pipelines on the same file (the API only reads). |
-| REALITY / Vision / gRPC configs are only "tls" level | by design - those transports are verified up to TLS; set `publishing.require_protocol_verification: true` to publish fully verified configs only. |
-| Want more detail | `--log-level DEBUG`, `--log-format json`. Logs never contain credentials. |
-
-## Security policy
-
-Highlights (full policy and reporting process: [SECURITY.md](SECURITY.md)):
+Full policy and private reporting: [SECURITY.md](SECURITY.md) - report vulnerabilities through
+[GitHub private vulnerability reporting](https://github.com/Abolfazlrwm/ProxyHunter/security/advisories/new).
 
 * **SSRF protection** - only http(s) source URLs without credentials, on allowed ports, on allowlisted
   domains; redirects are followed manually and re-validated; `Authorization` is dropped on cross-host
@@ -419,21 +500,40 @@ Highlights (full policy and reporting process: [SECURITY.md](SECURITY.md)):
   documentation ranges (including IPv4-mapped / 6to4 / NAT64 embeddings) are blocked by default.
 * **DNS rebinding protection** - names are resolved once, every address is validated, and connections
   go to the validated IP (also inside the aiohttp connector).
-* **Authorization policy for tests** - blocked/allowed ports, endpoint allow/deny lists; only the
-  proxy endpoint itself and the configured test URL / Telegram DC are contacted; per-IP concurrency
-  and global connection-rate limits prevent hammering.
+* **Safe testing** - blocked/allowed ports, endpoint allow/deny lists; only the proxy endpoint itself and
+  the configured test URL / Telegram DC are contacted; per-IP concurrency and global connection-rate
+  limits; no port scanning.
 * **Resource limits** - response size caps, timeouts everywhere, bounded concurrency, test budgets.
-* **Secret redaction** - share links, UUIDs, passwords, MTProto secrets and tokens are scrubbed from
-  every log record and error stored in the database; `statistics.json` contains no links.
-* **Supply chain** - pinned dependencies with hashes, Dependabot, plugins disabled by default.
+* **Secret redaction** - share links, UUIDs, passwords, MTProto secrets and tokens are scrubbed from every
+  log record and stored error; `statistics.json` and the dashboard contain no links.
+* **Data minimisation** - no raw source documents, HTTP headers, tokens or resolved addresses are stored;
+  `.env`, databases and private source files are git-ignored.
+* **Supply chain** - hash-pinned lock files, SHA-pinned actions, Dependabot, `pip-audit` in CI, secret
+  scanning with push protection, plugins disabled by default.
+
+## Troubleshooting
+
+| Symptom | Likely cause / fix |
+| --- | --- |
+| `0 working` although sources were collected | Your network may block many endpoints or the test URL; try another `testing.test_url`, run in CI, or use `python main.py check <uri>` to see the failing stage. |
+| Telegram channel sources time out | `t.me` is blocked on your network; they work from GitHub-hosted runners. |
+| VMess always fails at the tunnel stage | VMess AEAD rejects clocks off by more than 120 s - sync your system clock (NTP). |
+| `host ... is not in security.source_allowlist` | add the domain to `security.source_allowlist` (subdomains match automatically). |
+| `blocked by policy: ... not public` | private/loopback targets are blocked by design; for a lab use `security.allowed_networks` or `allow_private_addresses: true`. |
+| GitHub `HTTP 403` for `pattern` sources | API rate limit - set `GITHUB_TOKEN` (automatic in Actions). |
+| `database is locked` | only one writer at a time on SQLite; don't run two pipelines on the same file (the API only reads). |
+| REALITY / Vision / gRPC configs are only "tls" level | by design - those transports are verified up to TLS; set `publishing.require_protocol_verification: true` to publish fully verified configs only. |
+| Raw result URLs return 404 | the update workflow has not completed a run yet - start it from the Actions tab. |
+| Want more detail | `--log-level DEBUG`, `--log-format json`. Logs never contain credentials. |
 
 ## Contributing
 
-Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) and the
-[Code of Conduct](CODE_OF_CONDUCT.md). Quick checklist:
+Contributions are welcome! Read [CONTRIBUTING.md](CONTRIBUTING.md) and the
+[Code of Conduct](CODE_OF_CONDUCT.md), and use [Discussions](https://github.com/Abolfazlrwm/ProxyHunter/discussions)
+for questions. Quick checklist:
 
 ```bash
-make dev        # install dev dependencies
+make dev        # install dev dependencies (hash-pinned)
 make lint       # ruff + mypy
 make test       # unit + integration tests
 make interop    # optional: tests against Xray-core (PROXYHUNTER_XRAY_BIN)
@@ -441,4 +541,4 @@ make interop    # optional: tests against Xray-core (PROXYHUNTER_XRAY_BIN)
 
 ## License
 
-[MIT](LICENSE) © ProxyHunter contributors.
+[MIT](LICENSE) © ProxyHunter contributors. See [CHANGELOG.md](CHANGELOG.md) for release history.

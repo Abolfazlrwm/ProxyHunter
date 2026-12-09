@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [1.0.0] - 2026-12-09
 
+Initial stable release.
+
 ### Added
 
 - Multi-source collector: GitHub, public Telegram channels (`t.me/s`), subscriptions, websites, URLs,
@@ -15,8 +17,23 @@ All notable changes to this project are documented here. The format follows
 - Protocol-level verification clients (VMess AEAD, VLESS, Trojan, Shadowsocks AEAD, SOCKS5, HTTP(S),
   MTProto obfuscated2 / fake-TLS) with WebSocket and HTTP-upgrade transports, tunnel tests,
   latency, jitter, stability and optional throughput measurements.
-- Quality scoring with history, SQLite/PostgreSQL storage, publishing of text/JSON/subscription files.
-- FastAPI service with pagination, filtering and rate limiting; static dark dashboard.
-- SSRF / DNS-rebinding protection, source allowlist, secret redaction, structured logging.
-- CLI, Docker image, docker-compose, Makefile, GitHub Actions (CI, scheduled update, Docker, Pages).
+- Fair test scheduling (round-robin across protocols for untested configurations, exponential
+  backoff for offline ones).
+- Quality scoring with history, SQLite/PostgreSQL-ready storage, publishing of text, JSON and base64
+  subscription files with a separate Telegram proxy list.
+- FastAPI service with pagination, filtering and rate limiting; static dark dashboard deployable to
+  GitHub Pages.
+- CLI, hardened Docker image, docker-compose, Makefile.
+- GitHub Actions: CI (Ruff, mypy, actionlint, pip-audit, pytest on Linux/Windows with reports,
+  Xray-core interoperability), scheduled update pipeline, Docker build/validation with opt-in GHCR
+  publishing, GitHub Pages deployment.
 - Unit, integration and Xray-core interoperability tests.
+
+### Security
+
+- SSRF and DNS-rebinding protection, private/loopback blocking, source allowlist with re-validated
+  redirects, resource and concurrency limits, secret redaction in logs and stored errors.
+- Workflows pinned to commit SHAs with least-privilege tokens; untrusted sources are processed in a
+  read-only job; hash-pinned dependency lock files.
+
+[1.0.0]: https://github.com/Abolfazlrwm/ProxyHunter/releases/tag/v1.0.0
