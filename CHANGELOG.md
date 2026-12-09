@@ -59,6 +59,17 @@ First release candidate of ProxyHunter 2.0. Upgrading from 1.x: see
 - Private sources are never named publicly; the API `source` filter cannot probe them.
 - Regression test that the API is read-only and accepts no target to contact.
 
+## [1.0.1] - 2026-12-09
+
+### Security
+
+- Dashboard: the `?data=` query parameter no longer accepts a URL. It now only selects one of the
+  fixed same-origin data sources (`api`, `static`, `checkout`), so a crafted link can no longer make
+  the published dashboard display statistics loaded from a third-party server (content spoofing).
+- Dashboard: the page declares its Content-Security-Policy in a `<meta>` element as well, so the
+  policy (including `connect-src 'self'`) is also enforced on static hosting such as GitHub Pages,
+  which cannot send response headers.
+
 ## [1.0.0] - 2026-12-09
 
 Initial stable release.
@@ -96,4 +107,5 @@ Initial stable release.
 - Bounded memory for WebSocket frames (2 MiB) and structured (YAML) documents (8 MiB).
 
 [2.0.0-rc.1]: https://github.com/Abolfazlrwm/ProxyHunter/releases/tag/v2.0.0-rc.1
+[1.0.1]: https://github.com/Abolfazlrwm/ProxyHunter/releases/tag/v1.0.1
 [1.0.0]: https://github.com/Abolfazlrwm/ProxyHunter/releases/tag/v1.0.0
