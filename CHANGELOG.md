@@ -4,6 +4,36 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Security
+
+- Clash YAML subscriptions: alias ("billion laughs") expansion is now bounded while the document is
+  parsed. A 700-byte document with nested aliases in a proxy's `name` made the collector build
+  gigabytes of text (CPU and memory exhaustion of the scheduled pipeline by a single source).
+- API rate limiting with `api.trust_forwarded_headers: true` keyed clients by the left-most,
+  client-supplied `X-Forwarded-For` entry, so rotating a forged header bypassed the limit. The client
+  is now the entry `api.trusted_proxy_count` (new, default `1`) positions from the right.
+
+### Fixed
+
+- One malformed entry in a Clash, sing-box, SIP008 or JSON subscription (for example `sni: [a, b]`)
+  discarded the whole document; an entry such as `username: [x]` passed validation and then aborted the
+  entire collection run. Structured values are converted explicitly, every configuration is
+  type-checked during validation, and the collector counts configurations that cannot be rendered as
+  invalid instead of failing.
+- Clash values keep their literal text: `password: 0123`, `short-id: 01234567`, `password: 1:30` and
+  `username: yes` were turned into YAML 1.1 numbers and booleans (`83`, `342391`, `90`, `True`).
+- Re-raising a cached DNS failure grew its traceback (and kept every earlier frame alive) for each
+  configuration on the same host during a test run.
+- Extraction work per document is bounded (at most ten candidates per allowed configuration).
+
+### Added
+
+- Property-based tests (Hypothesis) for share-link round trips, hostile structured documents, secret
+  redaction, the network policy and URL validation; `HYPOTHESIS_PROFILE=thorough` runs 2,000 examples
+  per property.
+
 ## [2.0.0-rc.1] - 2026-12-09
 
 First release candidate of ProxyHunter 2.0. Upgrading from 1.x: see
@@ -106,6 +136,7 @@ Initial stable release.
   never caches a database that may contain private-source data.
 - Bounded memory for WebSocket frames (2 MiB) and structured (YAML) documents (8 MiB).
 
+[Unreleased]: https://github.com/Abolfazlrwm/ProxyHunter/compare/v2.0.0-rc.1...develop
 [2.0.0-rc.1]: https://github.com/Abolfazlrwm/ProxyHunter/releases/tag/v2.0.0-rc.1
 [1.0.1]: https://github.com/Abolfazlrwm/ProxyHunter/releases/tag/v1.0.1
 [1.0.0]: https://github.com/Abolfazlrwm/ProxyHunter/releases/tag/v1.0.0
