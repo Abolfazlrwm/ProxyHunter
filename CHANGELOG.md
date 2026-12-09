@@ -95,5 +95,5 @@ Initial stable release.
   never caches a database that may contain private-source data.
 - Bounded memory for WebSocket frames (2 MiB) and structured (YAML) documents (8 MiB).
 
-[2.0.0-rc.1]: https://github.com/Abolfazlrwm/ProxyHunter/compare/v1.0.0...develop
+[2.0.0-rc.1]: https://github.com/Abolfazlrwm/ProxyHunter/releases/tag/v2.0.0-rc.1
 [1.0.0]: https://github.com/Abolfazlrwm/ProxyHunter/releases/tag/v1.0.0
