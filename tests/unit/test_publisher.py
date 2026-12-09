@@ -91,6 +91,8 @@ def seed(settings_factory: SettingsFactory, registry: ProtocolRegistry, tmp_path
                 latency_ms=150.0 if success else None,
                 attempts=3,
                 successes=3 if success else 0,
+                # the Telegram SOCKS5 proxy (and every MTProto proxy) was checked via a Telegram DC
+                telegram_verified=success and key in {"tg-socks", "mtproto"},
             )
         )
     repo.save_test_results(results, scorer, now=now)
@@ -239,3 +241,76 @@ def test_private_sources_are_never_named_or_published_by_default(
     assert entry["sources"] == ["public-src"]
     statistics = json.loads((output / "statistics.json").read_text(encoding="utf-8"))
     assert statistics["private_sources"] == 1
+
+
+def test_telegram_outputs_require_a_data_center_check(
+    make_settings: SettingsFactory, registry: ProtocolRegistry, tmp_path: Path
+) -> None:
+    settings, repo, found = seed(make_settings, registry, tmp_path)
+    tg_socks = found["tg-socks"]
+    later = utcnow() + timedelta(minutes=1)
+    repo.save_test_results(  # a newer success that came from a plain HTTP probe
+        [
+            CheckResult(
+                fingerprint=tg_socks.fingerprint,
+                status=ProxyStatus.WORKING,
+                success=True,
+                stage=TestStage.COMPLETE,
+                level=ValidationLevel.PROTOCOL,
+                tested_at=later,
+                latency_ms=150.0,
+                attempts=3,
+                successes=3,
+            )
+        ],
+        QualityScorer(ScoringSettings()),
+        now=later,
+    )
+    Publisher(settings, repo, registry).publish(later)
+    out = Path(settings.publishing.output_dir)
+    telegram = read(out / "telegram-proxies.txt")
+    assert [link.split("?")[0] for link in telegram] == ["https://t.me/proxy"]  # MTProto only
+    document = json.loads((out / "telegram-proxies.json").read_text(encoding="utf-8"))
+    entry = document["proxies"][0]
+    assert entry["telegram_verified"] is True and entry["type"] == "mtproto"
+    assert entry["links"]["tg"].startswith("tg://proxy?") and entry["links"]["https"].startswith(
+        "https://t.me/"
+    )
+
+
+def test_manifest_and_validation(
+    make_settings: SettingsFactory, registry: ProtocolRegistry, tmp_path: Path
+) -> None:
+    import hashlib
+
+    from proxyhunter.core.exceptions import PublishValidationError
+
+    settings, repo, _found = seed(make_settings, registry, tmp_path)
+    publisher = Publisher(settings, repo, registry)
+    publisher.publish()
+    out = Path(settings.publishing.output_dir)
+    manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["manifest_version"] == 1 and "untrusted" in manifest["notice"]
+    assert manifest["sources"] == ["trusted-src"]
+    for name, meta in manifest["files"].items():
+        data = (out / name).read_bytes()
+        assert hashlib.sha256(data).hexdigest() == meta["sha256"] and len(data) == meta["bytes"], name
+    assert manifest["files"]["working-configs.txt"]["entries"] == len(read(out / "working-configs.txt"))
+    working = json.loads((out / "working-configs.json").read_text(encoding="utf-8"))
+    assert all(len(entry["id"]) == 16 and entry["confidence"] for entry in working["configs"])
+
+    # a corrupted rendering is rejected and nothing is written
+    before = {path.name: path.read_bytes() for path in out.iterdir()}
+    rendered = publisher.render()
+    rendered.lists["vmess.txt"] = ["trojan://pw@1.2.3.4:443"]
+    with pytest.raises(PublishValidationError, match="trojan link in a vmess.txt list"):
+        publisher.validate(rendered)
+    rendered = publisher.render()
+    rendered.documents["working-configs.json"]["configs"][0]["sources"] = ["secret-feed"]
+    with pytest.raises(PublishValidationError, match="non-public source"):
+        publisher.validate(rendered)
+    rendered = publisher.render()
+    rendered.lists["working-configs.txt"].append("not a link")
+    with pytest.raises(PublishValidationError):
+        publisher.validate(rendered)
+    assert {path.name: path.read_bytes() for path in out.iterdir()} == before

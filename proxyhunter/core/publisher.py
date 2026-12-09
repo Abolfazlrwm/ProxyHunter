@@ -16,17 +16,18 @@ Publication policy (see ``publishing`` settings):
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import tempfile
-from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from proxyhunter import __version__
 from proxyhunter.core.config import Settings
-from proxyhunter.core.exceptions import ProxyHunterError
+from proxyhunter.core.exceptions import ProxyHunterError, PublishValidationError
 from proxyhunter.core.logging import StructuredLogger, get_logger
 from proxyhunter.core.models import Protocol, ProxyStatus, ValidationLevel
 from proxyhunter.core.redaction import describe_exception
@@ -59,6 +60,27 @@ PROTOCOL_FILES: dict[str, tuple[Protocol, ...]] = {
 class _SafeFormat(dict[str, str]):
     def __missing__(self, key: str) -> str:
         return "{" + key + "}"
+
+
+MANIFEST_NAME = "manifest.json"
+NOTICE = (
+    "Public proxies are untrusted: their operators can monitor or modify traffic that is not "
+    "end-to-end encrypted. A working status only means a test request was relayed; it says "
+    "nothing about privacy, anonymity or security."
+)
+
+
+@dataclass(slots=True)
+class RenderedOutput:
+    """In-memory content of every output file, validated before anything is written."""
+
+    generated_at: datetime
+    lists: dict[str, list[str]] = field(default_factory=dict)
+    expected_protocols: dict[str, set[Protocol]] = field(default_factory=dict)
+    subscription: list[str] = field(default_factory=list)
+    documents: dict[str, Any] = field(default_factory=dict)
+    sources: set[str] = field(default_factory=set)
+    counts: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass(slots=True)
@@ -189,6 +211,7 @@ class Publisher:
 
     def _entry(self, view: ProxyView, link: str) -> dict[str, Any]:
         return {
+            "id": view.fingerprint[:16],
             "protocol": view.protocol.value,
             "uri": link,
             "host": view.host,
@@ -202,6 +225,7 @@ class Publisher:
             "throughput_kbps": view.throughput_kbps,
             "quality_score": round(view.quality_score, 2),
             "quality_category": view.quality_category.value,
+            "confidence": (view.score_details or {}).get("confidence"),
             "validation_level": view.validation_level,
             "first_seen_at": isoformat(view.first_seen_at),
             "last_checked_at": isoformat(view.last_checked_at),
@@ -236,17 +260,20 @@ class Publisher:
             ]
         return {"working": recommended, "all": working + pending}
 
-    def publish(self, now: datetime | None = None) -> PublishReport:
-        """Write every output file and return a report."""
+    def telegram_links(self, view: ProxyView) -> dict[str, str]:
+        """``tg://`` and ``https://t.me/`` links for a Telegram proxy (empty if unparsable)."""
+        try:
+            config = self.registry.parse(view.uri)
+            return {style: build_telegram_link(config, style) for style in ("tg", "https")}
+        except (ProxyHunterError, ValueError):
+            return {}
+
+    def render(self, now: datetime | None = None) -> RenderedOutput:
+        """Build the content of every output file in memory (nothing is written)."""
         now = now or utcnow()
-        output = Path(self.policy.output_dir)
         selection = self.collect(now)
         working, everything = selection["working"], selection["all"]
-        report = PublishReport(output_dir=output, generated_at=now)
-
-        def write_lines(name: str, lines: Sequence[str]) -> None:
-            atomic_write(output / name, "".join(f"{line}\n" for line in lines))
-            report.files[name] = len(lines)
+        output = RenderedOutput(generated_at=now)
 
         rendered: dict[str, str] = {}
         for index, view in enumerate(everything, start=1):
@@ -254,70 +281,174 @@ class Publisher:
             if link:
                 rendered[view.fingerprint] = link
 
-        write_lines(
-            "all-configs.txt", [rendered[v.fingerprint] for v in everything if v.fingerprint in rendered]
-        )
-        working_links = [rendered[v.fingerprint] for v in working if v.fingerprint in rendered]
-        write_lines("working-configs.txt", working_links)
-
+        output.lists["all-configs.txt"] = [
+            rendered[v.fingerprint] for v in everything if v.fingerprint in rendered
+        ]
+        working_rendered = [v for v in working if v.fingerprint in rendered]
+        output.lists["working-configs.txt"] = [rendered[v.fingerprint] for v in working_rendered]
         for name, protocols in PROTOCOL_FILES.items():
-            views = [v for v in working if v.protocol in protocols and v.fingerprint in rendered]
+            views = [v for v in working_rendered if v.protocol in protocols]
             if self.policy.max_per_protocol:
                 views = views[: self.policy.max_per_protocol]
-            write_lines(name, [rendered[v.fingerprint] for v in views])
+            output.lists[name] = [rendered[v.fingerprint] for v in views]
+            output.expected_protocols[name] = set(protocols)
 
-        subscription_views = [
-            v
-            for v in working
-            if v.protocol in set(self.policy.subscription_protocols) and v.fingerprint in rendered
+        subscription_protocols = set(self.policy.subscription_protocols)
+        output.subscription = [
+            rendered[v.fingerprint] for v in working_rendered if v.protocol in subscription_protocols
         ]
-        subscription_body = "\n".join(rendered[v.fingerprint] for v in subscription_views)
-        atomic_write(
-            output / "subscription.txt", b64encode_text(subscription_body) + "\n" if subscription_body else ""
-        )
-        report.files["subscription.txt"] = len(subscription_views)
 
-        telegram_views = [
-            v
-            for v in working
-            if v.protocol is Protocol.MTPROTO or (v.protocol is Protocol.SOCKS5 and v.is_telegram)
-        ]
-        telegram_entries = []
-        telegram_lines = []
-        for view in telegram_views:
-            link = self.telegram_link(view)
-            if link:
-                telegram_lines.append(link)
-                entry = self._entry(view, link)
-                entry["secret_type"] = view.extra.get("secret_type")
-                telegram_entries.append(entry)
-        write_lines("telegram-proxies.txt", telegram_lines)
-        atomic_write(
-            output / "telegram-proxies.json",
-            self._json(
-                {"generated_at": isoformat(now), "count": len(telegram_entries), "proxies": telegram_entries}
-            ),
-        )
-        report.files["telegram-proxies.json"] = len(telegram_entries)
+        telegram_entries: list[dict[str, Any]] = []
+        telegram_lines: list[str] = []
+        for view in working:
+            candidate = view.protocol is Protocol.MTPROTO or (
+                view.protocol is Protocol.SOCKS5 and view.is_telegram
+            )
+            if not candidate or not self.telegram_verified(view):
+                continue  # never claim Telegram compatibility without a data-center check
+            links = self.telegram_links(view)
+            link = links.get(self.policy.telegram_link_style)
+            if not link:
+                continue
+            telegram_lines.append(link)
+            entry = self._entry(view, link)
+            entry["type"] = view.protocol.value
+            entry["links"] = links
+            entry["secret_type"] = view.extra.get("secret_type")
+            entry["telegram_verified"] = True
+            telegram_entries.append(entry)
+        output.lists["telegram-proxies.txt"] = telegram_lines
+        output.expected_protocols["telegram-proxies.txt"] = {Protocol.MTPROTO, Protocol.SOCKS5}
 
-        working_entries = [
-            self._entry(v, rendered[v.fingerprint]) for v in working if v.fingerprint in rendered
-        ]
-        atomic_write(
-            output / "working-configs.json",
-            self._json(
-                {"generated_at": isoformat(now), "count": len(working_entries), "configs": working_entries}
-            ),
-        )
-        report.files["working-configs.json"] = len(working_entries)
+        working_entries = [self._entry(v, rendered[v.fingerprint]) for v in working_rendered]
+        output.documents["working-configs.json"] = {
+            "generated_at": isoformat(now),
+            "count": len(working_entries),
+            "notice": NOTICE,
+            "configs": working_entries,
+        }
+        output.documents["telegram-proxies.json"] = {
+            "generated_at": isoformat(now),
+            "count": len(telegram_entries),
+            "notice": NOTICE,
+            "proxies": telegram_entries,
+        }
+        for view in working_rendered:
+            output.sources.update(view.public_source_names(self.source_policy))
+        output.counts = {name: len(lines) for name, lines in output.lists.items()}
+        output.counts["subscription.txt"] = len(output.subscription)
+        output.counts["working-configs.json"] = len(working_entries)
+        output.counts["telegram-proxies.json"] = len(telegram_entries)
+        output.counts["statistics.json"] = 1
 
         statistics = StatisticsService(
             self.repository, history_days=self.settings.database.history_retention_days
         ).compute(now)
-        statistics["published"] = dict(report.files)
-        atomic_write(output / "statistics.json", self._json(statistics))
-        report.files["statistics.json"] = 1
+        statistics["published"] = {
+            name: count for name, count in output.counts.items() if name != "statistics.json"
+        }
+        output.documents["statistics.json"] = statistics
+        return output
+
+    def validate(self, output: RenderedOutput) -> None:
+        """Check the rendered output before anything is written.
+
+        Raises:
+            PublishValidationError: listing the first problems found.
+        """
+        problems: list[str] = []
+        disclosed = self.repository.disclosed_source_names(self.source_policy)
+        for name, lines in output.lists.items():
+            expected = output.expected_protocols.get(name)
+            fingerprints: set[str] = set()
+            for number, line in enumerate(lines, start=1):
+                try:
+                    config = self.registry.parse(line)
+                except ProxyHunterError as exc:
+                    problems.append(f"{name}:{number}: unparsable link ({type(exc).__name__})")
+                    continue
+                if expected is not None and config.protocol not in expected:
+                    problems.append(f"{name}:{number}: {config.protocol.value} link in a {name} list")
+                fingerprint = self.registry.fingerprint(config)
+                if fingerprint in fingerprints:
+                    problems.append(f"{name}:{number}: duplicate configuration")
+                fingerprints.add(fingerprint)
+        working_lines = output.lists.get("working-configs.txt", [])
+        working_doc = output.documents.get("working-configs.json", {})
+        if [entry["uri"] for entry in working_doc.get("configs", [])] != working_lines:
+            problems.append("working-configs.json does not match working-configs.txt")
+        if not set(output.subscription) <= set(working_lines):
+            problems.append("subscription.txt contains configurations that are not published as working")
+        for name in ("working-configs.json", "telegram-proxies.json"):
+            document = output.documents.get(name, {})
+            entries = document.get("configs", document.get("proxies", []))
+            if document.get("count") != len(entries):
+                problems.append(f"{name}: count does not match the number of entries")
+            for entry in entries:
+                hidden = set(entry.get("sources", [])) - disclosed
+                if hidden:
+                    problems.append(f"{name}: attribution to a non-public source")
+                    break
+        statistics = output.documents.get("statistics.json", {})
+        if any(row.get("private") for row in statistics.get("sources", [])):
+            problems.append("statistics.json lists a private source")
+        if problems:
+            raise PublishValidationError(
+                f"{len(problems)} problem(s) in generated output: " + "; ".join(problems[:5])
+            )
+
+    def manifest(self, contents: dict[str, str], output: RenderedOutput) -> dict[str, Any]:
+        """Manifest describing every published file (entries, size, SHA-256)."""
+        policy = self.policy
+        return {
+            "manifest_version": 1,
+            "generated_at": isoformat(output.generated_at),
+            "generator": f"ProxyHunter {__version__}",
+            "policy": {
+                "max_age_hours": policy.max_age_hours,
+                "min_quality_score": policy.min_quality_score,
+                "exclude_untrusted_sources": policy.exclude_untrusted_sources,
+                "require_protocol_verification": policy.require_protocol_verification,
+                "include_untested_in_all": policy.include_untested_in_all,
+                "max_working": policy.max_working,
+                "max_per_protocol": policy.max_per_protocol,
+            },
+            "sources": sorted(output.sources),
+            "files": {
+                name: {
+                    "entries": output.counts.get(name, 0),
+                    "bytes": len(content.encode("utf-8")),
+                    "sha256": hashlib.sha256(content.encode("utf-8")).hexdigest(),
+                }
+                for name, content in sorted(contents.items())
+            },
+            "notice": NOTICE,
+        }
+
+    def publish(self, now: datetime | None = None) -> PublishReport:
+        """Render, validate and write every output file plus ``manifest.json``.
+
+        Nothing is written when validation fails, so the previous results stay in place.
+        """
+        output = self.render(now)
+        self.validate(output)
+        contents: dict[str, str] = {
+            name: "".join(f"{line}\n" for line in lines) for name, lines in output.lists.items()
+        }
+        body = "\n".join(output.subscription)
+        contents["subscription.txt"] = b64encode_text(body) + "\n" if body else ""
+        for name, document in output.documents.items():
+            contents[name] = self._json(document)
+        directory = Path(self.policy.output_dir)
+        for name, content in contents.items():
+            atomic_write(directory / name, content)
+        atomic_write(directory / MANIFEST_NAME, self._json(self.manifest(contents, output)))
+        report = PublishReport(output_dir=directory, generated_at=output.generated_at)
+        report.files = {**output.counts, MANIFEST_NAME: len(contents)}
         self.log.info(
-            "publish.finished", output=str(output), working=len(working_links), total=len(everything)
+            "publish.finished",
+            output=str(directory),
+            working=output.counts.get("working-configs.txt", 0),
+            total=output.counts.get("all-configs.txt", 0),
         )
         return report

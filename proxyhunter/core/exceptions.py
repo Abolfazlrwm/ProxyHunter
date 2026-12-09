@@ -90,3 +90,7 @@ class StorageError(ProxyHunterError):
 
 class PluginError(ConfigurationError):
     """A source plugin could not be loaded or is not permitted by policy."""
+
+
+class PublishValidationError(ProxyHunterError):
+    """Generated output failed validation; no file was written."""
