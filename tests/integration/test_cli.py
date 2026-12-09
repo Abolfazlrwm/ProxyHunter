@@ -50,13 +50,21 @@ async def test_cli_workflow(
     socks = Socks5Server("cliuser", "clipass")
     await socks.start()
     try:
+        import socket
+
+        with socket.socket() as probe:  # a port with nothing listening: the second proxy is dead
+            probe.bind(("127.0.0.1", 0))
+            closed_port = probe.getsockname()[1]
         list_file = tmp_path / "list.txt"
-        list_file.write_text(f"socks5://cliuser:clipass@127.0.0.1:{socks.port}\n", encoding="utf-8")
+        list_file.write_text(
+            f"socks5://cliuser:clipass@127.0.0.1:{socks.port}\nsocks5://127.0.0.1:{closed_port}\n",
+            encoding="utf-8",
+        )
         config = str(write_config(tmp_path, test_url, list_file))
 
         assert await run_cli("--config", config, "init-db") == 0
         assert await run_cli("--config", config, "collect") == 0
-        assert "1 unique configs" in capsys.readouterr().out
+        assert "2 unique configs" in capsys.readouterr().out
         assert await run_cli("--config", config, "test") == 0
         assert "1 working" in capsys.readouterr().out
         assert await run_cli("--config", config, "publish") == 0
@@ -67,7 +75,10 @@ async def test_cli_workflow(
         stats = json.loads(capsys.readouterr().out)
         assert stats["totals"]["working"] == 1
         assert await run_cli("--config", config, "stats") == 0
-        assert "working 1" in capsys.readouterr().out
+        output = capsys.readouterr().out
+        assert "working 1" in output
+        # refused at once on Linux; Windows retries SYNs to a closed port until the timeout
+        assert "failures: unreachable 1" in output or "failures: timeout 1" in output
         assert await run_cli("--config", config, "sources") == 0
         assert "local" in capsys.readouterr().out
         assert await run_cli("--config", config, "run", "--skip-collect") == 0

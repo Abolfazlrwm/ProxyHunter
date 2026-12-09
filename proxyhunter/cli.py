@@ -243,6 +243,10 @@ def cmd_stats(settings: Settings, args: argparse.Namespace) -> int:
     )
     quality = stats["quality"]
     print("  quality:  " + "  ".join(f"{name} {count}" for name, count in quality.items()))
+    failures = (stats.get("failures") or {}).get("total") or {}
+    if failures:
+        ordered = sorted(failures.items(), key=lambda item: (-item[1], item[0]))
+        print("  failures: " + "  ".join(f"{kind} {count}" for kind, count in ordered))
     print(
         f"  last collection: {stats['last_collection_at'] or 'never'}   "
         f"last test: {stats['last_test_at'] or 'never'}"
