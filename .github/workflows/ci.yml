@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
     paths-ignore:
       - "results/**"
       - "**/*.md"
@@ -76,6 +76,20 @@ jobs:
         run: |
           uvx pip-audit==2.10.1 -r requirements.txt --no-deps --disable-pip --progress-spinner off
           uvx pip-audit==2.10.1 -r requirements-dev.txt --no-deps --disable-pip --progress-spinner off
+
+  dependency-review:
+    name: Dependency review
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Review dependency changes
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: moderate
 
   test:
     name: Tests (${{ matrix.os }}, Python ${{ matrix.python }})

@@ -1,6 +1,7 @@
 name: Update proxies
 
 # Scheduled pipeline: collect -> validate/test -> deduplicate/score -> publish -> statistics -> commit.
+# A second schedule re-validates and republishes between full runs (no collection).
 #
 # Security model:
 #  * The "pipeline" job processes untrusted public content with a READ-ONLY token and no
@@ -14,7 +15,8 @@ name: Update proxies
 
 on:
   schedule:
-    - cron: "17 */6 * * *" # every 6 hours (UTC)
+    - cron: "17 */6 * * *" # full pipeline every 6 hours (UTC)
+    - cron: "47 3-21/6 * * *" # validation only, halfway between full runs
   workflow_dispatch:
     inputs:
       test_limit:
@@ -25,6 +27,10 @@ on:
         description: "Skip collection (only re-test and publish)"
         type: boolean
         default: false
+      publish:
+        description: "Commit the published results (disable for a dry run, e.g. on a development branch)"
+        type: boolean
+        default: true
 
 permissions: {}
 
@@ -80,8 +86,13 @@ jobs:
             echo "::notice::Private sources configured: the SQLite database will not be cached. Set the PROXYHUNTER_DATABASE_URL secret to keep history."
           fi
 
+      - name: Upgrade database schema
+        run: |
+          python main.py migrate --check || true
+          python main.py migrate
+
       - name: 1. Collect configurations
-        if: ${{ !inputs.skip_collect }}
+        if: ${{ !inputs.skip_collect && github.event.schedule != '47 3-21/6 * * *' }}
         env:
           # Read-only token, only sent to api.github.com for higher rate limits.
           GITHUB_TOKEN: ${{ github.token }}
@@ -131,6 +142,7 @@ jobs:
   commit:
     name: 7. Commit and publish changes
     needs: pipeline
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.publish }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

@@ -1,0 +1,53 @@
+name: Results freshness
+
+# Watchdog for the scheduled pipeline: GitHub may delay or drop scheduled events, so this
+# independent schedule fails (and notifies the maintainers) when the published results on
+# the default branch are older than PROXYHUNTER_MAX_RESULTS_AGE_HOURS (default 18).
+
+on:
+  schedule:
+    - cron: "37 1,13 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: results-freshness
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Check age of published results
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: results
+      - name: Compare generated_at with the allowed age
+        env:
+          MAX_AGE_HOURS: ${{ vars.PROXYHUNTER_MAX_RESULTS_AGE_HOURS || '18' }}
+        run: |
+          python3 - <<'EOF'
+          import json, os, sys
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          limit = float(os.environ["MAX_AGE_HOURS"])
+          for name in ("manifest.json", "statistics.json"):
+              path = Path("results") / name
+              if path.is_file():
+                  generated = json.loads(path.read_text(encoding="utf-8")).get("generated_at")
+                  break
+          else:
+              sys.exit("::error::no published results found")
+          if not generated:
+              sys.exit(f"::error::{path} has no generated_at timestamp")
+          age = (datetime.now(timezone.utc) - datetime.fromisoformat(generated.replace("Z", "+00:00"))).total_seconds() / 3600
+          print(f"{path}: generated {generated} ({age:.1f} h ago, limit {limit:g} h)")
+          if age > limit:
+              sys.exit(f"::error::published results are {age:.1f} hours old - check the 'Update proxies' workflow")
+          EOF

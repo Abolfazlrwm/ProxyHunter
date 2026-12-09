@@ -1,0 +1,70 @@
+name: Benchmarks
+
+# Manual, reproducible performance comparison between a released version and this branch on a
+# GitHub-hosted runner (see benchmarks/run_benchmarks.py). Nothing is published or committed;
+# the report is attached to the run summary and uploaded as an artifact.
+
+on:
+  workflow_dispatch:
+    inputs:
+      baseline:
+        description: "Git ref of the baseline version"
+        default: "v1.0.0"
+      configs:
+        description: "Synthetic share links per round"
+        default: "20000"
+      validate:
+        description: "Configurations validated per round (local servers)"
+        default: "400"
+      repeat:
+        description: "Rounds per version"
+        default: "5"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: benchmarks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  benchmark:
+    name: Benchmark ${{ inputs.baseline }} vs ${{ github.ref_name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the baseline is extracted from git history
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - name: Install (hash-pinned lock file)
+        run: |
+          python -m pip install --require-hashes -r requirements-dev.txt
+          python -m pip install --no-deps -e .
+      - name: Run benchmarks
+        env:
+          BASELINE: ${{ inputs.baseline }}
+          CONFIGS: ${{ inputs.configs }}
+          VALIDATE: ${{ inputs.validate }}
+          REPEAT: ${{ inputs.repeat }}
+        run: |
+          for value in "${CONFIGS}" "${VALIDATE}" "${REPEAT}"; do
+            if ! [[ "${value}" =~ ^[0-9]{1,6}$ ]]; then
+              echo "::error::numeric inputs must be positive integers"
+              exit 1
+            fi
+          done
+          python benchmarks/run_benchmarks.py --baseline "${BASELINE}" --configs "${CONFIGS}" \
+            --validate "${VALIDATE}" --repeat "${REPEAT}" --output benchmark-report.md
+          cat benchmark-report.md >> "${GITHUB_STEP_SUMMARY}"
+      - name: Upload report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: benchmark-report
+          path: benchmark-report.md
+          retention-days: 30
