@@ -25,7 +25,7 @@ a scanner.
 | `/api/v1/health` | | service and database health, last collection/test time |
 | `/api/v1/status` | | schema version, totals and the latest collection, validation and publication runs (counts only) |
 | `/api/v1/stats` | | the `statistics.json` document (totals, protocols, failures, quality, Telegram, sources, history) |
-| `/api/v1/sources` | | source reliability statistics (public sources) |
+| `/api/v1/sources` | | source reliability statistics (public sources): fetch success, consecutive failures, `cooldown_until` while a failing source is paused, and `last_rejected` - invalid links of the last fetch per category |
 | `/api/v1/history` | `days` (1-365) | daily test aggregates |
 | `/api/v1/configs` | `status` (working, pending), `protocol`, `category`, `min_score`, `max_latency_ms`, `source`, `telegram`, `q`, `sort`, `order`, `page`, `page_size` | published configurations |
 | `/api/v1/configs/working` | as above without `status` | working configurations |

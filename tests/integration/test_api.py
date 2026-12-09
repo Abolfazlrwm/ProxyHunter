@@ -14,6 +14,7 @@ from proxyhunter.core.models import CheckResult, ProxyStatus, TestStage, Trust, 
 from proxyhunter.core.scoring import QualityScorer
 from proxyhunter.core.utils import utcnow
 from proxyhunter.database.engine import Database
+from proxyhunter.database.models import SCHEMA_VERSION
 from proxyhunter.database.repository import ProxyRepository
 from proxyhunter.protocols.registry import create_default_registry
 from proxyhunter.sources.collector import SourceRunResult
@@ -265,7 +266,7 @@ def test_proxy_details_history_and_status(client: TestClient) -> None:
     assert client.get("/api/v1/proxies/0000000000000000").status_code == 404
 
     status = client.get("/api/v1/status").json()
-    assert status["schema_version"] == 2 and status["totals"]["working"] == 5
+    assert status["schema_version"] == SCHEMA_VERSION and status["totals"]["working"] == 5
     assert status["collection"]["status"] == "success" and status["validation"] is None
 
 

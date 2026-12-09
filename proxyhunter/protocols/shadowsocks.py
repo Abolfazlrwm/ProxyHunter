@@ -179,10 +179,10 @@ def _split_userinfo(userinfo: str) -> tuple[str, str]:
     try:
         decoded = b64decode_text(text)
     except ValueError as exc:
-        raise ParseError("invalid Shadowsocks credentials") from exc
+        raise ParseError("invalid Shadowsocks credentials", category="credentials") from exc
     method, sep, password = decoded.partition(":")
     if not sep:
-        raise ParseError("invalid Shadowsocks credentials")
+        raise ParseError("invalid Shadowsocks credentials", category="credentials")
     return method.strip().lower(), password
 
 
@@ -207,10 +207,10 @@ class ShadowsocksHandler(ProtocolHandler):
             try:
                 decoded = b64decode_text(unquote(main))
             except ValueError as exc:
-                raise ParseError("invalid legacy Shadowsocks payload") from exc
+                raise ParseError("invalid legacy Shadowsocks payload", category="encoding") from exc
             creds, sep, hostport = decoded.rpartition("@")
             if not sep:
-                raise ParseError("invalid legacy Shadowsocks payload")
+                raise ParseError("invalid legacy Shadowsocks payload", category="encoding")
             method, _, password = creds.partition(":")
             method = method.strip().lower()
         host, port = split_host_port(hostport.strip())
@@ -257,9 +257,9 @@ class ShadowsocksHandler(ProtocolHandler):
     def validate(self, config: ProxyConfig) -> None:
         super().validate(config)
         if (config.method or "") not in KNOWN_CIPHERS:
-            raise ConfigValidationError(f"unknown Shadowsocks cipher {config.method!r}")
+            raise ConfigValidationError(f"unknown Shadowsocks cipher {config.method!r}", category="cipher")
         if not config.password and config.method not in {"none", "plain"}:
-            raise ConfigValidationError("Shadowsocks password is empty")
+            raise ConfigValidationError("Shadowsocks password is empty", category="credentials")
 
     def capability(self, config: ProxyConfig) -> CapabilityInfo:
         if config.plugin:

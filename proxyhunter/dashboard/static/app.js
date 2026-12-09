@@ -333,11 +333,18 @@
         else badge = el("span", "badge badge-idle", "pending");
         status.appendChild(badge);
 
+        const configsCell = el("td", "num", fmtNumber(source.configs));
+        const rejected = Object.entries(source.last_rejected || {}).sort((a, b) => b[1] - a[1]);
+        if (rejected.length) {
+          configsCell.title = `Last fetch rejected ${fmtNumber(source.last_invalid_count)} invalid links: ${rejected
+            .map(([category, count]) => `${category} ${fmtNumber(count)}`)
+            .join(", ")}`;
+        }
         row.append(
           nameCell,
           el("td", null, source.type),
           el("td", `trust-${source.trust}`, source.trust),
-          el("td", "num", fmtNumber(source.configs)),
+          configsCell,
           el("td", "num", fmtNumber(source.working)),
           reliability,
           el("td", "num", fmtPercent(source.fetch_success_rate)),

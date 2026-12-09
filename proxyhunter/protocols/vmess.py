@@ -362,11 +362,11 @@ def _load_vmess_json(decoded: str) -> Any:
     except json.JSONDecodeError as first_error:
         repaired = _BROKEN_REMARK_RE.sub('"ps": ""', decoded, count=1)
         if repaired == decoded:
-            raise ParseError("VMess payload is not valid JSON") from first_error
+            raise ParseError("VMess payload is not valid JSON", category="encoding") from first_error
         try:
             return json.loads(repaired)
         except json.JSONDecodeError as exc:
-            raise ParseError("VMess payload is not valid JSON") from exc
+            raise ParseError("VMess payload is not valid JSON", category="encoding") from exc
 
 
 class VMessHandler(ProtocolHandler):
@@ -388,18 +388,18 @@ class VMessHandler(ProtocolHandler):
         try:
             decoded = b64decode_text(payload)
         except ValueError as exc:
-            raise ParseError("VMess payload is not valid base64") from exc
+            raise ParseError("VMess payload is not valid base64", category="encoding") from exc
         decoded = decoded.strip()
         if decoded.startswith("{"):
             return self._parse_v2rayn(decoded)
         if "@" in decoded:
             return self._parse_shadowrocket(decoded, query)
-        raise ParseError("unrecognised VMess payload")
+        raise ParseError("unrecognised VMess payload", category="encoding")
 
     def _parse_v2rayn(self, decoded: str) -> ProxyConfig:
         data = _load_vmess_json(decoded)
         if not isinstance(data, dict):
-            raise ParseError("VMess payload must be a JSON object")
+            raise ParseError("VMess payload must be a JSON object", category="encoding")
         network = normalize_network(_json_str(data, "net"))
         tls_value = normalize_security(_json_str(data, "tls"))
         header_type = _json_str(data, "type").lower() or None
@@ -512,10 +512,10 @@ class VMessHandler(ProtocolHandler):
     def validate(self, config: ProxyConfig) -> None:
         super().validate(config)
         if not config.uuid:
-            raise ConfigValidationError("VMess id is empty")
+            raise ConfigValidationError("VMess id is empty", category="credentials")
         normalize_uuid(config.uuid)
         if (config.method or "auto") not in VMESS_CIPHERS:
-            raise ConfigValidationError(f"unsupported VMess cipher {config.method!r}")
+            raise ConfigValidationError(f"unsupported VMess cipher {config.method!r}", category="cipher")
         if not 0 <= config.alter_id <= 65535:
             raise ConfigValidationError("alterId out of range")
 

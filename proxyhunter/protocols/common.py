@@ -26,20 +26,20 @@ def parse_port(value: object) -> int:
     try:
         port = int(str(value).strip())
     except (TypeError, ValueError) as exc:
-        raise ParseError(f"invalid port {value!r}") from exc
+        raise ParseError(f"invalid port {value!r}", category="port") from exc
     if not 1 <= port <= 65535:
-        raise ParseError(f"port {port} out of range")
+        raise ParseError(f"port {port} out of range", category="port")
     return port
 
 
 def normalize_host(host: str) -> str:
     """Normalise a configuration host (lowercase, IDNA, IPv6 canonical form)."""
     if not host:
-        raise ParseError("missing host")
+        raise ParseError("missing host", category="host")
     try:
         return normalize_hostname(host)
     except SecurityPolicyError as exc:
-        raise ParseError(str(exc)) from exc
+        raise ParseError(str(exc), category="host") from exc
 
 
 def format_host(host: str) -> str:
@@ -97,7 +97,9 @@ def check_header_value(value: str | None, field_name: str) -> None:
     if value is None:
         return
     if _UNSAFE_HEADER_CHARS.search(value) or len(value) > 2048:
-        raise ConfigValidationError(f"{field_name} contains forbidden characters or is too long")
+        raise ConfigValidationError(
+            f"{field_name} contains forbidden characters or is too long", category="transport"
+        )
 
 
 def normalize_uuid(value: str) -> str:
@@ -115,7 +117,7 @@ def normalize_uuid(value: str) -> str:
     except ValueError:
         pass
     if not 1 <= len(text.encode("utf-8")) <= 30:
-        raise ConfigValidationError("invalid UUID")
+        raise ConfigValidationError("invalid UUID", category="credentials")
     return str(uuid.uuid5(_ZERO_UUID, text))
 
 
@@ -129,7 +131,7 @@ def encode_socks_address(host: str, port: int) -> bytes:
         return b"\x04" + ip.packed + port_bytes
     encoded = host.encode("idna")
     if len(encoded) > 255:
-        raise ConfigValidationError("domain name too long")
+        raise ConfigValidationError("domain name too long", category="host")
     return b"\x03" + bytes([len(encoded)]) + encoded + port_bytes
 
 
@@ -143,5 +145,5 @@ def encode_v2ray_address(host: str, port: int) -> bytes:
         return port_bytes + b"\x03" + ip.packed
     encoded = host.encode("idna")
     if len(encoded) > 255:
-        raise ConfigValidationError("domain name too long")
+        raise ConfigValidationError("domain name too long", category="host")
     return port_bytes + b"\x02" + bytes([len(encoded)]) + encoded

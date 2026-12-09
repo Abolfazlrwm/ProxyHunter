@@ -390,3 +390,43 @@ def test_candidate_budget_bounds_work_per_document(registry: ProtocolRegistry) -
     result = small.extract(junk)
     assert result.configs == [] and result.truncated
     assert result.candidates == 1000  # max(1000, 10 x max_configs)
+
+
+@pytest.mark.parametrize(
+    ("link", "category"),
+    [
+        pytest.param("vless://192.0.2.1:443", "credentials", id="vless-without-id"),
+        pytest.param(
+            "ss://" + base64.urlsafe_b64encode(b"rc4-xyz:pw").decode().rstrip("=") + "@192.0.2.1:8388",
+            "cipher",
+            id="unknown-cipher",
+        ),
+        pytest.param(f"vless://{UUID}@192.0.2.1:443?security=reality", "transport", id="reality-without-key"),
+        pytest.param("trojan://pw@bad_host!.example:443", "host", id="invalid-host"),
+        pytest.param("vmess://" + base64.b64encode(b"not-json").decode(), "encoding", id="vmess-not-json"),
+        pytest.param("tg://proxy?server=192.0.2.1&port=443&secret=zz", "credentials", id="bad-secret"),
+        pytest.param("socks5://192.0.2.1:0", "port", id="port-zero"),
+        pytest.param("vless://" + "x" * 40 + "@192.0.2.1:443", "credentials", id="overlong-id"),
+    ],
+)
+def test_rejected_candidates_are_categorised(extractor: ConfigExtractor, link: str, category: str) -> None:
+    result = extractor.extract(link, format_hint="plain")
+    assert result.configs == [] and result.invalid == 1
+    assert result.rejected == {category: 1}
+
+
+def test_rejection_categories_of_structured_documents(extractor: ConfigExtractor) -> None:
+    from proxyhunter.core.exceptions import REJECTION_CATEGORIES
+
+    clash = (
+        "proxies:\n"
+        "  - {name: a, type: trojan, server: 192.0.2.1, port: 443, password: pw, sni: [a, b]}\n"
+        "  - {name: b, type: ss, server: 192.0.2.2, port: 8388, cipher: nope, password: pw}\n"
+        "  - {name: c, type: trojan, server: 192.0.2.3, port: 443, password: pw}\n"
+    )
+    result = extractor.extract(clash)
+    assert len(result.configs) == 1 and result.rejected == {"type": 1, "cipher": 1}
+    assert set(result.rejected) <= set(REJECTION_CATEGORIES)
+    merged = extractor.extract(clash)
+    merged.merge(result)
+    assert merged.rejected == {"type": 2, "cipher": 2} and merged.invalid == 4

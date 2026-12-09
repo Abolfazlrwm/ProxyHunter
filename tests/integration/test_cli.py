@@ -9,6 +9,7 @@ import pytest
 import yaml
 
 from proxyhunter.cli import main
+from proxyhunter.database.migrations import LATEST_VERSION
 from tests.helpers.servers import HttpTargetServer, Socks5Server
 
 pytestmark = pytest.mark.integration
@@ -129,13 +130,14 @@ def test_cli_migrate_upgrades_a_v1_database(tmp_path: Path, capsys: pytest.Captu
         encoding="utf-8",
     )
     assert main(["--config", str(config), "migrate", "--check"]) == 1
-    assert "pending: v2" in capsys.readouterr().out
+    pending = capsys.readouterr().out
+    assert "pending: v2" in pending and f"pending: v{LATEST_VERSION}" in pending
     assert main(["--config", str(config), "migrate"]) == 0
     output = capsys.readouterr().out
-    assert "upgraded from version 1 to 2" in output and "schema-v1.bak" in output
+    assert f"upgraded from version 1 to {LATEST_VERSION}" in output and "schema-v1.bak" in output
     assert main(["--config", str(config), "migrate", "--check"]) == 0
     assert main(["--config", str(config), "init-db"]) == 0
-    assert "up to date (version 2)" in capsys.readouterr().out
+    assert f"up to date (version {LATEST_VERSION})" in capsys.readouterr().out
 
 
 async def test_cli_reports_paused_sources(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

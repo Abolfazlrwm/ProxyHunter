@@ -61,9 +61,11 @@ class TrojanHandler(ProtocolHandler):
     def validate(self, config: ProxyConfig) -> None:
         super().validate(config)
         if not config.password:
-            raise ConfigValidationError("Trojan password is empty")
+            raise ConfigValidationError("Trojan password is empty", category="credentials")
         if config.security not in {"tls", "none", "reality", "xtls"}:
-            raise ConfigValidationError(f"unsupported Trojan security {config.security!r}")
+            raise ConfigValidationError(
+                f"unsupported Trojan security {config.security!r}", category="transport"
+            )
 
     def capability(self, config: ProxyConfig) -> CapabilityInfo:
         return streaming_capability(config, label="Trojan")

@@ -95,7 +95,7 @@ def test_v1_database_upgrades_without_data_loss(tmp_path: Path) -> None:
     before = row_counts(path)
     db = database(path)
     report = db.create_schema()
-    assert report.from_version == 1 and report.applied == [2] and report.to_version == LATEST_VERSION
+    assert report.from_version == 1 and report.applied == [2, 3] and report.to_version == LATEST_VERSION
     assert report.backup is not None and report.backup.name == "proxyhunter.db.schema-v1.bak"
     assert row_counts(report.backup) == before  # the backup is a complete copy of the v1 data
     assert db.schema_version() == LATEST_VERSION
@@ -139,7 +139,7 @@ def test_migrations_are_idempotent_and_tolerate_partial_upgrades(tmp_path: Path)
             assert add_column(connection, "proxies", Column("failure_kind", String(16), nullable=True))
             assert not add_column(connection, "proxies", Column("failure_kind", String(16), nullable=True))
         first = migrate(engine, backup=False)
-        assert first.applied == [2] and first.backup is None
+        assert first.applied == [2, 3] and first.backup is None
         second = migrate(engine)
         assert second.applied == [] and not second.changed and second.backup is None
     finally:
@@ -150,7 +150,7 @@ def test_unversioned_v1_tables_are_treated_as_version_1(tmp_path: Path) -> None:
     path = v1_database(tmp_path / "unversioned.db", drop_version=True)
     db = database(path, backup_before_migration=False)
     report = db.create_schema()
-    assert report.from_version == 1 and report.applied == [2] and report.backup is None
+    assert report.from_version == 1 and report.applied == [2, 3] and report.backup is None
     assert db.schema_version() == LATEST_VERSION
     db.dispose()
 
@@ -180,3 +180,39 @@ def test_upgraded_database_accepts_v2_data(tmp_path: Path) -> None:
     offline, _ = repository.query(ProxyQuery(statuses=[ProxyStatus.OFFLINE], limit=10))
     assert {view.protocol.value for view in offline} == {"trojan", "socks5"}
     db.dispose()
+
+
+V2_FIXTURE = Path(__file__).resolve().parent.parent / "fixtures" / "proxyhunter_v2.sql"
+
+
+def v2_database(path: Path) -> Path:
+    """Materialise the v2.0.0-rc.1 fixture (schema version 2) as a SQLite file."""
+    connection = sqlite3.connect(path)
+    try:
+        connection.executescript(V2_FIXTURE.read_text(encoding="utf-8"))
+    finally:
+        connection.close()
+    return path
+
+
+def test_v2_database_upgrades_to_the_latest_schema(tmp_path: Path) -> None:
+    path = v2_database(tmp_path / "proxyhunter.db")
+    before = row_counts(path)
+    db = database(path)
+    report = db.create_schema()
+    assert report.from_version == 2 and report.applied == [3] and report.to_version == LATEST_VERSION
+    assert report.backup is not None and report.backup.name == "proxyhunter.db.schema-v2.bak"
+    db.dispose()
+    assert row_counts(path) == before
+    connection = sqlite3.connect(path)
+    try:
+        rejected = connection.execute("SELECT name, last_rejected FROM sources ORDER BY name").fetchall()
+    finally:
+        connection.close()
+    assert rejected == [("fixture-private", None), ("fixture-public", None)]
+
+    fresh = tmp_path / "fresh.db"
+    fresh_db = database(fresh, backup_before_migration=False)
+    fresh_db.create_schema()
+    fresh_db.dispose()
+    assert schema_of(f"sqlite:///{path.as_posix()}") == schema_of(f"sqlite:///{fresh.as_posix()}")

@@ -89,14 +89,14 @@ def split_authority_uri(uri: str, scheme: str) -> tuple[str, str, int, dict[str,
     if parts.scheme.lower() != scheme:
         raise ParseError(f"not a {scheme} URI")
     if "@" not in parts.netloc:
-        raise ParseError(f"{scheme} URI is missing credentials")
+        raise ParseError(f"{scheme} URI is missing credentials", category="credentials")
     userinfo = unquote(parts.netloc.rpartition("@")[0])
     if not userinfo:
-        raise ParseError(f"{scheme} URI has empty credentials")
+        raise ParseError(f"{scheme} URI has empty credentials", category="credentials")
     if not parts.hostname:
-        raise ParseError(f"{scheme} URI is missing a host")
+        raise ParseError(f"{scheme} URI is missing a host", category="host")
     if port is None:
-        raise ParseError(f"{scheme} URI is missing a port")
+        raise ParseError(f"{scheme} URI is missing a port", category="port")
     return (
         userinfo,
         normalize_host(parts.hostname),

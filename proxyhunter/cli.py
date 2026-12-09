@@ -288,6 +288,10 @@ def cmd_sources(settings: Settings, args: argparse.Namespace) -> int:
         if row.get("cooldown_until"):
             failures = row.get("consecutive_failures", 0)
             print(f"    paused until {row['cooldown_until']} after {failures} failures")
+        rejected = row.get("last_rejected") or {}
+        if rejected:
+            ordered = sorted(rejected.items(), key=lambda item: (-item[1], item[0]))
+            print("    rejected: " + ", ".join(f"{category} {count}" for category, count in ordered))
     return EXIT_OK
 
 

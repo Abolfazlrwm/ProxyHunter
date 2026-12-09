@@ -57,14 +57,14 @@ class MTProtoSecret:
         """
         text = (value or "").strip()
         if not text:
-            raise ParseError("empty MTProto secret")
+            raise ParseError("empty MTProto secret", category="credentials")
         if _HEX_RE.match(text) and len(text) % 2 == 0:
             raw = bytes.fromhex(text)
         else:
             try:
                 raw = b64decode_any(text)
             except ValueError as exc:
-                raise ParseError("MTProto secret is neither hex nor base64") from exc
+                raise ParseError("MTProto secret is neither hex nor base64", category="credentials") from exc
         return cls.from_bytes(raw)
 
     @classmethod
@@ -78,11 +78,11 @@ class MTProtoSecret:
             try:
                 domain = normalize_hostname(raw[17:].decode("ascii"))
             except (UnicodeDecodeError, SecurityPolicyError) as exc:
-                raise ParseError("invalid fake-TLS domain in MTProto secret") from exc
+                raise ParseError("invalid fake-TLS domain in MTProto secret", category="credentials") from exc
             if len(domain) > MAX_FAKE_TLS_DOMAIN:
-                raise ParseError("fake-TLS domain is too long")
+                raise ParseError("fake-TLS domain is too long", category="credentials")
             return cls(raw[1:17], SecretType.FAKE_TLS, domain)
-        raise ParseError("unsupported MTProto secret format")
+        raise ParseError("unsupported MTProto secret format", category="credentials")
 
     def to_hex(self) -> str:
         """Canonical lowercase hex representation (as used in ``tg://`` links)."""
@@ -140,7 +140,7 @@ def parse_telegram_link(uri: str) -> ProxyConfig:
     params = _query(parts.query)
     server = params.get("server", "")
     if not server:
-        raise ParseError("Telegram proxy link without server")
+        raise ParseError("Telegram proxy link without server", category="host")
     host = normalize_host(server)
     port = parse_port(params.get("port", ""))
     if kind == "proxy":

@@ -455,7 +455,7 @@ policy and never name private sources. **Share links are omitted by default**
 | `GET /api/v1/telegram-proxies` | Telegram-verified MTProto / SOCKS5 proxies (`type=mtproto\|socks5`) |
 | `GET /api/v1/proxies/{id}` | one configuration with score explanation, confidence, failure kind and recent tests |
 | `GET /api/v1/proxies/{id}/history` | recent tests of one configuration |
-| `GET /api/v1/sources` | source reliability statistics (public sources) |
+| `GET /api/v1/sources` | source reliability statistics (public sources), pauses of failing sources and rejected links per category |
 | `GET /api/v1/history?days=30` | daily test aggregates |
 
 Common query parameters: `page` (1-based), `page_size` (≤ `api.max_page_size`), `protocol`

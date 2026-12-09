@@ -111,12 +111,16 @@ class VLESSHandler(ProtocolHandler):
     def validate(self, config: ProxyConfig) -> None:
         super().validate(config)
         if not config.uuid:
-            raise ConfigValidationError("VLESS id is empty")
+            raise ConfigValidationError("VLESS id is empty", category="credentials")
         normalize_uuid(config.uuid)
         if config.security not in {"tls", "none", "reality", "xtls"}:
-            raise ConfigValidationError(f"unsupported VLESS security {config.security!r}")
+            raise ConfigValidationError(
+                f"unsupported VLESS security {config.security!r}", category="transport"
+            )
         if config.security == "reality" and not config.reality_public_key:
-            raise ConfigValidationError("REALITY configuration without public key (pbk)")
+            raise ConfigValidationError(
+                "REALITY configuration without public key (pbk)", category="transport"
+            )
 
     def capability(self, config: ProxyConfig) -> CapabilityInfo:
         base = streaming_capability(config, label="VLESS")

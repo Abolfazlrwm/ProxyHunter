@@ -17,8 +17,34 @@ class ConfigurationError(ProxyHunterError):
     """Invalid or inconsistent configuration (settings file, sources, environment)."""
 
 
+# Categories of rejected configurations (reported per source; never contain input data).
+REJECTION_CATEGORIES = (
+    "malformed",  # not a parsable share link / entry
+    "encoding",  # invalid base64 or JSON payload
+    "host",  # missing or invalid host name / address
+    "port",  # missing or invalid port
+    "credentials",  # missing or invalid UUID, password, username or MTProto secret
+    "cipher",  # unknown or unsupported cipher / method
+    "transport",  # invalid security, TLS / REALITY or transport parameters
+    "type",  # wrongly typed value in a structured document (list where a string belongs ...)
+    "too_long",  # oversized share link
+    "invalid",  # other structural problems
+)
+
+
 class ParseError(ProxyHunterError):
-    """A proxy configuration string could not be parsed."""
+    """A proxy configuration string could not be parsed.
+
+    Attributes:
+        category: One of :data:`REJECTION_CATEGORIES`, used for per-source statistics.
+    """
+
+    category = "malformed"
+
+    def __init__(self, message: str = "", *, category: str | None = None) -> None:
+        super().__init__(message)
+        if category is not None:
+            self.category = category
 
 
 class UnsupportedProtocolError(ParseError):
@@ -26,7 +52,18 @@ class UnsupportedProtocolError(ParseError):
 
 
 class ConfigValidationError(ProxyHunterError):
-    """A parsed configuration is structurally invalid (bad UUID, port, cipher, ...)."""
+    """A parsed configuration is structurally invalid (bad UUID, port, cipher, ...).
+
+    Attributes:
+        category: One of :data:`REJECTION_CATEGORIES`, used for per-source statistics.
+    """
+
+    category = "invalid"
+
+    def __init__(self, message: str = "", *, category: str | None = None) -> None:
+        super().__init__(message)
+        if category is not None:
+            self.category = category
 
 
 class SecurityPolicyError(ProxyHunterError):

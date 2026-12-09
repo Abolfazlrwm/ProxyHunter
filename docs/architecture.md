@@ -120,7 +120,8 @@ consecutive failure, capped at `offline_backoff_max_hours`) and pruned after
 | `meta` | schema version |
 
 Schema version 2 added `proxies.failure_kind`, `proxies.score_details`, `proxies.telegram_verified_at`,
-`test_results.failure_kind`, `sources.private` and two indexes.
+`test_results.failure_kind`, `sources.private` and two indexes; version 3 added `sources.last_rejected`
+(rejected links of the last fetch per category).
 
 ### Migrations
 
@@ -129,9 +130,10 @@ at start-up). Migrations are versioned, additive (never drop or rewrite data), i
 transaction per step, use frozen column definitions and DDL rendered for the connected dialect
 (SQLite or PostgreSQL), and tolerate two processes upgrading at the same time. File-based SQLite
 databases are copied to `<db>.schema-vN.bak` first. Upgrades are tested against
-`tests/fixtures/proxyhunter_v1.sql`, produced by the released v1.0.0 code
-(`scripts/generate_schema_fixture.py`); the tests also check that an upgraded database has exactly
-the schema of a fresh installation.
+`tests/fixtures/proxyhunter_v1.sql` and `tests/fixtures/proxyhunter_v2.sql`, produced by the released
+v1.0.0 and v2.0.0-rc.1 code (`scripts/generate_schema_fixture.py`), and - in the PostgreSQL CI jobs -
+against a database created by v1.0.0 on PostgreSQL; the tests also check that an upgraded database
+has exactly the schema of a fresh installation.
 
 ## Concurrency and limits
 

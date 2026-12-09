@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -398,3 +399,37 @@ def test_source_cooldown_policy() -> None:
     assert SourceCooldown(base=timedelta(hours=10), cap=timedelta(hours=2)).pause(3) == timedelta(hours=2)
     defaults = SourceCooldown.from_settings(CollectionSettings())
     assert (defaults.after, defaults.base, defaults.cap) == (3, timedelta(hours=6), timedelta(hours=48))
+
+
+async def test_rejected_categories_reach_source_statistics(
+    registry: ProtocolRegistry, tmp_path: Path
+) -> None:
+    from proxyhunter.core.config import DatabaseSettings
+    from proxyhunter.core.stats import StatisticsService
+    from proxyhunter.database.engine import Database
+    from proxyhunter.database.repository import ProxyRepository
+
+    secret_link = "trojan://Q7-super-secret@bad_host!.example:443"
+    settings = Settings.model_validate(
+        {"sources": [{"name": "mixed", "type": "url", "url": "https://example.com/mixed"}]}
+    )
+    document = "\n".join(
+        [f"vless://{UUID}@192.0.2.1:443?security=reality", secret_link, "socks5://192.0.2.9:1080"]
+    )
+    report = await Collector(
+        settings, registry, http_client=FakeHttp({"https://example.com/mixed": document})
+    ).collect()  # type: ignore[arg-type]
+    result = report.sources[0]
+    assert result.configs == 1 and result.rejected == {"host": 1, "transport": 1}
+
+    database = Database(DatabaseSettings(url=f"sqlite:///{(tmp_path / 'stats.db').as_posix()}"))
+    database.create_schema()
+    try:
+        repository = ProxyRepository(database)
+        repository.sync_sources(settings.sources)
+        repository.record_source_runs(report.sources)
+        (row,) = StatisticsService(repository).compute()["sources"]
+        assert row["last_rejected"] == {"host": 1, "transport": 1} and row["last_invalid_count"] == 2
+        assert "Q7-super-secret" not in json.dumps(row) and "bad_host" not in json.dumps(row)
+    finally:
+        database.dispose()

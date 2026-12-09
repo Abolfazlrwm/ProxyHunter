@@ -27,7 +27,7 @@ from sqlalchemy.engine import Dialect
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from sqlalchemy.types import TypeDecorator
 
-SCHEMA_VERSION = 2  # see proxyhunter.database.migrations
+SCHEMA_VERSION = 3  # see proxyhunter.database.migrations
 
 
 class UTCDateTime(TypeDecorator[datetime]):
@@ -84,6 +84,8 @@ class SourceRecord(Base):
     last_duration_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
     last_config_count: Mapped[int] = mapped_column(Integer, default=0)
     last_invalid_count: Mapped[int] = mapped_column(Integer, default=0)
+    # rejected candidates of the last successful fetch per category (no input data)
+    last_rejected: Mapped[dict[str, int] | None] = mapped_column(JSON, nullable=True)
     total_configs_found: Mapped[int] = mapped_column(Integer, default=0)
 
     links: Mapped[list[ProxySourceLink]] = relationship(back_populates="source", cascade="all, delete-orphan")

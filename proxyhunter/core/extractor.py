@@ -27,6 +27,7 @@ from typing import Any
 import yaml
 
 from proxyhunter.core.exceptions import (
+    REJECTION_CATEGORIES,
     ConfigValidationError,
     ParseError,
     ProxyHunterError,
@@ -155,6 +156,7 @@ class ExtractionResult:
     unsupported: int = 0
     truncated: bool = False
     formats: set[str] = field(default_factory=set)
+    rejected: dict[str, int] = field(default_factory=dict)  # invalid candidates per category
 
     def merge(self, other: ExtractionResult) -> None:
         """Merge statistics and configurations from ``other``."""
@@ -164,6 +166,8 @@ class ExtractionResult:
         self.unsupported += other.unsupported
         self.truncated = self.truncated or other.truncated
         self.formats |= other.formats
+        for category, count in other.rejected.items():
+            self.rejected[category] = self.rejected.get(category, 0) + count
 
 
 class ConfigExtractor:
@@ -376,11 +380,19 @@ class _State:
             return False
         try:
             self.extractor.registry.validate(config)
-        except (ConfigValidationError, ParseError):
-            self.result.invalid += 1
+        except (ConfigValidationError, ParseError) as exc:
+            self.reject(exc)
             return True
         self.result.configs.append(config)
         return True
+
+    def reject(self, exc: BaseException) -> None:
+        """Count an invalid candidate under the category of ``exc``."""
+        category = getattr(exc, "category", None)
+        if not isinstance(category, str) or category not in REJECTION_CATEGORIES:
+            category = "type" if isinstance(exc, TypeError | AttributeError) else "malformed"
+        self.result.invalid += 1
+        self.result.rejected[category] = self.result.rejected.get(category, 0) + 1
 
     def add_uri(self, uri: str) -> bool:
         """Parse and keep ``uri``; returns ``False`` when the limit is reached."""
@@ -396,8 +408,8 @@ class _State:
         except UnsupportedProtocolError:
             self.result.unsupported += 1
             return True
-        except (ParseError, ConfigValidationError, ValueError):
-            self.result.invalid += 1
+        except (ParseError, ConfigValidationError, ValueError) as exc:
+            self.reject(exc)
             return True
         return self._accept(config)
 
@@ -422,8 +434,8 @@ class _State:
         except UnsupportedProtocolError:
             self.result.unsupported += 1
             return True
-        except (ProxyHunterError, ValueError, TypeError, KeyError, AttributeError, ArithmeticError):
-            self.result.invalid += 1
+        except (ProxyHunterError, ValueError, TypeError, KeyError, AttributeError, ArithmeticError) as exc:
+            self.reject(exc)
             return True
         if config is None:
             self.result.unsupported += 1
@@ -508,7 +520,7 @@ def _text(value: Any) -> str | None:
         return "true" if value else "false"
     if isinstance(value, str | int | float):
         return str(value) or None
-    raise ParseError(f"expected a text value, got {type(value).__name__}")
+    raise ParseError(f"expected a text value, got {type(value).__name__}", category="type")
 
 
 def _label(value: Any) -> str:
@@ -527,7 +539,7 @@ def _flag(value: Any) -> bool:
         return value
     if isinstance(value, int | float | str):
         return parse_bool(value)
-    raise ParseError(f"expected a boolean, got {type(value).__name__}")
+    raise ParseError(f"expected a boolean, got {type(value).__name__}", category="type")
 
 
 def _integer(value: Any, default: int = 0) -> int:
@@ -538,9 +550,9 @@ def _integer(value: Any, default: int = 0) -> int:
     try:
         number = int(text.strip())
     except ValueError as exc:
-        raise ParseError("expected an integer") from exc
+        raise ParseError("expected an integer", category="type") from exc
     if number < 0:
-        raise ParseError("expected a non-negative integer")
+        raise ParseError("expected a non-negative integer", category="type")
     return number
 
 
@@ -553,7 +565,7 @@ def _alpn(value: Any) -> tuple[str, ...]:
 def _host(value: Any) -> str:
     text = _text(value)
     if text is None:
-        raise ParseError("missing server")
+        raise ParseError("missing server", category="host")
     return normalize_host(text)
 
 

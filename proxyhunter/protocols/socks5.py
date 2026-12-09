@@ -128,7 +128,7 @@ class Socks5Handler(ProtocolHandler):
                 try:
                     decoded = b64decode_text(unquote(hostport))
                 except ValueError as exc:
-                    raise ParseError("invalid SOCKS URI authority") from exc
+                    raise ParseError("invalid SOCKS URI authority", category="encoding") from exc
                 return self.parse(f"socks5://{decoded}#{parts.fragment}")
         host, port = split_host_port(hostport)
         return ProxyConfig(
@@ -154,9 +154,9 @@ class Socks5Handler(ProtocolHandler):
     def validate(self, config: ProxyConfig) -> None:
         super().validate(config)
         if config.username and len(config.username.encode("utf-8")) > 255:
-            raise ConfigValidationError("SOCKS5 username too long")
+            raise ConfigValidationError("SOCKS5 username too long", category="credentials")
         if config.password and len(config.password.encode("utf-8")) > 255:
-            raise ConfigValidationError("SOCKS5 password too long")
+            raise ConfigValidationError("SOCKS5 password too long", category="credentials")
 
     async def open_tunnel(self, config: ProxyConfig, ctx: CheckContext, host: str, port: int) -> Stream:
         stream = await ctx.dial(None)

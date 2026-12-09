@@ -36,7 +36,7 @@ class MTProtoHandler(ProtocolHandler):
         try:
             MTProtoSecret.parse(config.secret or "")
         except ParseError as exc:
-            raise ConfigValidationError(str(exc)) from exc
+            raise ConfigValidationError(str(exc), category="credentials") from exc
 
     async def check(self, config: ProxyConfig, ctx: CheckContext) -> CheckOutcome:
         return await TelegramProxyChecker(ctx.telegram).check(config, ctx)

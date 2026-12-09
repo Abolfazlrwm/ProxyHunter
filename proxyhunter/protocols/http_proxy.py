@@ -77,9 +77,9 @@ class HttpProxyHandler(ProtocolHandler):
         if parts.path not in ("", "/"):
             raise ParseError("proxy URI must not contain a path")
         if port_value is None:
-            raise ParseError("proxy URI must contain an explicit port")
+            raise ParseError("proxy URI must contain an explicit port", category="port")
         if not parts.hostname:
-            raise ParseError("missing host")
+            raise ParseError("missing host", category="host")
         params = parse_query(parts.query)
         username = unquote(parts.username) if parts.username else None
         password = unquote(parts.password) if parts.password is not None else None

@@ -24,6 +24,26 @@ A protocol with zero working configurations usually shows mostly `unreachable`, 
 `certificate` failures: public lists contain many stale entries. Use `python main.py check "<link>"`
 on one entry to see the stage at which it fails.
 
+## Rejected links per source
+
+Links that cannot be parsed or fail structural validation are never stored. Each source reports the
+rejections of its last fetch per category (`last_rejected` in `statistics.json` and
+`/api/v1/sources`, the `rejected:` line of `python main.py sources`, the tooltip of the configs column
+on the dashboard). Categories contain no input data:
+
+| Category | Meaning |
+| --- | --- |
+| `malformed` | not a parsable share link or entry |
+| `encoding` | invalid base64 or JSON payload (VMess, legacy Shadowsocks, `socks://`) |
+| `host` | missing or invalid host name or address |
+| `port` | missing or invalid port |
+| `credentials` | missing or invalid UUID, password, username or MTProto secret |
+| `cipher` | unknown or unsupported cipher / method |
+| `transport` | invalid security, TLS / REALITY or transport parameters |
+| `type` | wrongly typed value in a structured document (for example a list where a string belongs) |
+| `too_long` | share link longer than 8 KiB |
+| `invalid` | other structural problems |
+
 ## Common problems
 
 | Symptom | Fix |
@@ -31,6 +51,7 @@ on one entry to see the stage at which it fails.
 | `blocked by policy: ... not public` | private and loopback targets are blocked by design; for a lab use `security.allowed_networks` or `security.allow_private_addresses: true` |
 | `URL host ... is not in the source allowlist` | add the domain to `security.source_allowlist` (subdomains are included) |
 | a source shows `failing ×N` | `python main.py sources` shows the redacted last error; the source may have moved or rate-limited you |
+| a source shows `paused ×N` | it failed `collection.failure_cooldown_after` times in a row and is skipped until `cooldown_until`; `python main.py collect --source NAME` fetches it immediately |
 | API returns `uri: null` | intended default; set `api.expose_config_uris: true` for private deployments |
 | SOCKS5 proxy missing from `telegram-proxies.txt` | only proxies verified against a Telegram data center are listed; keep `testing.telegram.verify_socks_via_telegram: true` |
 | `database schema version N is newer than this ProxyHunter supports` | the database was upgraded by a newer version; upgrade ProxyHunter or restore the `*.schema-vN.bak` copy |

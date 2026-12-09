@@ -43,6 +43,10 @@ All notable changes to this project are documented here. The format follows
   `failure_cooldown_hours` (6 h, doubling per further failure, at most `failure_cooldown_max_hours`, 48 h)
   instead of being fetched on every run; `cooldown_until` in `statistics.json`, the API, `sources`,
   `collect` and the dashboard; `collect --source NAME` ignores the pause.
+- Rejected links are counted per category (`malformed`, `encoding`, `host`, `port`, `credentials`,
+  `cipher`, `transport`, `type`, `too_long`, `invalid`) and stored per source (`last_rejected`, schema
+  version 3, additive migration); shown in `statistics.json`, `/api/v1/sources`, `sources` and the
+  dashboard. Categories never contain input data.
 - Dashboard: latency points in the history chart and a written summary while only one day of history
   exists.
 - Tests for every SOCKS5 negotiation failure, HTTP `CONNECT` tunnels, entry-point source plugins and the

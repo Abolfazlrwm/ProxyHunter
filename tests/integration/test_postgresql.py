@@ -82,7 +82,7 @@ def test_v1_database_upgrades_on_postgresql(database_url: str, tmp_path: Path) -
     try:
         assert database.schema_version() == 1
         report = database.create_schema()
-        assert report.from_version == 1 and report.applied == [2] and report.to_version == LATEST_VERSION
+        assert report.from_version == 1 and report.applied == [2, 3] and report.to_version == LATEST_VERSION
         assert report.backup is None  # backups are a SQLite file copy; PostgreSQL relies on pg_dump
         with database.engine.connect() as connection:
             counts = {

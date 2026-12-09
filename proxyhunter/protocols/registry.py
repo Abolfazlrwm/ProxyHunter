@@ -53,7 +53,7 @@ class ProtocolRegistry:
 
         text = uri.strip()
         if len(text) > 8192:
-            raise ParseError("share link is too long")
+            raise ParseError("share link is too long", category="too_long")
         if is_telegram_link(text):
             return parse_telegram_link(text)
         scheme, sep, _ = text.partition("://")

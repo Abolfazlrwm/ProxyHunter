@@ -293,6 +293,7 @@ class ProxyRepository:
                     record.last_error = None
                     record.last_config_count = result.configs
                     record.last_invalid_count = result.invalid
+                    record.last_rejected = dict(sorted(result.rejected.items())) or None
                     record.total_configs_found = (record.total_configs_found or 0) + result.configs
                 else:
                     record.fetch_failure_count = (record.fetch_failure_count or 0) + 1
@@ -341,6 +342,8 @@ class ProxyRepository:
                         "last_error": record.last_error,
                         "last_duration_ms": record.last_duration_ms,
                         "last_config_count": record.last_config_count or 0,
+                        "last_invalid_count": record.last_invalid_count or 0,
+                        "last_rejected": dict(record.last_rejected or {}),
                         "configs": total,
                         "working": working,
                     }

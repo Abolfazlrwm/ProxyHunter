@@ -148,18 +148,18 @@ class ProtocolHandler(ABC):
         """
         invalid_types = config.type_errors()
         if invalid_types:
-            raise ConfigValidationError(f"invalid value type for {', '.join(invalid_types)}")
+            raise ConfigValidationError(f"invalid value type for {', '.join(invalid_types)}", category="type")
         if not config.host:
-            raise ConfigValidationError("missing host")
+            raise ConfigValidationError("missing host", category="host")
         if not 1 <= config.port <= 65535:
-            raise ConfigValidationError("port out of range")
+            raise ConfigValidationError("port out of range", category="port")
         for name in ("path", "host_header", "sni", "service_name"):
             check_header_value(getattr(config, name), name)
         if config.sni and config.uses_tls:
             try:
                 normalize_hostname(config.sni)
             except Exception as exc:
-                raise ConfigValidationError("invalid SNI") from exc
+                raise ConfigValidationError("invalid SNI", category="transport") from exc
 
     def capability(self, config: ProxyConfig) -> CapabilityInfo:
         """Verification depth available for ``config``."""

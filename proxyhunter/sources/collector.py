@@ -49,6 +49,7 @@ class SourceRunResult:
     failed_documents: int = 0
     location: str = ""
     error: str | None = None
+    rejected: dict[str, int] = field(default_factory=dict)  # invalid candidates per category
 
 
 @dataclass(slots=True)
@@ -148,6 +149,7 @@ class Collector:
                 except Exception as exc:  # one configuration that cannot be rendered never aborts the run
                     result.configs -= 1
                     result.invalid += 1
+                    result.rejected["invalid"] = result.rejected.get("invalid", 0) + 1
                     self.log.warning("collect.config_rejected", source=result.name, error=type(exc).__name__)
         report = CollectionReport(
             started_at=started_at,
@@ -201,6 +203,8 @@ class Collector:
                 result.candidates += extraction.candidates
                 result.invalid += extraction.invalid
                 result.unsupported += extraction.unsupported
+                for category, count in extraction.rejected.items():
+                    result.rejected[category] = result.rejected.get(category, 0) + count
                 result.truncated = result.truncated or extraction.truncated
                 for config in extraction.configs:
                     if len(collected) >= limit:

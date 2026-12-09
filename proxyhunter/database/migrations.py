@@ -155,12 +155,18 @@ def _upgrade_to_v2(connection: Connection) -> None:
     add_index(connection, "test_results", "ix_test_results_failure_kind", ["failure_kind"])
 
 
+def _upgrade_to_v3(connection: Connection) -> None:
+    """Rejected candidates per category for every source (source health)."""
+    add_column(connection, "sources", Column("last_rejected", JSON, nullable=True))
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(
         2,
         "failure taxonomy, score details, Telegram verification, private sources",
         _upgrade_to_v2,
     ),
+    Migration(3, "rejected candidates per category for each source", _upgrade_to_v3),
 )
 
 
