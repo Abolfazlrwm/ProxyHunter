@@ -1,0 +1,159 @@
+# ProxyHunter settings
+# ----------------------------------------------------------------------------
+# Every value can be overridden with an environment variable named
+#   PROXYHUNTER__<SECTION>__<KEY>   e.g. PROXYHUNTER__TESTING__CONCURRENCY=128
+# Values are parsed as YAML, so `true`, `10` and `[80, 443]` are typed correctly.
+# Secrets (tokens, database passwords) belong in the environment / GitHub Secrets,
+# never in this file.
+
+app:
+  name: ProxyHunter
+  data_dir: data
+  project_url: https://github.com/your-org/ProxyHunter
+
+logging:
+  level: INFO            # DEBUG | INFO | WARNING | ERROR
+  format: console        # console | json (json is recommended for CI and containers)
+
+database:
+  # SQLite by default. Any SQLAlchemy URL works, e.g.
+  #   postgresql+psycopg://user:pass@host/proxyhunter   (pip install -e .[postgres])
+  # Prefer setting it through PROXYHUNTER__DATABASE__URL so credentials stay out of git.
+  url: sqlite:///data/proxyhunter.db
+  echo: false
+  history_retention_days: 30      # test history kept for reliability trends
+  prune_offline_after_days: 14    # delete configs offline (and unseen) for this long
+  prune_invalid_after_days: 3
+
+http:
+  # Client used to fetch sources (not used for proxy tests).
+  connect_timeout: 10
+  read_timeout: 30
+  total_timeout: 60
+  max_retries: 3                  # attempts per request (exponential backoff + jitter)
+  backoff_base: 1.0
+  backoff_max: 30.0
+  max_response_bytes: 20971520    # 20 MiB hard cap per document (after decompression)
+  max_redirects: 5
+  per_host_rate: 2.0              # requests per second per host
+  per_host_burst: 4
+  max_connections: 32
+  max_connections_per_host: 4
+  prefer_ipv4: true
+
+security:
+  # SSRF protection: private, loopback, link-local, CGNAT, multicast, reserved and
+  # documentation ranges are blocked unless explicitly allowed.
+  allow_private_addresses: false
+  allowed_networks: []            # CIDRs exempt from the block (lab use only)
+  blocked_networks: []            # extra CIDRs to block
+  # Every source URL (and every redirect hop) must match this allowlist.
+  enforce_source_allowlist: true
+  source_allowlist:
+    - github.com
+    - raw.githubusercontent.com
+    - api.github.com
+    - gist.githubusercontent.com
+    - codeload.github.com
+    - t.me
+    - telegram.me
+  allowed_source_ports: [80, 443, 8080, 8443]
+  # Custom source plugins execute code; keep disabled unless you trust them.
+  allow_plugins: false
+  allowed_plugin_modules: []
+
+collection:
+  sources_file: config/sources.yaml
+  concurrency: 8                  # sources fetched in parallel
+  source_timeout: 180             # seconds per source
+  max_configs_per_source: 20000
+  max_total_configs: 200000
+  max_documents_per_source: 50
+
+testing:
+  concurrency: 64                 # parallel tests
+  per_ip_concurrency: 2           # never hammer a single endpoint
+  connections_per_second: 50      # global cap on new outbound connections
+  dns_timeout: 5
+  connect_timeout: 5
+  handshake_timeout: 8
+  attempt_timeout: 15
+  attempts: 3                     # repeated checks measure stability/jitter
+  attempt_interval: 0.5
+  min_success_ratio: 0.34         # fraction of attempts that must succeed
+  max_tests_per_run: 5000
+  max_runtime_seconds: 1800
+  retest_working_after_minutes: 30
+  offline_backoff_minutes: 60     # doubled after each consecutive failure ...
+  offline_backoff_max_hours: 24   # ... up to this ceiling
+  # End-to-end verification: a request to this URL must succeed *through* the proxy.
+  tunnel_test: true
+  test_url: http://www.gstatic.com/generate_204
+  expected_status: [204]
+  tls_verify: config              # config (honour allowInsecure) | always | never
+  max_ips_per_host: 2
+  policy:
+    # Authorization policy for proxy endpoints. Only endpoints satisfying it are contacted.
+    allowed_ports: []             # empty = any port
+    blocked_ports: [0, 25, 135, 137, 138, 139, 445]
+    endpoint_allowlist: []        # domains or CIDRs; empty = any public endpoint
+    endpoint_denylist: []
+  throughput:
+    enabled: false                # optional, byte-capped download through working proxies
+    url: https://speed.cloudflare.com/__down?bytes=1000000
+    max_bytes: 1000000
+    timeout: 15
+  telegram:
+    dc_id: 2                      # Telegram data center used for MTProto checks
+    dc_port: 443
+    verify_socks_via_telegram: true
+    dc_addresses:
+      1: 149.154.175.50
+      2: 149.154.167.51
+      3: 149.154.175.100
+      4: 149.154.167.91
+      5: 149.154.171.5
+
+scoring:
+  weights:
+    success_rate: 0.35
+    latency: 0.25
+    stability: 0.20
+    recency: 0.10
+    validation: 0.10
+  thresholds:
+    excellent: 80
+    good: 60
+    average: 40                   # below this a working config is "poor"
+  latency_excellent_ms: 300
+  latency_max_ms: 5000
+  recency_half_life_hours: 24
+  history_window: 20
+
+publishing:
+  output_dir: results
+  min_quality_score: 0            # threshold for working-configs.txt / protocol files
+  max_age_hours: 24               # only publish configs verified within this window
+  max_per_protocol: 1000          # 0 = unlimited
+  max_working: 5000               # 0 = unlimited
+  include_untested_in_all: true   # all-configs.txt also lists validated, not-yet-tested configs
+  exclude_untrusted_sources: true # never publish configs seen only in "untrusted" sources
+  excluded_sources: []
+  require_protocol_verification: false  # true = only publish end-to-end verified configs
+  rename_remarks: true
+  remark_template: "{protocol} | {latency} | {category} | ProxyHunter"
+  telegram_link_style: https      # https (t.me links) | tg (tg:// links)
+  subscription_protocols: [vmess, vless, trojan, shadowsocks]
+  pretty_json: true
+
+api:
+  host: 127.0.0.1
+  port: 8000
+  rate_limit_per_minute: 120
+  rate_limit_burst: 30
+  trust_forwarded_headers: false  # enable only behind a trusted reverse proxy
+  cors_origins: []
+  enable_dashboard: true
+  default_page_size: 50
+  max_page_size: 500
+  expose_config_uris: true

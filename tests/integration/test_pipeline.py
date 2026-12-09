@@ -1,0 +1,113 @@
+"""Full pipeline: file source -> collect -> test -> publish."""
+
+from __future__ import annotations
+
+import base64
+import json
+from pathlib import Path
+
+import pytest
+
+from proxyhunter.core.models import ProxyStatus
+from proxyhunter.core.pipeline import Pipeline
+from tests.conftest import SettingsFactory
+from tests.helpers.servers import (
+    HttpTargetServer,
+    MTProxyServer,
+    ShadowsocksServer,
+    Socks5Server,
+    TelegramDCServer,
+)
+
+pytestmark = pytest.mark.integration
+KEY_HEX = "0123456789abcdef0123456789abcdef"
+
+
+async def test_full_pipeline(
+    make_settings: SettingsFactory, tmp_path: Path, target: HttpTargetServer, test_url: str
+) -> None:
+    socks = Socks5Server()
+    shadowsocks = ShadowsocksServer("aes-256-gcm", "pw")
+    mtproxy = MTProxyServer("dd" + KEY_HEX)
+    data_center = TelegramDCServer()
+    for server in (socks, shadowsocks, mtproxy, data_center):
+        await server.start()
+    try:
+        ss_userinfo = base64.urlsafe_b64encode(b"aes-256-gcm:pw").decode().rstrip("=")
+        list_file = tmp_path / "configs.txt"
+        list_file.write_text(
+            "\n".join(
+                [
+                    f"socks5://127.0.0.1:{socks.port}#local socks",
+                    f"ss://{ss_userinfo}@127.0.0.1:{shadowsocks.port}#local ss",
+                    f"https://t.me/proxy?server=127.0.0.1&port={mtproxy.port}&secret=dd{KEY_HEX}",
+                    "socks5://127.0.0.1:1#dead proxy",
+                    "socks5://127.0.0.1:25#blocked port",
+                    "trojan://pw@127.0.0.1:443?type=kcp#udp only",
+                    "vless://not-valid",
+                ]
+            ),
+            encoding="utf-8",
+        )
+        second_file = tmp_path / "more.txt"
+        second_file.write_text(f"tg://socks?server=127.0.0.1&port={socks.port}\n", encoding="utf-8")
+        settings = make_settings(
+            testing={
+                "test_url": test_url,
+                "retest_working_after_minutes": 0,
+                # The SOCKS5 proxy is also shared as a tg://socks link, so it is verified via Telegram.
+                "telegram": {"dc_id": 2, "dc_addresses": {2: "127.0.0.1"}, "dc_port": data_center.port},
+            },
+            sources=[
+                {"name": "local-list", "type": "file", "path": str(list_file), "trust": "trusted"},
+                {"name": "telegram-list", "type": "file", "path": str(second_file)},
+                {"name": "missing", "type": "file", "path": str(tmp_path / "nope.txt")},
+            ],
+        )
+        pipeline = Pipeline(settings)
+        try:
+            collected = await pipeline.collect()
+            assert collected.sources == 3 and collected.failed_sources == 1
+            assert collected.discovered == 6  # tg://socks duplicates the SOCKS5 entry
+            assert collected.duplicates == 1
+            assert collected.invalid == 1  # port 25 rejected by policy before testing
+
+            tested = await pipeline.test()
+            assert tested.working == 3
+            assert tested.untestable == 1
+            assert tested.offline == 1
+
+            report = pipeline.publish()
+            out = Path(settings.publishing.output_dir)
+            working = (out / "working-configs.txt").read_text(encoding="utf-8").splitlines()
+            assert len(working) == 3
+            assert all("127.0.0.1:1#" not in line and ":25" not in line for line in working)
+            telegram = (out / "telegram-proxies.txt").read_text(encoding="utf-8").splitlines()
+            assert len(telegram) == 2  # MTProto + Telegram SOCKS5 (same server as the generic SOCKS5)
+            assert report.files["socks5.txt"] == 1
+
+            stats = pipeline.stats()
+            assert stats["totals"]["working"] == 3
+            assert stats["totals"]["invalid"] == 1
+            assert stats["telegram"]["working"] == 2
+            assert stats["last_collection_at"] and stats["last_test_at"]
+            sources = {row["name"]: row for row in stats["sources"]}
+            assert sources["missing"]["consecutive_failures"] == 1
+            assert sources["local-list"]["working"] == 3
+            assert sources["telegram-list"]["working"] == 1
+            # 4 connectivity tests: the UDP-only config is classified as untestable without contacting it
+            assert stats["history"] and stats["history"][-1]["tests"] == 4
+            assert data_center.requests >= 1
+
+            rerun = await pipeline.run(skip_collect=True)
+            assert rerun["test"]["working"] == 3
+            published = json.loads((out / "working-configs.json").read_text(encoding="utf-8"))
+            assert all(entry["quality_score"] > 0 for entry in published["configs"])
+            views = pipeline.repository.list_proxies([ProxyStatus.WORKING])
+            assert all(view.check_count == 2 for view in views)
+            assert pipeline.prune()["proxies"] == 0
+        finally:
+            pipeline.close()
+    finally:
+        for server in (socks, shadowsocks, mtproxy, data_center):
+            await server.stop()

@@ -1,0 +1,187 @@
+from __future__ import annotations
+
+import base64
+import json
+from collections.abc import Iterator
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+
+from proxyhunter.core.config import ScoringSettings, SourceDefinition
+from proxyhunter.core.dedup import Deduplicator
+from proxyhunter.core.models import CheckResult, ProxyStatus, TestStage, Trust, ValidationLevel
+from proxyhunter.core.publisher import Publisher, atomic_write
+from proxyhunter.core.scoring import QualityScorer
+from proxyhunter.core.utils import utcnow
+from proxyhunter.core.validator import PolicyVerdict
+from proxyhunter.database.engine import Database
+from proxyhunter.database.repository import ProxyRepository
+from proxyhunter.protocols.registry import ProtocolRegistry
+from tests.conftest import SettingsFactory
+
+UUID = "a3482e88-686a-4a58-8126-99c9df64b7bf"
+SECRET = "dd0123456789abcdef0123456789abcdef"
+LINKS = {
+    "vless": (
+        f"vless://{UUID}@1.0.0.1:443?security=tls&sni=a.example&type=ws&path=%2Fws#orig",
+        "trusted-src",
+    ),
+    "trojan": ("trojan://topsecret@1.0.0.2:443#orig", "trusted-src"),
+    "socks": ("socks5://1.0.0.3:1080", "trusted-src"),
+    "tg-socks": ("tg://socks?server=1.0.0.4&port=1080", "trusted-src"),
+    "mtproto": (f"tg://proxy?server=1.0.0.5&port=443&secret={SECRET}", "trusted-src"),
+    "http": ("http://1.0.0.6:8080", "trusted-src"),
+    "offline": ("trojan://offlinepw@1.0.0.7:443", "trusted-src"),
+    "untrusted": ("trojan://shadypw@1.0.0.8:443", "shady-src"),
+    "excluded": ("trojan://excludedpw@1.0.0.9:443", "excluded-src"),
+    "pending": ("trojan://pendingpw@1.0.0.10:443", "trusted-src"),
+    "invalid": ("trojan://invalidpw@1.0.0.11:25", "trusted-src"),
+    "stale": ("trojan://stalepw@1.0.0.12:443", "trusted-src"),
+}
+
+
+_OPEN_DATABASES: list[Database] = []
+
+
+@pytest.fixture(autouse=True)
+def _dispose_databases() -> Iterator[None]:
+    yield
+    while _OPEN_DATABASES:
+        _OPEN_DATABASES.pop().dispose()
+
+
+def seed(settings_factory: SettingsFactory, registry: ProtocolRegistry, tmp_path: Path, **publishing: object):
+    settings = settings_factory(
+        publishing={"output_dir": str(tmp_path / "out"), "excluded_sources": ["excluded-src"], **publishing}
+    )
+    database = Database(settings.database)
+    database.create_schema()
+    _OPEN_DATABASES.append(database)
+    repo = ProxyRepository(database)
+    repo.sync_sources(
+        [
+            SourceDefinition(name="trusted-src", type="url", url="https://x", trust=Trust.TRUSTED),
+            SourceDefinition(name="shady-src", type="url", url="https://y", trust=Trust.UNTRUSTED),
+            SourceDefinition(name="excluded-src", type="url", url="https://z"),
+        ]
+    )
+    dedup = Deduplicator(registry)
+    now = utcnow()
+    for uri, source in LINKS.values():
+        dedup.add(registry.parse(uri), source, now)
+    found = dict(zip(LINKS, dedup.results(), strict=True))
+    verdicts = {found["invalid"].fingerprint: PolicyVerdict(False, "blocked by policy: port 25", "policy")}
+    repo.upsert_discovered(list(found.values()), verdicts=verdicts, now=now)
+    scorer = QualityScorer(ScoringSettings())
+    results = []
+    for key, item in found.items():
+        if key in {"pending", "invalid"}:
+            continue
+        success = key != "offline"
+        tested_at = now - timedelta(hours=48) if key == "stale" else now
+        results.append(
+            CheckResult(
+                fingerprint=item.fingerprint,
+                status=ProxyStatus.WORKING if success else ProxyStatus.OFFLINE,
+                success=success,
+                stage=TestStage.COMPLETE if success else TestStage.TCP,
+                level=ValidationLevel.PROTOCOL if success else ValidationLevel.DNS,
+                tested_at=tested_at,
+                latency_ms=150.0 if success else None,
+                attempts=3,
+                successes=3 if success else 0,
+            )
+        )
+    repo.save_test_results(results, scorer, now=now)
+    return settings, repo, found
+
+
+def read(path: Path) -> list[str]:
+    return [line for line in path.read_text(encoding="utf-8").splitlines() if line]
+
+
+def test_publish_respects_policy(
+    make_settings: SettingsFactory, registry: ProtocolRegistry, tmp_path: Path
+) -> None:
+    settings, repo, found = seed(make_settings, registry, tmp_path)
+    report = Publisher(settings, repo, registry).publish()
+    out = Path(settings.publishing.output_dir)
+    expected_files = {
+        "all-configs.txt",
+        "working-configs.txt",
+        "telegram-proxies.txt",
+        "vmess.txt",
+        "vless.txt",
+        "trojan.txt",
+        "shadowsocks.txt",
+        "socks5.txt",
+        "http.txt",
+        "statistics.json",
+        "subscription.txt",
+        "working-configs.json",
+        "telegram-proxies.json",
+    }
+    assert expected_files <= {path.name for path in out.iterdir()}
+    working = "\n".join(read(out / "working-configs.txt"))
+    everything = "\n".join(read(out / "all-configs.txt"))
+    for never in ("offlinepw", "shadypw", "excludedpw", "invalidpw", "stalepw"):
+        assert never not in working and never not in everything, never
+    assert "pendingpw" in everything and "pendingpw" not in working
+    assert report.files["working-configs.txt"] == 6
+    assert len(read(out / "trojan.txt")) == 1
+    assert len(read(out / "socks5.txt")) == 2  # generic + Telegram SOCKS5
+    assert len(read(out / "http.txt")) == 1
+    assert read(out / "vmess.txt") == [] and read(out / "shadowsocks.txt") == []
+
+    telegram = read(out / "telegram-proxies.txt")
+    assert sorted(link.split("?")[0] for link in telegram) == ["https://t.me/proxy", "https://t.me/socks"]
+    telegram_json = json.loads((out / "telegram-proxies.json").read_text(encoding="utf-8"))
+    assert telegram_json["count"] == 2
+    assert {entry["secret_type"] for entry in telegram_json["proxies"]} == {"secure", None}
+
+    subscription = base64.b64decode((out / "subscription.txt").read_text().strip()).decode()
+    assert sorted(line.split("://")[0] for line in subscription.splitlines()) == ["trojan", "vless"]
+
+    vless_line = read(out / "vless.txt")[0]
+    assert vless_line.endswith("#VLESS%20%7C%20150ms%20%7C%20Excellent%20%7C%20ProxyHunter")
+
+    stats_text = (out / "statistics.json").read_text(encoding="utf-8")
+    stats = json.loads(stats_text)
+    assert stats["totals"]["working"] == 9  # includes stale/untrusted/excluded (stats are not publication)
+    assert stats["published"]["working-configs.txt"] == 6
+    for secret in (UUID, SECRET[2:], "topsecret", "pendingpw"):
+        assert secret not in stats_text
+    working_json = json.loads((out / "working-configs.json").read_text(encoding="utf-8"))
+    assert working_json["count"] == 6 and all(
+        entry["status"] == "working" for entry in working_json["configs"]
+    )
+
+
+def test_publish_thresholds_and_toggles(
+    make_settings: SettingsFactory, registry: ProtocolRegistry, tmp_path: Path
+) -> None:
+    settings, repo, _ = seed(
+        make_settings,
+        registry,
+        tmp_path,
+        min_quality_score=100,
+        include_untested_in_all=False,
+        rename_remarks=False,
+        telegram_link_style="tg",
+    )
+    Publisher(settings, repo, registry).publish()
+    out = Path(settings.publishing.output_dir)
+    assert read(out / "working-configs.txt") == []
+    assert read(out / "telegram-proxies.txt") == []
+    everything = read(out / "all-configs.txt")
+    assert everything and all("pendingpw" not in line for line in everything)
+    assert any(line.endswith("#orig") for line in everything)
+
+
+def test_atomic_write(tmp_path: Path) -> None:
+    target = tmp_path / "nested" / "file.txt"
+    atomic_write(target, "a\nb\n")
+    atomic_write(target, "c\n")
+    assert target.read_text() == "c\n"
+    assert [p.name for p in target.parent.iterdir()] == ["file.txt"]

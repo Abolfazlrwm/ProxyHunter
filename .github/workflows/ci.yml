@@ -1,0 +1,105 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "results/**"
+      - "**/*.md"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint & type check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - name: Install
+        run: |
+          python -m pip install --require-hashes -r requirements-dev.txt
+          python -m pip install --no-deps -e .
+      - name: Ruff
+        run: |
+          ruff check .
+          ruff format --check .
+      - name: Mypy
+        run: mypy
+
+  test:
+    name: Tests (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python: ["3.12", "3.13"]
+        include:
+          - os: windows-latest
+            python: "3.13"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - name: Install
+        run: |
+          python -m pip install --require-hashes -r requirements-dev.txt
+          python -m pip install --no-deps -e .
+      - name: Pytest
+        run: python -m pytest -m "not interop and not network" --cov=proxyhunter --cov-report=term --cov-report=xml
+      - name: Upload coverage report
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.13'
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-xml
+          path: coverage.xml
+          retention-days: 7
+
+  interop:
+    name: Interop (Xray-core)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      XRAY_VERSION: v26.11.9
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - name: Install
+        run: |
+          python -m pip install --require-hashes -r requirements-dev.txt
+          python -m pip install --no-deps -e .
+      - name: Download and verify Xray-core
+        run: |
+          base="https://github.com/XTLS/Xray-core/releases/download/${XRAY_VERSION}"
+          curl -fsSL -o xray.zip "${base}/Xray-linux-64.zip"
+          curl -fsSL -o xray.zip.dgst "${base}/Xray-linux-64.zip.dgst"
+          expected="$(sed -n 's/^SHA2-256= *\([0-9a-fA-F]\{64\}\).*/\1/p' xray.zip.dgst | head -n1)"
+          test -n "${expected}"
+          echo "${expected}  xray.zip" | sha256sum -c -
+          mkdir -p "${RUNNER_TEMP}/xray"
+          unzip -o xray.zip xray -d "${RUNNER_TEMP}/xray"
+          chmod +x "${RUNNER_TEMP}/xray/xray"
+          echo "PROXYHUNTER_XRAY_BIN=${RUNNER_TEMP}/xray/xray" >> "${GITHUB_ENV}"
+      - name: Pytest (interop)
+        run: python -m pytest tests/interop -m interop -v

@@ -1,0 +1,311 @@
+"""Pipeline orchestration: collect -> validate/deduplicate -> test -> score -> store -> publish."""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from dataclasses import asdict, dataclass, field
+from datetime import timedelta
+from typing import Any
+
+from proxyhunter.core.config import Settings
+from proxyhunter.core.exceptions import ProxyHunterError
+from proxyhunter.core.logging import StructuredLogger, get_logger
+from proxyhunter.core.models import CheckResult, Protocol, ProxyStatus, TestStage, ValidationLevel
+from proxyhunter.core.publisher import Publisher, PublishReport
+from proxyhunter.core.redaction import describe_exception
+from proxyhunter.core.scoring import QualityScorer
+from proxyhunter.core.security import EndpointPolicy
+from proxyhunter.core.stats import StatisticsService
+from proxyhunter.core.tester import ConnectivityTester, TestItem
+from proxyhunter.core.utils import utcnow
+from proxyhunter.core.validator import ConfigValidator, PolicyVerdict
+from proxyhunter.database.engine import Database
+from proxyhunter.database.repository import ProxyRepository
+from proxyhunter.protocols.registry import ProtocolRegistry, create_default_registry
+from proxyhunter.sources.collector import CollectionReport, Collector
+from proxyhunter.sources.registry import create_source
+
+
+@dataclass(slots=True)
+class CollectSummary:
+    """Result of the collect stage."""
+
+    sources: int = 0
+    failed_sources: int = 0
+    discovered: int = 0
+    duplicates: int = 0
+    new: int = 0
+    updated: int = 0
+    invalid: int = 0
+    expired: int = 0
+    errors: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(slots=True)
+class TestSummary:
+    """Result of the test stage."""
+
+    __test__ = False
+
+    selected: int = 0
+    tested: int = 0
+    working: int = 0
+    offline: int = 0
+    invalid: int = 0
+    untestable: int = 0
+    duration_s: float = 0.0
+    by_protocol: dict[str, dict[str, int]] = field(default_factory=dict)
+
+
+class Pipeline:
+    """High level operations used by the CLI, the scheduler and GitHub Actions."""
+
+    def __init__(
+        self,
+        settings: Settings,
+        *,
+        database: Database | None = None,
+        registry: ProtocolRegistry | None = None,
+        logger: StructuredLogger | None = None,
+    ) -> None:
+        self.settings = settings
+        self.log = logger or get_logger("proxyhunter.pipeline")
+        self.registry = registry or create_default_registry()
+        self.db = database or Database(settings.database)
+        self.db.create_schema()
+        self.repository = ProxyRepository(self.db, history_days=settings.database.history_retention_days)
+        self.scorer = QualityScorer(settings.scoring)
+        self.validator = ConfigValidator(
+            self.registry, EndpointPolicy.from_settings(settings.security, settings.testing.policy)
+        )
+
+    # ------------------------------------------------------------------ collect
+
+    async def collect(
+        self, collector: Collector | None = None, *, only: list[str] | None = None
+    ) -> CollectSummary:
+        """Collect from all enabled sources (or only the named ones) and store the results."""
+        run_id = self.repository.start_run("collect")
+        try:
+            summary, _report = await self._collect(collector, only=only)
+        except Exception as exc:
+            self.repository.finish_run(run_id, "failed", {"error": describe_exception(exc)})
+            raise
+        status = (
+            "success"
+            if summary.failed_sources == 0
+            else ("partial" if summary.sources > summary.failed_sources else "failed")
+        )
+        self.repository.finish_run(run_id, status, asdict(summary))
+        return summary
+
+    async def _collect(
+        self, collector: Collector | None, *, only: list[str] | None = None
+    ) -> tuple[CollectSummary, CollectionReport]:
+        definitions = self.settings.enabled_sources()
+        if only:
+            definitions = [definition for definition in self.settings.sources if definition.name in set(only)]
+        locations: dict[str, str] = {}
+        for definition in self.settings.sources:
+            try:
+                locations[definition.name] = create_source(definition, self.settings).location()
+            except ProxyHunterError:
+                locations[definition.name] = ""
+        source_ids = self.repository.sync_sources(self.settings.sources, locations)
+        collector = collector or Collector(self.settings, self.registry, logger=self.log)
+        report = await collector.collect(definitions)
+        self.repository.record_source_runs(report.sources)
+        verdicts: dict[str, PolicyVerdict] = {
+            item.fingerprint: self.validator.check_static(item.config) for item in report.discovered
+        }
+        upsert = await asyncio.to_thread(
+            self.repository.upsert_discovered, report.discovered, verdicts=verdicts, source_ids=source_ids
+        )
+        summary = CollectSummary(
+            sources=len(report.sources),
+            failed_sources=report.failed_sources,
+            discovered=len(report.discovered),
+            duplicates=report.duplicates,
+            new=upsert.new,
+            updated=upsert.updated,
+            invalid=upsert.invalid,
+            expired=upsert.expired,
+            errors={result.name: result.error or "" for result in report.sources if not result.ok},
+        )
+        self.log.info("pipeline.collect", **{k: v for k, v in asdict(summary).items() if k != "errors"})
+        return summary, report
+
+    # --------------------------------------------------------------------- test
+
+    async def test(
+        self,
+        *,
+        limit: int | None = None,
+        protocols: list[Protocol] | None = None,
+        tester: ConnectivityTester | None = None,
+    ) -> TestSummary:
+        """Test stored configurations according to the retest policy."""
+        run_id = self.repository.start_run("test")
+        try:
+            summary = await self._test(limit=limit, protocols=protocols, tester=tester)
+        except Exception as exc:
+            self.repository.finish_run(run_id, "failed", {"error": describe_exception(exc)})
+            raise
+        self.repository.finish_run(run_id, "success", asdict(summary))
+        return summary
+
+    async def _test(
+        self,
+        *,
+        limit: int | None,
+        protocols: list[Protocol] | None,
+        tester: ConnectivityTester | None,
+    ) -> TestSummary:
+        testing = self.settings.testing
+        started = time.monotonic()
+        candidates = self.repository.select_for_testing(
+            limit=limit or testing.max_tests_per_run,
+            retest_working_after=timedelta(minutes=testing.retest_working_after_minutes),
+            offline_backoff=timedelta(minutes=testing.offline_backoff_minutes),
+            offline_backoff_max=timedelta(hours=testing.offline_backoff_max_hours),
+            protocols=protocols,
+        )
+        items: list[TestItem] = []
+        unparsable: list[CheckResult] = []
+        for candidate in candidates:
+            try:
+                config = self.registry.parse(candidate.uri)
+            except ProxyHunterError as exc:
+                unparsable.append(
+                    CheckResult(
+                        fingerprint=candidate.fingerprint,
+                        status=ProxyStatus.INVALID,
+                        success=False,
+                        stage=TestStage.POLICY,
+                        level=ValidationLevel.NONE,
+                        tested_at=utcnow(),
+                        error=describe_exception(exc),
+                    )
+                )
+                continue
+            config.is_telegram = config.is_telegram or candidate.is_telegram
+            items.append(TestItem(candidate.fingerprint, config))
+
+        summary = TestSummary(selected=len(candidates))
+        tester = tester or ConnectivityTester(self.settings, self.registry, logger=self.log)
+        buffer: list[CheckResult] = list(unparsable)
+        lock = asyncio.Lock()
+
+        async def flush(force: bool = False) -> None:
+            async with lock:
+                if not buffer or (len(buffer) < 200 and not force):
+                    return
+                batch = list(buffer)
+                buffer.clear()
+            await asyncio.to_thread(self.repository.save_test_results, batch, self.scorer)
+
+        async def on_result(result: CheckResult) -> None:
+            buffer.append(result)
+            self._count(summary, result, items_by_fp.get(result.fingerprint))
+            if len(buffer) >= 200:
+                await flush()
+
+        items_by_fp = {item.fingerprint: item.config.protocol.value for item in items}
+        for result in unparsable:
+            self._count(summary, result, None)
+        self.log.info("pipeline.test.start", selected=len(items), concurrency=testing.concurrency)
+        deadline = time.monotonic() + testing.max_runtime_seconds
+        await tester.test_many(items, on_result=on_result, deadline=deadline)
+        await flush(force=True)
+        summary.duration_s = round(time.monotonic() - started, 2)
+        self.log.info(
+            "pipeline.test",
+            tested=summary.tested,
+            working=summary.working,
+            offline=summary.offline,
+            invalid=summary.invalid,
+            untestable=summary.untestable,
+            seconds=summary.duration_s,
+        )
+        return summary
+
+    @staticmethod
+    def _count(summary: TestSummary, result: CheckResult, protocol: str | None) -> None:
+        summary.tested += 1
+        key = {
+            ProxyStatus.WORKING: "working",
+            ProxyStatus.OFFLINE: "offline",
+            ProxyStatus.INVALID: "invalid",
+            ProxyStatus.UNTESTABLE: "untestable",
+        }.get(result.status, "offline")
+        setattr(summary, key, getattr(summary, key) + 1)
+        if protocol:
+            bucket = summary.by_protocol.setdefault(protocol, {"tested": 0, "working": 0})
+            bucket["tested"] += 1
+            if result.success:
+                bucket["working"] += 1
+
+    # ------------------------------------------------------------------ publish
+
+    def publish(self) -> PublishReport:
+        """Write the output files."""
+        run_id = self.repository.start_run("publish")
+        try:
+            report = Publisher(self.settings, self.repository, self.registry, logger=self.log).publish()
+        except Exception as exc:
+            self.repository.finish_run(run_id, "failed", {"error": describe_exception(exc)})
+            raise
+        self.repository.finish_run(run_id, "success", {"files": report.files})
+        return report
+
+    def stats(self) -> dict[str, Any]:
+        """Current statistics document."""
+        return StatisticsService(
+            self.repository, history_days=self.settings.database.history_retention_days
+        ).compute()
+
+    # ---------------------------------------------------------------------- run
+
+    async def run(
+        self, *, skip_collect: bool = False, skip_test: bool = False, limit: int | None = None
+    ) -> dict[str, Any]:
+        """Full pipeline: collect, test, publish."""
+        run_id = self.repository.start_run("run")
+        result: dict[str, Any] = {}
+        status = "success"
+        try:
+            if not skip_collect:
+                collect, _ = await self._collect(None)
+                result["collect"] = asdict(collect)
+                if collect.failed_sources and collect.failed_sources == collect.sources:
+                    status = "partial"
+            if not skip_test:
+                result["test"] = asdict(await self._test(limit=limit, protocols=None, tester=None))
+            report = Publisher(self.settings, self.repository, self.registry, logger=self.log).publish()
+            result["publish"] = {"files": report.files}
+        except Exception as exc:
+            self.repository.finish_run(run_id, "failed", {"error": describe_exception(exc), **result})
+            raise
+        self.repository.finish_run(run_id, status, result)
+        return result
+
+    def prune(self) -> dict[str, int]:
+        """Apply retention rules."""
+        database = self.settings.database
+        return self.repository.prune(
+            history_days=database.history_retention_days,
+            offline_days=database.prune_offline_after_days,
+            invalid_days=database.prune_invalid_after_days,
+        )
+
+    async def check_uri(self, uri: str) -> tuple[CheckResult, str]:
+        """Validate and test a single share link without storing anything."""
+        config = self.registry.parse(uri)
+        tester = ConnectivityTester(self.settings, self.registry, logger=self.log)
+        result = await tester.check_config(config)
+        return result, config.safe_label()
+
+    def close(self) -> None:
+        """Release database resources."""
+        self.db.dispose()

@@ -1,0 +1,47 @@
+# ProxyHunter: REST API + dashboard and a background worker sharing one SQLite volume.
+#   docker compose up -d --build
+#   open http://127.0.0.1:8000/
+services:
+  api:
+    build: .
+    image: proxyhunter:latest
+    command: ["serve"]
+    ports:
+      - "127.0.0.1:8000:8000"   # bind to localhost; put a reverse proxy in front for public access
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - proxyhunter-data:/app/data
+      - ./results:/app/results
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+  worker:
+    image: proxyhunter:latest
+    depends_on:
+      - api
+    command: ["run", "--loop", "--interval", "3600"]
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - proxyhunter-data:/app/data
+      - ./results:/app/results
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      disable: true
+    restart: unless-stopped
+
+volumes:
+  proxyhunter-data:

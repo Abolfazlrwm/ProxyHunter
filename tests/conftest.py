@@ -1,0 +1,86 @@
+"""Shared fixtures."""
+
+from __future__ import annotations
+
+import sys
+from collections.abc import AsyncIterator, Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from proxyhunter.core.config import Settings  # noqa: E402
+from proxyhunter.protocols.registry import ProtocolRegistry, create_default_registry  # noqa: E402
+from tests.helpers.certs import CertBundle, make_cert  # noqa: E402
+from tests.helpers.servers import HttpTargetServer  # noqa: E402
+
+SettingsFactory = Callable[..., Settings]
+
+
+def deep_merge(base: dict[str, Any], update: dict[str, Any]) -> dict[str, Any]:
+    result = dict(base)
+    for key, value in update.items():
+        if isinstance(value, dict) and isinstance(result.get(key), dict):
+            result[key] = deep_merge(result[key], value)
+        else:
+            result[key] = value
+    return result
+
+
+@pytest.fixture(scope="session")
+def certs(tmp_path_factory: pytest.TempPathFactory) -> CertBundle:
+    return make_cert(tmp_path_factory.mktemp("certs"))
+
+
+@pytest.fixture
+def registry() -> ProtocolRegistry:
+    return create_default_registry()
+
+
+@pytest.fixture
+def make_settings(tmp_path: Path) -> SettingsFactory:
+    """Settings suited for local tests (private addresses allowed, fast timeouts)."""
+
+    def factory(**overrides: Any) -> Settings:
+        data: dict[str, Any] = {
+            "database": {"url": f"sqlite:///{(tmp_path / 'proxyhunter-test.db').as_posix()}"},
+            "security": {
+                "allow_private_addresses": True,
+                "enforce_source_allowlist": False,
+                "allowed_source_ports": [],
+            },
+            "testing": {
+                "attempts": 2,
+                "attempt_interval": 0,
+                "dns_timeout": 2,
+                "connect_timeout": 2,
+                "handshake_timeout": 3,
+                "attempt_timeout": 6,
+                "connections_per_second": 1000,
+                "concurrency": 16,
+                "per_ip_concurrency": 32,
+                "test_url": "http://127.0.0.1:9/generate_204",
+            },
+            "publishing": {"output_dir": str(tmp_path / "results")},
+            "sources": [],
+        }
+        return Settings.model_validate(deep_merge(data, overrides))
+
+    return factory
+
+
+@pytest.fixture
+async def target() -> AsyncIterator[HttpTargetServer]:
+    server = HttpTargetServer()
+    await server.start()
+    yield server
+    await server.stop()
+
+
+@pytest.fixture
+def test_url(target: HttpTargetServer) -> str:
+    return f"http://127.0.0.1:{target.port}/generate_204"

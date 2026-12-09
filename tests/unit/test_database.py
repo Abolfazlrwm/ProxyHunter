@@ -1,0 +1,294 @@
+from __future__ import annotations
+
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from proxyhunter.core.config import DatabaseSettings, ScoringSettings, SourceDefinition
+from proxyhunter.core.dedup import Deduplicator
+from proxyhunter.core.models import (
+    CheckResult,
+    Protocol,
+    ProxyStatus,
+    QualityCategory,
+    TestStage,
+    ValidationLevel,
+)
+from proxyhunter.core.scoring import QualityScorer
+from proxyhunter.core.validator import PolicyVerdict
+from proxyhunter.database.engine import Database
+from proxyhunter.database.repository import ProxyQuery, ProxyRepository, SourcePolicy
+from proxyhunter.protocols.registry import ProtocolRegistry
+from proxyhunter.sources.collector import SourceRunResult
+
+NOW = datetime(2026, 1, 15, 12, 0, tzinfo=UTC)
+
+
+@pytest.fixture
+def repo() -> Iterator[ProxyRepository]:
+    database = Database(DatabaseSettings(url="sqlite:///:memory:"))
+    database.create_schema()
+    yield ProxyRepository(database)
+    database.dispose()
+
+
+def discover(registry: ProtocolRegistry, items: list[tuple[str, str]], when: datetime = NOW) -> list:
+    dedup = Deduplicator(registry)
+    for uri, source in items:
+        dedup.add(registry.parse(uri), source, when)
+    return dedup.results()
+
+
+def result(fingerprint: str, success: bool, when: datetime, latency: float = 250.0) -> CheckResult:
+    return CheckResult(
+        fingerprint=fingerprint,
+        status=ProxyStatus.WORKING if success else ProxyStatus.OFFLINE,
+        success=success,
+        stage=TestStage.COMPLETE if success else TestStage.TCP,
+        level=ValidationLevel.PROTOCOL if success else ValidationLevel.DNS,
+        tested_at=when,
+        latency_ms=latency if success else None,
+        jitter_ms=5.0 if success else None,
+        attempts=3,
+        successes=3 if success else 0,
+        error=None if success else "ConnectionError: refused",
+    )
+
+
+def test_schema_version(repo: ProxyRepository) -> None:
+    assert repo.db.schema_version() == 1
+    assert repo.db.ping()
+
+
+def test_sources_sync_and_run_statistics(repo: ProxyRepository) -> None:
+    definitions = [
+        SourceDefinition(name="a", type="url", url="https://example.com/a", trust="trusted"),
+        SourceDefinition(name="b", type="url", url="https://example.com/b", enabled=False),
+    ]
+    ids = repo.sync_sources(definitions, {"a": "example.com/a"})
+    assert set(ids) == {"a", "b"}
+    repo.record_source_runs(
+        [
+            SourceRunResult(
+                name="a", type="url", ok=True, started_at=NOW, duration_ms=12.5, configs=10, invalid=2
+            ),
+            SourceRunResult(name="b", type="url", ok=False, started_at=NOW, error="FetchError: HTTP 500"),
+        ]
+    )
+    repo.record_source_runs([SourceRunResult(name="b", type="url", ok=False, started_at=NOW, error="again")])
+    rows = {row["name"]: row for row in repo.source_rows()}
+    assert rows["a"]["fetch_success_count"] == 1 and rows["a"]["last_config_count"] == 10
+    assert rows["b"]["consecutive_failures"] == 2 and rows["b"]["last_error"] == "again"
+    assert rows["b"]["enabled"] is False
+    repo.sync_sources(definitions[:1])
+    assert {row["name"]: row for row in repo.source_rows()}["b"]["enabled"] is False
+
+
+def test_upsert_links_verdicts_and_expiry(repo: ProxyRepository, registry: ProtocolRegistry) -> None:
+    repo.sync_sources([SourceDefinition(name=n, type="url", url="https://x") for n in ("s1", "s2")])
+    found = discover(
+        registry,
+        [
+            ("socks5://1.2.3.4:1080", "s1"),
+            ("socks5://1.2.3.4:1080#dup", "s2"),
+            ("trojan://pw@9.9.9.9:443", "s1"),
+        ],
+    )
+    found[1].expires_at = NOW - timedelta(days=1)
+    verdicts = {found[0].fingerprint: PolicyVerdict(True)}
+    summary = repo.upsert_discovered(found, verdicts=verdicts, now=NOW)
+    assert (summary.new, summary.updated, summary.expired) == (2, 0, 1)
+    socks = repo.get(found[0].fingerprint)
+    assert socks is not None and sorted(socks.source_names) == ["s1", "s2"]
+    assert repo.get(found[1].fingerprint).status is ProxyStatus.EXPIRED
+
+    blocked = {found[0].fingerprint: PolicyVerdict(False, "blocked by policy: port", "policy")}
+    summary = repo.upsert_discovered(found[:1], verdicts=blocked, now=NOW + timedelta(hours=1))
+    assert summary.updated == 1 and summary.invalid == 1
+    assert repo.get(found[0].fingerprint).status is ProxyStatus.INVALID
+    repo.upsert_discovered(
+        found[:1], verdicts={found[0].fingerprint: PolicyVerdict(True)}, now=NOW + timedelta(hours=2)
+    )
+    assert repo.get(found[0].fingerprint).status is ProxyStatus.PENDING
+
+
+def test_selection_priorities_and_backoff(repo: ProxyRepository, registry: ProtocolRegistry) -> None:
+    uris = [f"socks5://1.2.3.{i}:1080" for i in range(1, 7)]
+    found = discover(registry, [(uri, "s") for uri in uris])
+    repo.upsert_discovered(found, now=NOW)
+    scorer = QualityScorer(ScoringSettings())
+    fps = [item.fingerprint for item in found]
+    repo.save_test_results([result(fps[0], True, NOW - timedelta(hours=2))], scorer, now=NOW)
+    repo.save_test_results([result(fps[1], True, NOW - timedelta(minutes=5))], scorer, now=NOW)
+    repo.save_test_results([result(fps[2], False, NOW - timedelta(hours=2))], scorer, now=NOW)
+    for _ in range(5):
+        repo.save_test_results([result(fps[3], False, NOW - timedelta(hours=2))], scorer, now=NOW)
+
+    selected = repo.select_for_testing(
+        limit=10,
+        retest_working_after=timedelta(minutes=30),
+        offline_backoff=timedelta(minutes=60),
+        offline_backoff_max=timedelta(hours=24),
+        now=NOW,
+    )
+    order = [candidate.fingerprint for candidate in selected]
+    assert order[:2] == [fps[5], fps[4]]  # never tested, newest first
+    assert fps[0] in order  # working, stale
+    assert fps[1] not in order  # working, recently checked
+    assert fps[2] in order  # offline once, backoff 1h elapsed
+    assert fps[3] not in order  # offline 5 times -> 16h backoff
+    limited = repo.select_for_testing(
+        limit=1,
+        retest_working_after=timedelta(0),
+        offline_backoff=timedelta(0),
+        offline_backoff_max=timedelta(0),
+        now=NOW,
+    )
+    assert len(limited) == 1
+
+
+def test_pending_selection_is_fair_across_protocols(
+    repo: ProxyRepository, registry: ProtocolRegistry
+) -> None:
+    secret = "dd0123456789abcdef0123456789abcdef"
+    items = [(f"tg://proxy?server=1.0.0.{i}&port=443&secret={secret}", "big") for i in range(1, 21)]
+    items += [(f"socks5://2.0.0.{i}:1080", "small") for i in range(1, 3)]
+    items += [(f"trojan://pw{i}@3.0.0.{i}:443", "small") for i in range(1, 3)]
+    repo.upsert_discovered(discover(registry, items), now=NOW)
+    selected = repo.select_for_testing(
+        limit=6,
+        retest_working_after=timedelta(minutes=30),
+        offline_backoff=timedelta(hours=1),
+        offline_backoff_max=timedelta(hours=24),
+        now=NOW,
+    )
+    protocols = [candidate.protocol for candidate in selected]
+    assert len(selected) == 6
+    assert protocols.count(Protocol.SOCKS5) == 2
+    assert protocols.count(Protocol.TROJAN) == 2
+    assert protocols.count(Protocol.MTPROTO) == 2
+
+
+def test_interleave_helper() -> None:
+    from proxyhunter.database.repository import interleave
+
+    assert interleave([[1, 2, 3], ["a"], [10, 20]], 10) == [1, "a", 10, 2, 20, 3]
+    assert interleave([[1, 2, 3], ["a"]], 2) == [1, "a"]
+    assert interleave([], 5) == []
+
+
+def test_results_update_state_scores_and_history(repo: ProxyRepository, registry: ProtocolRegistry) -> None:
+    found = discover(registry, [("socks5://1.2.3.4:1080", "s"), ("socks5://5.6.7.8:1080", "s")])
+    repo.upsert_discovered(found, now=NOW)
+    scorer = QualityScorer(ScoringSettings())
+    good, bad = found[0].fingerprint, found[1].fingerprint
+    for hours in (3, 2, 1):
+        repo.save_test_results(
+            [
+                result(good, True, NOW - timedelta(hours=hours)),
+                result(bad, False, NOW - timedelta(hours=hours)),
+            ],
+            scorer,
+            now=NOW,
+        )
+    working = repo.get(good)
+    assert working.status is ProxyStatus.WORKING
+    assert working.quality_score > 60
+    assert working.quality_category in {QualityCategory.EXCELLENT, QualityCategory.GOOD}
+    assert working.success_count == 3 and working.latency_ms == 250.0
+    offline = repo.get(bad)
+    assert offline.status is ProxyStatus.OFFLINE and offline.quality_score == 0
+    assert offline.status_reason == "ConnectionError: refused"
+    assert len(repo.proxy_history(good)) == 3
+    history = repo.history(7, now=NOW)
+    assert history and history[-1]["tests"] >= 2 and 0 < history[-1]["success_rate"] < 1
+
+    invalid = CheckResult(
+        bad,
+        ProxyStatus.INVALID,
+        False,
+        TestStage.POLICY,
+        ValidationLevel.NONE,
+        NOW,
+        error="blocked by policy",
+    )
+    repo.save_test_results([invalid], scorer, now=NOW)
+    assert repo.get(bad).status is ProxyStatus.INVALID
+    assert len(repo.proxy_history(bad)) == 3  # policy rejections are not connectivity history
+
+
+def test_query_filters_sorting_and_source_policy(repo: ProxyRepository, registry: ProtocolRegistry) -> None:
+    from proxyhunter.core.models import Trust
+
+    repo.sync_sources(
+        [
+            SourceDefinition(name="good", type="url", url="https://x", trust=Trust.TRUSTED),
+            SourceDefinition(name="shady", type="url", url="https://y", trust=Trust.UNTRUSTED),
+        ]
+    )
+    found = discover(
+        registry,
+        [
+            ("socks5://1.0.0.1:1080", "good"),
+            ("socks5://1.0.0.2:1080", "shady"),
+            ("trojan://pw@1.0.0.3:443", "good"),
+            ("tg://proxy?server=1.0.0.4&port=443&secret=dd0123456789abcdef0123456789abcdef", "good"),
+        ],
+    )
+    repo.upsert_discovered(found, now=NOW)
+    scorer = QualityScorer(ScoringSettings())
+    repo.save_test_results(
+        [
+            result(found[0].fingerprint, True, NOW, 900),
+            result(found[1].fingerprint, True, NOW, 100),
+            result(found[2].fingerprint, True, NOW, 300),
+            result(found[3].fingerprint, True, NOW, 200),
+        ],
+        scorer,
+        now=NOW,
+    )
+    items, total = repo.query(
+        ProxyQuery(statuses=[ProxyStatus.WORKING], sort="latency", descending=False, limit=2)
+    )
+    assert total == 4 and [item.latency_ms for item in items] == [100, 200]
+    items, total = repo.query(
+        ProxyQuery(statuses=[ProxyStatus.WORKING], source_policy=SourcePolicy(exclude_untrusted=True))
+    )
+    assert total == 3
+    items, _ = repo.query(ProxyQuery(protocols=[Protocol.SOCKS5], source="good"))
+    assert [item.host for item in items] == ["1.0.0.1"]
+    items, _ = repo.query(ProxyQuery(telegram=True))
+    assert [item.protocol for item in items] == [Protocol.MTPROTO]
+    items, total = repo.query(ProxyQuery(max_latency_ms=250))
+    assert total == 2
+    items, total = repo.query(
+        ProxyQuery(verified_since=NOW + timedelta(hours=1), statuses=[ProxyStatus.WORKING])
+    )
+    assert total == 0
+    stats_rows = repo.protocol_breakdown()
+    assert {row["protocol"]: row["working"] for row in stats_rows} == {"socks5": 2, "trojan": 1, "mtproto": 1}
+    assert repo.count_by_status() == {"working": 4}
+    assert sorted(repo.working_latencies()) == [100, 200, 300, 900]
+    assert repo.protocol_breakdown(telegram_only=True)[0]["protocol"] == "mtproto"
+
+
+def test_prune_and_runs(repo: ProxyRepository, registry: ProtocolRegistry) -> None:
+    old = NOW - timedelta(days=40)
+    found = discover(registry, [("socks5://1.2.3.4:1080", "s"), ("socks5://5.6.7.8:1080", "s")], when=old)
+    repo.upsert_discovered(found, now=old)
+    scorer = QualityScorer(ScoringSettings())
+    repo.save_test_results([result(found[0].fingerprint, False, old)], scorer, now=old)
+    repo.save_test_results([result(found[1].fingerprint, True, NOW)], scorer, now=NOW)
+    counts = repo.prune(history_days=30, offline_days=14, invalid_days=3, now=NOW)
+    assert counts["proxies"] == 1
+    assert repo.get(found[0].fingerprint) is None
+    assert repo.get(found[1].fingerprint) is not None
+
+    run_id = repo.start_run("collect")
+    repo.finish_run(run_id, "success", {"new": 2})
+    last = repo.last_run(["collect"])
+    assert last is not None and last["details"] == {"new": 2}
+    failed = repo.start_run("test")
+    repo.finish_run(failed, "failed", {})
+    assert repo.last_run(["test"]) is None

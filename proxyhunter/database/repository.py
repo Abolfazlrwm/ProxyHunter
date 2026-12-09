@@ -1,0 +1,968 @@
+"""Data access layer.
+
+All SQL lives here so the rest of the application stays database agnostic. Queries
+use portable SQLAlchemy constructs (no SQLite-specific upserts) so the same code runs
+on PostgreSQL. Methods return plain dataclasses (:class:`ProxyView`, ...) instead of
+ORM instances to avoid detached-instance surprises in async code and the API.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from typing import TYPE_CHECKING, Any
+
+from sqlalchemy import Select, case, delete, func, or_, select, update
+from sqlalchemy.orm import Session, selectinload
+
+from proxyhunter.core.config import SourceDefinition
+from proxyhunter.core.models import (
+    CheckResult,
+    DiscoveredConfig,
+    Protocol,
+    ProxyConfig,
+    ProxyStatus,
+    QualityCategory,
+    ValidationLevel,
+)
+from proxyhunter.core.scoring import QualityScorer, Sample
+from proxyhunter.core.utils import chunked, ensure_utc, truncate, utcnow
+from proxyhunter.database.engine import Database
+from proxyhunter.database.models import (
+    ProxyRecord,
+    ProxySourceLink,
+    RunRecord,
+    SourceRecord,
+    TestResultRecord,
+)
+
+if TYPE_CHECKING:
+    from proxyhunter.core.validator import PolicyVerdict
+    from proxyhunter.sources.collector import SourceRunResult
+
+BATCH_SIZE = 500
+TESTABLE_STATUSES = (ProxyStatus.PENDING, ProxyStatus.WORKING, ProxyStatus.OFFLINE)
+
+
+@dataclass(slots=True)
+class SourceRef:
+    """Source attribution attached to a proxy."""
+
+    name: str
+    trust: str
+    publish: bool
+
+
+@dataclass(slots=True)
+class ProxyView:
+    """Read model of a stored proxy."""
+
+    id: int
+    fingerprint: str
+    protocol: Protocol
+    host: str
+    port: int
+    uri: str
+    remark: str | None
+    network: str
+    security: str
+    is_telegram: bool
+    status: ProxyStatus
+    status_reason: str | None
+    validation_level: str | None
+    first_seen_at: datetime | None
+    last_seen_at: datetime | None
+    last_checked_at: datetime | None
+    last_success_at: datetime | None
+    latency_ms: float | None
+    jitter_ms: float | None
+    throughput_kbps: float | None
+    quality_score: float
+    quality_category: QualityCategory
+    check_count: int
+    success_count: int
+    failure_count: int
+    expires_at: datetime | None
+    extra: dict[str, Any] = field(default_factory=dict)
+    sources: list[SourceRef] = field(default_factory=list)
+
+    @property
+    def source_names(self) -> list[str]:
+        """Names of the sources listing this proxy."""
+        return [source.name for source in self.sources]
+
+
+@dataclass(slots=True)
+class SourcePolicy:
+    """Publication rules based on source attribution."""
+
+    excluded: Sequence[str] = ()
+    exclude_untrusted: bool = True
+
+
+@dataclass(slots=True)
+class ProxyQuery:
+    """Filtering, sorting and pagination options for :meth:`ProxyRepository.query`."""
+
+    statuses: Sequence[ProxyStatus] | None = None
+    protocols: Sequence[Protocol] | None = None
+    category: QualityCategory | None = None
+    min_score: float | None = None
+    max_latency_ms: float | None = None
+    source: str | None = None
+    telegram: bool | None = None
+    source_policy: SourcePolicy | None = None
+    verified_since: datetime | None = None
+    require_level: str | None = None
+    not_expired_at: datetime | None = None
+    sort: str = "score"
+    descending: bool = True
+    offset: int = 0
+    limit: int = 50
+
+
+@dataclass(slots=True)
+class UpsertSummary:
+    """Counts produced by :meth:`ProxyRepository.upsert_discovered`."""
+
+    new: int = 0
+    updated: int = 0
+    invalid: int = 0
+    expired: int = 0
+
+
+@dataclass(slots=True)
+class TestCandidate:
+    """A stored configuration selected for testing."""
+
+    __test__ = False
+
+    fingerprint: str
+    uri: str
+    protocol: Protocol
+    is_telegram: bool
+    status: ProxyStatus
+
+
+def _config_metadata(config: ProxyConfig) -> dict[str, Any]:
+    """Non-sensitive metadata kept alongside the URI."""
+    data: dict[str, Any] = {}
+    if config.protocol in {Protocol.SHADOWSOCKS, Protocol.VMESS} and config.method:
+        data["method"] = config.method
+    if config.flow:
+        data["flow"] = config.flow
+    if config.sni:
+        data["sni"] = config.sni
+    if config.protocol is Protocol.MTPROTO:
+        for key in ("secret_type", "fake_tls_domain"):
+            if key in config.extra:
+                data[key] = config.extra[key]
+    return data
+
+
+def interleave(groups: Sequence[Sequence[Any]], limit: int) -> list[Any]:
+    """Round-robin merge of ``groups`` (each keeps its own order), at most ``limit`` items."""
+    result: list[Any] = []
+    index = 0
+    while len(result) < limit:
+        progressed = False
+        for group in groups:
+            if index < len(group):
+                result.append(group[index])
+                progressed = True
+                if len(result) >= limit:
+                    break
+        if not progressed:
+            break
+        index += 1
+    return result
+
+
+class ProxyRepository:
+    """Persistence operations for sources, proxies, test history and runs."""
+
+    def __init__(self, database: Database, *, history_days: int = 30) -> None:
+        self.db = database
+        self.history_days = history_days
+
+    # ------------------------------------------------------------------ sources
+
+    def sync_sources(
+        self, definitions: Sequence[SourceDefinition], locations: Mapping[str, str] | None = None
+    ) -> dict[str, int]:
+        """Create/update source rows from configuration; returns ``name -> id``."""
+        locations = locations or {}
+        with self.db.session() as session:
+            existing = {record.name: record for record in session.scalars(select(SourceRecord))}
+            configured = set()
+            for definition in definitions:
+                configured.add(definition.name)
+                record = existing.get(definition.name)
+                if record is None:
+                    record = SourceRecord(name=definition.name)
+                    session.add(record)
+                    existing[definition.name] = record
+                record.type = definition.type
+                record.trust = definition.trust.value
+                record.publish = definition.publish
+                record.enabled = definition.enabled
+                record.location = truncate(locations.get(definition.name) or record.location or "", 500)
+            for name, record in existing.items():
+                if name not in configured:
+                    record.enabled = False
+            session.flush()
+            return {name: record.id for name, record in existing.items()}
+
+    def record_source_runs(self, results: Iterable[SourceRunResult]) -> None:
+        """Update source reliability statistics after a collection run."""
+        with self.db.session() as session:
+            records = {record.name: record for record in session.scalars(select(SourceRecord))}
+            for result in results:
+                record = records.get(result.name)
+                if record is None:
+                    record = SourceRecord(name=result.name, type=result.type)
+                    session.add(record)
+                    records[result.name] = record
+                if result.location:
+                    record.location = truncate(result.location, 500)
+                record.fetch_count = (record.fetch_count or 0) + 1
+                record.last_fetch_at = result.started_at
+                record.last_duration_ms = round(result.duration_ms, 1)
+                if result.ok:
+                    record.fetch_success_count = (record.fetch_success_count or 0) + 1
+                    record.consecutive_failures = 0
+                    record.last_success_at = result.started_at
+                    record.last_error = None
+                    record.last_config_count = result.configs
+                    record.last_invalid_count = result.invalid
+                    record.total_configs_found = (record.total_configs_found or 0) + result.configs
+                else:
+                    record.fetch_failure_count = (record.fetch_failure_count or 0) + 1
+                    record.consecutive_failures = (record.consecutive_failures or 0) + 1
+                    record.last_error = truncate(result.error or "unknown error", 500)
+
+    def source_rows(self) -> list[dict[str, Any]]:
+        """Raw source statistics joined with proxy counts."""
+        with self.db.session() as session:
+            counts = session.execute(
+                select(
+                    ProxySourceLink.source_id,
+                    func.count(ProxySourceLink.proxy_id),
+                    func.sum(case((ProxyRecord.status == ProxyStatus.WORKING.value, 1), else_=0)),
+                )
+                .join(ProxyRecord, ProxyRecord.id == ProxySourceLink.proxy_id)
+                .group_by(ProxySourceLink.source_id)
+            ).all()
+            by_source = {row[0]: (int(row[1] or 0), int(row[2] or 0)) for row in counts}
+            rows = []
+            for record in session.scalars(select(SourceRecord).order_by(SourceRecord.name)):
+                total, working = by_source.get(record.id, (0, 0))
+                rows.append(
+                    {
+                        "name": record.name,
+                        "type": record.type,
+                        "location": record.location,
+                        "trust": record.trust,
+                        "publish": record.publish,
+                        "enabled": record.enabled,
+                        "fetch_count": record.fetch_count or 0,
+                        "fetch_success_count": record.fetch_success_count or 0,
+                        "fetch_failure_count": record.fetch_failure_count or 0,
+                        "consecutive_failures": record.consecutive_failures or 0,
+                        "last_fetch_at": record.last_fetch_at,
+                        "last_success_at": record.last_success_at,
+                        "last_error": record.last_error,
+                        "last_duration_ms": record.last_duration_ms,
+                        "last_config_count": record.last_config_count or 0,
+                        "configs": total,
+                        "working": working,
+                    }
+                )
+            return rows
+
+    # ------------------------------------------------------------------ proxies
+
+    def upsert_discovered(
+        self,
+        discovered: Sequence[DiscoveredConfig],
+        *,
+        verdicts: Mapping[str, PolicyVerdict] | None = None,
+        source_ids: Mapping[str, int] | None = None,
+        now: datetime | None = None,
+    ) -> UpsertSummary:
+        """Insert new configurations, refresh existing ones and link sources."""
+        now = now or utcnow()
+        verdicts = verdicts or {}
+        summary = UpsertSummary()
+        with self.db.session() as session:
+            if source_ids is None:
+                rows = session.execute(select(SourceRecord.name, SourceRecord.id)).all()
+                source_ids = {str(row[0]): int(row[1]) for row in rows}
+            for batch in chunked(discovered, BATCH_SIZE):
+                fingerprints = [item.fingerprint for item in batch]
+                existing = {
+                    record.fingerprint: record
+                    for record in session.scalars(
+                        select(ProxyRecord).where(ProxyRecord.fingerprint.in_(fingerprints))
+                    )
+                }
+                for item in batch:
+                    record = existing.get(item.fingerprint)
+                    config = item.config
+                    if record is None:
+                        record = ProxyRecord(
+                            fingerprint=item.fingerprint,
+                            protocol=config.protocol.value,
+                            host=config.host,
+                            port=config.port,
+                            uri=item.uri,
+                            remark=truncate(config.remark, 150) or None,
+                            network=config.network,
+                            security=config.security,
+                            is_telegram=config.is_telegram,
+                            status=ProxyStatus.PENDING.value,
+                            first_seen_at=item.first_seen or now,
+                            last_seen_at=now,
+                            expires_at=item.expires_at,
+                            quality_score=0.0,
+                            quality_category=QualityCategory.OFFLINE.value,
+                            check_count=0,
+                            success_count=0,
+                            failure_count=0,
+                            consecutive_failures=0,
+                            extra=_config_metadata(config),
+                        )
+                        session.add(record)
+                        existing[item.fingerprint] = record
+                        summary.new += 1
+                    else:
+                        record.last_seen_at = now
+                        record.uri = item.uri
+                        record.is_telegram = bool(record.is_telegram or config.is_telegram)
+                        if item.expires_at is not None:
+                            record.expires_at = item.expires_at
+                        summary.updated += 1
+                    verdict = verdicts.get(item.fingerprint)
+                    if verdict is not None and not verdict.ok:
+                        record.status = ProxyStatus.INVALID.value
+                        record.status_reason = truncate(verdict.reason or "invalid", 290)
+                        record.quality_score = 0.0
+                        record.quality_category = QualityCategory.OFFLINE.value
+                        summary.invalid += 1
+                    elif record.status == ProxyStatus.INVALID.value:
+                        record.status = ProxyStatus.PENDING.value
+                        record.status_reason = None
+                    expires = ensure_utc(record.expires_at)
+                    if expires is not None and expires <= now and record.status != ProxyStatus.INVALID.value:
+                        record.status = ProxyStatus.EXPIRED.value
+                        record.status_reason = "expired according to source"
+                        record.quality_score = 0.0
+                        record.quality_category = QualityCategory.OFFLINE.value
+                        summary.expired += 1
+                    elif record.status == ProxyStatus.EXPIRED.value and (expires is None or expires > now):
+                        record.status = ProxyStatus.PENDING.value
+                        record.status_reason = None
+                session.flush()
+                proxy_ids = [existing[item.fingerprint].id for item in batch]
+                links = {
+                    (link.proxy_id, link.source_id): link
+                    for link in session.scalars(
+                        select(ProxySourceLink).where(ProxySourceLink.proxy_id.in_(proxy_ids))
+                    )
+                }
+                for item in batch:
+                    proxy_id = existing[item.fingerprint].id
+                    for source_name in sorted(item.sources):
+                        source_id = source_ids.get(source_name)
+                        if source_id is None:
+                            continue
+                        link = links.get((proxy_id, source_id))
+                        if link is None:
+                            link = ProxySourceLink(
+                                proxy_id=proxy_id,
+                                source_id=source_id,
+                                first_seen_at=now,
+                                last_seen_at=now,
+                                seen_count=1,
+                            )
+                            session.add(link)
+                            links[(proxy_id, source_id)] = link
+                        else:
+                            link.last_seen_at = now
+                            link.seen_count = (link.seen_count or 0) + 1
+        return summary
+
+    def expire_due(self, now: datetime | None = None) -> int:
+        """Mark configurations whose expiration date passed as expired."""
+        now = now or utcnow()
+        with self.db.session() as session:
+            result = session.execute(
+                update(ProxyRecord)
+                .where(
+                    ProxyRecord.expires_at.is_not(None),
+                    ProxyRecord.expires_at <= now,
+                    ProxyRecord.status.in_([status.value for status in TESTABLE_STATUSES]),
+                )
+                .values(
+                    status=ProxyStatus.EXPIRED.value,
+                    status_reason="expired according to source",
+                    quality_score=0.0,
+                    quality_category=QualityCategory.OFFLINE.value,
+                )
+            )
+            return int(getattr(result, "rowcount", 0) or 0)
+
+    def select_for_testing(
+        self,
+        *,
+        limit: int,
+        retest_working_after: timedelta,
+        offline_backoff: timedelta,
+        offline_backoff_max: timedelta,
+        protocols: Sequence[Protocol] | None = None,
+        now: datetime | None = None,
+    ) -> list[TestCandidate]:
+        """Choose configurations to test, prioritising new, then working, then offline ones.
+
+        Offline configurations are retried with exponential backoff based on their
+        consecutive failures, so dead endpoints are contacted less and less often.
+        """
+        now = now or utcnow()
+        self.expire_due(now)
+        candidates: list[TestCandidate] = []
+
+        def base() -> Any:  # Select[...] generics differ between SQLAlchemy 2.0 and 2.1
+            stmt = select(ProxyRecord)
+            if protocols:
+                stmt = stmt.where(ProxyRecord.protocol.in_([protocol.value for protocol in protocols]))
+            return stmt
+
+        def to_candidate(record: ProxyRecord) -> TestCandidate:
+            return TestCandidate(
+                fingerprint=record.fingerprint,
+                uri=record.uri,
+                protocol=Protocol(record.protocol),
+                is_telegram=record.is_telegram,
+                status=ProxyStatus(record.status),
+            )
+
+        with self.db.session() as session:
+            # Untested configurations: newest first *within each protocol*, interleaved
+            # round-robin so one large source cannot consume the whole test budget.
+            pending_by_protocol: list[list[ProxyRecord]] = []
+            for protocol_value in session.scalars(
+                base()
+                .with_only_columns(ProxyRecord.protocol)
+                .where(ProxyRecord.status == ProxyStatus.PENDING.value)
+                .distinct()
+            ).all():
+                pending_by_protocol.append(
+                    list(
+                        session.scalars(
+                            base()
+                            .where(
+                                ProxyRecord.status == ProxyStatus.PENDING.value,
+                                ProxyRecord.protocol == protocol_value,
+                            )
+                            .order_by(ProxyRecord.first_seen_at.desc(), ProxyRecord.id.desc())
+                            .limit(limit)
+                        ).all()
+                    )
+                )
+            candidates.extend(to_candidate(record) for record in interleave(pending_by_protocol, limit))
+            remaining = limit - len(candidates)
+            if remaining > 0:
+                cutoff = now - retest_working_after
+                working = session.scalars(
+                    base()
+                    .where(
+                        ProxyRecord.status == ProxyStatus.WORKING.value,
+                        or_(ProxyRecord.last_checked_at.is_(None), ProxyRecord.last_checked_at <= cutoff),
+                    )
+                    .order_by(ProxyRecord.last_checked_at.asc())
+                    .limit(remaining)
+                ).all()
+                candidates.extend(to_candidate(record) for record in working)
+            remaining = limit - len(candidates)
+            if remaining > 0:
+                cutoff = now - offline_backoff
+                offline = session.scalars(
+                    base()
+                    .where(
+                        ProxyRecord.status == ProxyStatus.OFFLINE.value,
+                        or_(ProxyRecord.last_checked_at.is_(None), ProxyRecord.last_checked_at <= cutoff),
+                    )
+                    .order_by(ProxyRecord.last_checked_at.asc())
+                    .limit(remaining * 4)
+                ).all()
+                for record in offline:
+                    failures = max(1, record.consecutive_failures or 1)
+                    wait = min(offline_backoff * (2 ** min(failures - 1, 16)), offline_backoff_max)
+                    last = ensure_utc(record.last_checked_at)
+                    if last is None or last <= now - wait:
+                        candidates.append(to_candidate(record))
+                        if len(candidates) >= limit:
+                            break
+        return candidates
+
+    def save_test_results(
+        self, results: Sequence[CheckResult], scorer: QualityScorer, *, now: datetime | None = None
+    ) -> None:
+        """Store test history, update proxy state and recompute quality scores."""
+        now = now or utcnow()
+        since = now - timedelta(days=self.history_days)
+        with self.db.session() as session:
+            for batch in chunked(results, BATCH_SIZE):
+                fingerprints = [result.fingerprint for result in batch]
+                records = {
+                    record.fingerprint: record
+                    for record in session.scalars(
+                        select(ProxyRecord).where(ProxyRecord.fingerprint.in_(fingerprints))
+                    )
+                }
+                for result in batch:
+                    record = records.get(result.fingerprint)
+                    if record is None:
+                        continue
+                    self._apply_result(session, record, result)
+                session.flush()
+                ids = [record.id for record in records.values()]
+                history = self._recent_samples(session, ids, since, scorer.settings.history_window)
+                for record in records.values():
+                    breakdown = scorer.score(
+                        history.get(record.id, []),
+                        now=now,
+                        working=record.status == ProxyStatus.WORKING.value,
+                    )
+                    record.quality_score = breakdown.score
+                    record.quality_category = breakdown.category.value
+
+    @staticmethod
+    def _apply_result(session: Session, record: ProxyRecord, result: CheckResult) -> None:
+        record.last_checked_at = result.tested_at
+        record.validation_level = result.level.value
+        if result.status in (ProxyStatus.INVALID, ProxyStatus.UNTESTABLE):
+            record.status = result.status.value
+            record.status_reason = truncate(result.error or result.status.value, 290)
+            return
+        session.add(
+            TestResultRecord(
+                proxy_id=record.id,
+                tested_at=result.tested_at,
+                success=result.success,
+                status=result.status.value,
+                stage=result.stage.value,
+                validation_level=result.level.value,
+                latency_ms=result.latency_ms,
+                connect_ms=result.connect_ms,
+                jitter_ms=result.jitter_ms,
+                throughput_kbps=result.throughput_kbps,
+                attempts=result.attempts,
+                successes=result.successes,
+                error=truncate(result.error, 290) if result.error else None,
+            )
+        )
+        record.check_count = (record.check_count or 0) + 1
+        if result.success:
+            record.success_count = (record.success_count or 0) + 1
+            record.consecutive_failures = 0
+            record.last_success_at = result.tested_at
+            record.status = ProxyStatus.WORKING.value
+            record.status_reason = None
+            record.latency_ms = result.latency_ms
+            record.connect_ms = result.connect_ms
+            record.jitter_ms = result.jitter_ms
+            if result.throughput_kbps is not None:
+                record.throughput_kbps = result.throughput_kbps
+        else:
+            record.failure_count = (record.failure_count or 0) + 1
+            record.consecutive_failures = (record.consecutive_failures or 0) + 1
+            record.status = ProxyStatus.OFFLINE.value
+            record.status_reason = truncate(result.error or "connectivity test failed", 290)
+
+    @staticmethod
+    def _recent_samples(
+        session: Session, ids: Sequence[int], since: datetime, window: int
+    ) -> dict[int, list[Sample]]:
+        history: dict[int, list[Sample]] = defaultdict(list)
+        if not ids:
+            return history
+        rows = session.execute(
+            select(
+                TestResultRecord.proxy_id,
+                TestResultRecord.tested_at,
+                TestResultRecord.success,
+                TestResultRecord.latency_ms,
+                TestResultRecord.jitter_ms,
+                TestResultRecord.validation_level,
+                TestResultRecord.attempts,
+                TestResultRecord.successes,
+            )
+            .where(TestResultRecord.proxy_id.in_(list(ids)), TestResultRecord.tested_at >= since)
+            .order_by(TestResultRecord.proxy_id, TestResultRecord.tested_at.desc())
+        ).all()
+        for row in rows:
+            samples = history[row[0]]
+            if len(samples) >= window:
+                continue
+            try:
+                level = ValidationLevel(row[5])
+            except ValueError:
+                level = ValidationLevel.NONE
+            samples.append(
+                Sample(
+                    tested_at=row[1],
+                    success=bool(row[2]),
+                    latency_ms=row[3],
+                    jitter_ms=row[4],
+                    level=level,
+                    attempts=int(row[6] or 0),
+                    successes=int(row[7] or 0),
+                )
+            )
+        return history
+
+    # ------------------------------------------------------------------- queries
+
+    @staticmethod
+    def _view(record: ProxyRecord) -> ProxyView:
+        return ProxyView(
+            id=record.id,
+            fingerprint=record.fingerprint,
+            protocol=Protocol(record.protocol),
+            host=record.host,
+            port=record.port,
+            uri=record.uri,
+            remark=record.remark,
+            network=record.network,
+            security=record.security,
+            is_telegram=bool(record.is_telegram),
+            status=ProxyStatus(record.status),
+            status_reason=record.status_reason,
+            validation_level=record.validation_level,
+            first_seen_at=record.first_seen_at,
+            last_seen_at=record.last_seen_at,
+            last_checked_at=record.last_checked_at,
+            last_success_at=record.last_success_at,
+            latency_ms=record.latency_ms,
+            jitter_ms=record.jitter_ms,
+            throughput_kbps=record.throughput_kbps,
+            quality_score=float(record.quality_score or 0.0),
+            quality_category=QualityCategory(record.quality_category or "offline"),
+            check_count=record.check_count or 0,
+            success_count=record.success_count or 0,
+            failure_count=record.failure_count or 0,
+            expires_at=record.expires_at,
+            extra=dict(record.extra or {}),
+            sources=[
+                SourceRef(name=link.source.name, trust=link.source.trust, publish=link.source.publish)
+                for link in record.links
+                if link.source is not None
+            ],
+        )
+
+    @staticmethod
+    def _apply_filters(stmt: Select[Any], query: ProxyQuery) -> Select[Any]:
+        if query.statuses:
+            stmt = stmt.where(ProxyRecord.status.in_([status.value for status in query.statuses]))
+        if query.protocols:
+            stmt = stmt.where(ProxyRecord.protocol.in_([protocol.value for protocol in query.protocols]))
+        if query.category is not None:
+            stmt = stmt.where(ProxyRecord.quality_category == query.category.value)
+        if query.min_score is not None:
+            stmt = stmt.where(ProxyRecord.quality_score >= query.min_score)
+        if query.max_latency_ms is not None:
+            stmt = stmt.where(
+                ProxyRecord.latency_ms.is_not(None), ProxyRecord.latency_ms <= query.max_latency_ms
+            )
+        if query.telegram is not None:
+            stmt = stmt.where(ProxyRecord.is_telegram.is_(query.telegram))
+        if query.source:
+            stmt = stmt.where(
+                ProxyRecord.id.in_(
+                    select(ProxySourceLink.proxy_id)
+                    .join(SourceRecord, SourceRecord.id == ProxySourceLink.source_id)
+                    .where(SourceRecord.name == query.source)
+                )
+            )
+        if query.source_policy is not None:
+            allowed = (
+                select(ProxySourceLink.proxy_id)
+                .join(SourceRecord, SourceRecord.id == ProxySourceLink.source_id)
+                .where(SourceRecord.publish.is_(True))
+            )
+            if query.source_policy.excluded:
+                allowed = allowed.where(SourceRecord.name.not_in(list(query.source_policy.excluded)))
+            if query.source_policy.exclude_untrusted:
+                allowed = allowed.where(SourceRecord.trust != "untrusted")
+            stmt = stmt.where(ProxyRecord.id.in_(allowed))
+        working = ProxyStatus.WORKING.value
+        if query.verified_since is not None:
+            stmt = stmt.where(
+                or_(ProxyRecord.status != working, ProxyRecord.last_success_at >= query.verified_since)
+            )
+        if query.require_level is not None:
+            stmt = stmt.where(
+                or_(ProxyRecord.status != working, ProxyRecord.validation_level == query.require_level)
+            )
+        if query.not_expired_at is not None:
+            stmt = stmt.where(
+                or_(ProxyRecord.expires_at.is_(None), ProxyRecord.expires_at > query.not_expired_at)
+            )
+        return stmt
+
+    @staticmethod
+    def _apply_sort(stmt: Select[Any], query: ProxyQuery) -> Select[Any]:
+        if query.sort == "latency":
+            column = ProxyRecord.latency_ms
+            nulls_last = case((column.is_(None), 1), else_=0)
+            return stmt.order_by(
+                nulls_last, column.desc() if query.descending else column.asc(), ProxyRecord.id
+            )
+        sort_column: Any = {
+            "score": ProxyRecord.quality_score,
+            "last_checked": ProxyRecord.last_checked_at,
+            "first_seen": ProxyRecord.first_seen_at,
+        }.get(query.sort, ProxyRecord.quality_score)
+        secondary = case((ProxyRecord.latency_ms.is_(None), 1), else_=0)
+        return stmt.order_by(
+            sort_column.desc() if query.descending else sort_column.asc(),
+            secondary,
+            ProxyRecord.latency_ms.asc(),
+            ProxyRecord.id,
+        )
+
+    def query(self, query: ProxyQuery) -> tuple[list[ProxyView], int]:
+        """Filtered, sorted and paginated proxies plus the total count."""
+        with self.db.session() as session:
+            filtered = self._apply_filters(select(ProxyRecord), query)
+            total = session.scalar(select(func.count()).select_from(filtered.order_by(None).subquery())) or 0
+            stmt = (
+                self._apply_sort(filtered, query)
+                .options(selectinload(ProxyRecord.links).selectinload(ProxySourceLink.source))
+                .offset(max(0, query.offset))
+                .limit(max(1, query.limit))
+            )
+            items = [self._view(record) for record in session.scalars(stmt)]
+        return items, int(total)
+
+    def list_proxies(
+        self, statuses: Sequence[ProxyStatus], *, protocols: Sequence[Protocol] | None = None
+    ) -> list[ProxyView]:
+        """All proxies with ``statuses`` ordered by score (desc) then latency."""
+        query = ProxyQuery(statuses=statuses, protocols=protocols, limit=10**9)
+        with self.db.session() as session:
+            stmt = self._apply_sort(self._apply_filters(select(ProxyRecord), query), query).options(
+                selectinload(ProxyRecord.links).selectinload(ProxySourceLink.source)
+            )
+            return [self._view(record) for record in session.scalars(stmt)]
+
+    def get(self, fingerprint: str) -> ProxyView | None:
+        """Look up one proxy by fingerprint."""
+        with self.db.session() as session:
+            record = session.scalar(
+                select(ProxyRecord)
+                .where(ProxyRecord.fingerprint == fingerprint)
+                .options(selectinload(ProxyRecord.links).selectinload(ProxySourceLink.source))
+            )
+            return self._view(record) if record is not None else None
+
+    # ---------------------------------------------------------------- statistics
+
+    def count_by_status(self) -> dict[str, int]:
+        """Number of proxies per status."""
+        with self.db.session() as session:
+            rows = session.execute(
+                select(ProxyRecord.status, func.count()).group_by(ProxyRecord.status)
+            ).all()
+        return {str(status): int(count) for status, count in rows}
+
+    def protocol_breakdown(self, *, telegram_only: bool = False) -> list[dict[str, Any]]:
+        """Totals, working counts and average latency per protocol."""
+        working = ProxyStatus.WORKING.value
+        stmt = select(
+            ProxyRecord.protocol,
+            func.count(),
+            func.sum(case((ProxyRecord.status == working, 1), else_=0)),
+            func.avg(case((ProxyRecord.status == working, ProxyRecord.latency_ms), else_=None)),
+        ).group_by(ProxyRecord.protocol)
+        if telegram_only:
+            stmt = stmt.where(ProxyRecord.is_telegram.is_(True))
+        with self.db.session() as session:
+            rows = session.execute(stmt).all()
+        return [
+            {
+                "protocol": protocol,
+                "total": int(total or 0),
+                "working": int(working_count or 0),
+                "average_latency_ms": round(float(avg), 1) if avg is not None else None,
+            }
+            for protocol, total, working_count, avg in sorted(rows, key=lambda row: -int(row[1] or 0))
+        ]
+
+    def quality_distribution(self) -> dict[str, int]:
+        """Number of working proxies per quality category."""
+        with self.db.session() as session:
+            rows = session.execute(
+                select(ProxyRecord.quality_category, func.count())
+                .where(ProxyRecord.status == ProxyStatus.WORKING.value)
+                .group_by(ProxyRecord.quality_category)
+            ).all()
+        return {str(category): int(count) for category, count in rows}
+
+    def working_latencies(self, *, telegram_only: bool = False) -> list[float]:
+        """Latencies of all working proxies."""
+        stmt = select(ProxyRecord.latency_ms).where(
+            ProxyRecord.status == ProxyStatus.WORKING.value, ProxyRecord.latency_ms.is_not(None)
+        )
+        if telegram_only:
+            stmt = stmt.where(ProxyRecord.is_telegram.is_(True))
+        with self.db.session() as session:
+            return [float(value) for value in session.scalars(stmt) if value is not None]
+
+    def history(self, days: int, *, now: datetime | None = None) -> list[dict[str, Any]]:
+        """Daily aggregates of connectivity tests for the last ``days`` days."""
+        now = now or utcnow()
+        since = now - timedelta(days=days)
+        day = func.date(TestResultRecord.tested_at)
+        with self.db.session() as session:
+            rows = session.execute(
+                select(
+                    day,
+                    func.count(),
+                    func.sum(case((TestResultRecord.success.is_(True), 1), else_=0)),
+                    func.avg(
+                        case((TestResultRecord.success.is_(True), TestResultRecord.latency_ms), else_=None)
+                    ),
+                    func.count(func.distinct(TestResultRecord.proxy_id)),
+                )
+                .where(TestResultRecord.tested_at >= since)
+                .group_by(day)
+                .order_by(day)
+            ).all()
+        history = []
+        for date_value, tests, successes, avg_latency, proxies in rows:
+            tests = int(tests or 0)
+            successes = int(successes or 0)
+            history.append(
+                {
+                    "date": str(date_value),
+                    "tests": tests,
+                    "successes": successes,
+                    "success_rate": round(successes / tests, 4) if tests else 0.0,
+                    "average_latency_ms": round(float(avg_latency), 1) if avg_latency is not None else None,
+                    "unique_configs": int(proxies or 0),
+                }
+            )
+        return history
+
+    def proxy_history(self, fingerprint: str, limit: int = 50) -> list[dict[str, Any]]:
+        """Recent test results for one proxy (newest first)."""
+        with self.db.session() as session:
+            rows = session.execute(
+                select(TestResultRecord)
+                .join(ProxyRecord, ProxyRecord.id == TestResultRecord.proxy_id)
+                .where(ProxyRecord.fingerprint == fingerprint)
+                .order_by(TestResultRecord.tested_at.desc())
+                .limit(limit)
+            ).scalars()
+            return [
+                {
+                    "tested_at": row.tested_at,
+                    "success": row.success,
+                    "stage": row.stage,
+                    "validation_level": row.validation_level,
+                    "latency_ms": row.latency_ms,
+                    "jitter_ms": row.jitter_ms,
+                    "attempts": row.attempts,
+                    "successes": row.successes,
+                    "error": row.error,
+                }
+                for row in rows
+            ]
+
+    # ------------------------------------------------------------------- runs
+
+    def start_run(self, kind: str) -> int:
+        """Record the start of a pipeline run."""
+        with self.db.session() as session:
+            run = RunRecord(kind=kind, started_at=utcnow(), status="running", details={})
+            session.add(run)
+            session.flush()
+            return run.id
+
+    def finish_run(self, run_id: int, status: str, details: Mapping[str, Any]) -> None:
+        """Record the end of a pipeline run."""
+        with self.db.session() as session:
+            run = session.get(RunRecord, run_id)
+            if run is not None:
+                run.finished_at = utcnow()
+                run.status = status
+                run.details = dict(details)
+
+    def last_run(self, kinds: Sequence[str], *, successful_only: bool = True) -> dict[str, Any] | None:
+        """Most recent run of one of ``kinds``."""
+        with self.db.session() as session:
+            stmt = select(RunRecord).where(RunRecord.kind.in_(list(kinds)))
+            if successful_only:
+                stmt = stmt.where(RunRecord.status.in_(["success", "partial"]))
+            run = session.scalar(stmt.order_by(RunRecord.started_at.desc()).limit(1))
+            if run is None:
+                return None
+            return {
+                "kind": run.kind,
+                "started_at": run.started_at,
+                "finished_at": run.finished_at,
+                "status": run.status,
+                "details": dict(run.details or {}),
+            }
+
+    # ------------------------------------------------------------------ pruning
+
+    def prune(
+        self,
+        *,
+        history_days: int,
+        offline_days: int,
+        invalid_days: int,
+        now: datetime | None = None,
+    ) -> dict[str, int]:
+        """Delete old history and long-dead configurations."""
+        now = now or utcnow()
+        counts: dict[str, int] = {}
+        with self.db.session() as session:
+            result = session.execute(
+                delete(TestResultRecord).where(
+                    TestResultRecord.tested_at < now - timedelta(days=history_days)
+                )
+            )
+            counts["test_results"] = int(getattr(result, "rowcount", 0) or 0)
+            offline_cutoff = now - timedelta(days=offline_days)
+            dead_ids = session.scalars(
+                select(ProxyRecord.id).where(
+                    ProxyRecord.status.in_(
+                        [ProxyStatus.OFFLINE.value, ProxyStatus.EXPIRED.value, ProxyStatus.UNTESTABLE.value]
+                    ),
+                    ProxyRecord.last_seen_at < offline_cutoff,
+                    or_(ProxyRecord.last_success_at.is_(None), ProxyRecord.last_success_at < offline_cutoff),
+                )
+            ).all()
+            invalid_ids = session.scalars(
+                select(ProxyRecord.id).where(
+                    ProxyRecord.status == ProxyStatus.INVALID.value,
+                    ProxyRecord.last_seen_at < now - timedelta(days=invalid_days),
+                )
+            ).all()
+            ids = list(dead_ids) + list(invalid_ids)
+            for batch in chunked(ids, BATCH_SIZE):
+                session.execute(delete(TestResultRecord).where(TestResultRecord.proxy_id.in_(batch)))
+                session.execute(delete(ProxySourceLink).where(ProxySourceLink.proxy_id.in_(batch)))
+                session.execute(delete(ProxyRecord).where(ProxyRecord.id.in_(batch)))
+            counts["proxies"] = len(ids)
+            runs = session.execute(
+                delete(RunRecord).where(RunRecord.started_at < now - timedelta(days=history_days))
+            )
+            counts["runs"] = int(getattr(runs, "rowcount", 0) or 0)
+        return counts

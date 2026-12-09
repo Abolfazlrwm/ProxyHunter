@@ -1,0 +1,76 @@
+# Contributing to ProxyHunter
+
+Thanks for helping! This document explains how to set up a development environment, the project's
+conventions and what we look for in pull requests.
+
+## Ground rules
+
+* Be kind - see the [Code of Conduct](CODE_OF_CONDUCT.md).
+* Security issues go through [private reporting](SECURITY.md), not public issues.
+* Never commit real credentials, private sources, databases or `.env` files.
+* Never add fake configurations or hard-coded "success" results - tests must exercise real code paths
+  (local servers are fine and encouraged).
+
+## Development setup
+
+```bash
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+make dev                    # = pip install -r requirements-dev.txt && pip install -e . --no-deps
+make test                   # unit + integration tests
+make lint                   # ruff check + ruff format --check + mypy
+make format                 # auto-format
+```
+
+Optional interoperability tests against Xray-core:
+
+```bash
+export PROXYHUNTER_XRAY_BIN=/path/to/xray   # or place the binary in .tools/xray/
+make interop
+```
+
+## Project layout
+
+| Package | Responsibility |
+| --- | --- |
+| `proxyhunter/core` | configuration, logging/redaction, security policy, HTTP client, extraction, validation, testing, scoring, publishing, pipeline |
+| `proxyhunter/protocols` | one module per protocol: parser (`parse`/`to_uri`/`identity`/`validate`) + client (`capability`/`open_tunnel`/`check`) |
+| `proxyhunter/telegram_proxy` | Telegram links, MTProto obfuscation / fake-TLS, Telegram checks |
+| `proxyhunter/sources` | one module per source type + concurrent collector |
+| `proxyhunter/database` | SQLAlchemy models and repository (keep SQL here, portable to PostgreSQL) |
+| `proxyhunter/api`, `proxyhunter/dashboard` | optional REST API and static dashboard |
+
+## Coding standards
+
+* Python 3.12+, type hints everywhere (`mypy` must pass), docstrings for public functions.
+* `ruff` for linting and formatting (line length 110).
+* Async code must be cancellation-safe and bounded (timeouts, semaphores, size limits).
+* Treat all source content as hostile input. Validate before use, cap sizes, never log secrets
+  (`proxyhunter.core.redaction.describe_exception` / `redact`).
+* Network access from new code must go through `SafeHttpClient` (collection) or the tester's
+  `SafeDialer` (proxy checks) so SSRF and rate-limit protections apply.
+* Keep SQL portable (no SQLite-only syntax) and inside `database/repository.py`.
+
+## Adding things
+
+* **A source type** - subclass `BaseSource` (`proxyhunter/sources/base.py`), implement `fetch`, register
+  it in `sources/registry.py` (or ship it as a plugin, see [docs/plugins.md](docs/plugins.md)), add tests
+  with a fake HTTP client.
+* **A protocol / transport** - implement a `ProtocolHandler` (`protocols/base.py`), register it in
+  `protocols/registry.py`, add parser round-trip tests, a local test server in `tests/helpers/servers.py`
+  and, if possible, an Xray interop case.
+* **A public source to the default list** - open a *Source request* issue. Sources must be public,
+  legal to access, reachable without authentication and respect the source allowlist.
+
+## Tests
+
+* `tests/unit` - pure logic, no network.
+* `tests/integration` - local servers on `127.0.0.1` (SOCKS5, HTTP, Trojan, VLESS, VMess, Shadowsocks,
+  MTProxy, fake Telegram DC), pipeline, API and CLI.
+* `tests/interop` - optional, against Xray-core.
+* Public-internet tests are not part of the suite; mark any such test with `@pytest.mark.network`.
+
+## Commits & pull requests
+
+* Conventional commit messages are appreciated (`feat:`, `fix:`, `docs:`, `test:`, `chore:`).
+* Keep PRs focused; update docs and `CHANGELOG.md` for user-visible changes.
+* CI must be green (lint, types, tests). Fill in the PR template checklist.

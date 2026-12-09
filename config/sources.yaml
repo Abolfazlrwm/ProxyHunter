@@ -1,0 +1,177 @@
+# ProxyHunter sources
+# ----------------------------------------------------------------------------
+# Only add PUBLIC sources you are allowed to access. Every URL (and redirect) must
+# match security.source_allowlist in settings.yaml.
+#
+# Common fields:
+#   name             unique id (letters, digits, . _ -)
+#   type             github | telegram | subscription | website | url | file | plugin
+#   enabled          true/false
+#   trust            trusted | community | untrusted   (untrusted = never published by default)
+#   publish          false = test and track, but never publish configs found only here
+#   format           auto | plain | base64 | html | clash | singbox | sip008 | json | ip_port
+#   default_protocol socks5 | http | https   (required for format: ip_port lists)
+#   telegram         true = mark SOCKS5/MTProto results as Telegram proxies
+#   timeout          per-source timeout in seconds
+#   max_configs      per-source cap
+#
+# The repositories below were reachable and parsed successfully when this file was
+# written; public lists change often, so review them periodically (`python main.py sources`).
+
+sources:
+  # --- V2Ray / Xray aggregators (VLESS, VMess, Trojan, Shadowsocks) -----------
+  - name: barry-far
+    type: github
+    repo: barry-far/V2ray-Config
+    ref: main
+    paths:
+      - Splitted-By-Protocol/vless.txt
+      - Splitted-By-Protocol/vmess.txt
+      - Splitted-By-Protocol/trojan.txt
+      - Splitted-By-Protocol/ss.txt
+    trust: community
+    tags: [v2ray]
+
+  - name: soli-spirit
+    type: github
+    repo: SoliSpirit/v2ray-configs
+    ref: main
+    paths:
+      - Protocols/vless.txt
+      - Protocols/vmess.txt
+      - Protocols/trojan.txt
+      - Protocols/ss.txt
+    trust: community
+    tags: [v2ray]
+
+  - name: matin-ghanbari
+    type: github
+    repo: MatinGhanbari/v2ray-configs
+    ref: main
+    paths:
+      - subscriptions/filtered/subs/vless.txt
+      - subscriptions/filtered/subs/vmess.txt
+      - subscriptions/filtered/subs/trojan.txt
+      - subscriptions/filtered/subs/ss.txt
+    trust: community
+    tags: [v2ray]
+
+  - name: mahdibland-aggregator
+    type: subscription
+    url: https://raw.githubusercontent.com/mahdibland/V2RayAggregator/master/sub/sub_merge.txt
+    trust: community
+    tags: [v2ray]
+
+  - name: roosterkid-v2ray
+    type: url
+    url: https://raw.githubusercontent.com/roosterkid/openproxylist/main/V2RAY_RAW.txt
+    trust: community
+    tags: [v2ray]
+
+  # --- SOCKS5 / HTTP proxy lists (ip:port) --------------------------------------
+  - name: hookzof-socks5
+    type: github
+    repo: hookzof/socks5_list
+    ref: master
+    paths: [proxy.txt]
+    format: ip_port
+    default_protocol: socks5
+    trust: community
+    tags: [socks5]
+
+  - name: monosans-socks5
+    type: github
+    repo: monosans/proxy-list
+    ref: main
+    paths: [proxies/socks5.txt]
+    format: ip_port
+    default_protocol: socks5
+    trust: community
+    tags: [socks5]
+
+  - name: monosans-http
+    type: github
+    repo: monosans/proxy-list
+    ref: main
+    paths: [proxies/http.txt]
+    format: ip_port
+    default_protocol: http
+    trust: community
+    tags: [http]
+
+  - name: speedx-socks5
+    type: github
+    repo: TheSpeedX/PROXY-List
+    ref: master
+    paths: [socks5.txt]
+    format: ip_port
+    default_protocol: socks5
+    trust: community
+    enabled: false          # large, low hit-rate list; enable if you have test budget
+    tags: [socks5]
+
+  - name: speedx-http
+    type: github
+    repo: TheSpeedX/PROXY-List
+    ref: master
+    paths: [http.txt]
+    format: ip_port
+    default_protocol: http
+    trust: community
+    enabled: false
+    tags: [http]
+
+  # --- Telegram proxies -----------------------------------------------------------
+  - name: aliilapro-mtproto
+    type: github
+    repo: ALIILAPRO/MTProtoProxy
+    ref: main
+    paths: [mtproto.txt]
+    trust: community
+    tags: [telegram, mtproto]
+
+  # Public Telegram channels are read through Telegram's official public web preview
+  # (https://t.me/s/<channel>), which only works for public channels and needs no login.
+  # Channel names below appear in the channel lists of maintained open-source collectors;
+  # they could not be verified from the development network, so review them before use.
+  - name: tg-configv2rayng
+    type: telegram
+    channel: configV2rayNG
+    pages: 2
+    trust: community
+    tags: [telegram-channel, v2ray]
+
+  - name: tg-freev2rays
+    type: telegram
+    channel: FreeV2rays
+    pages: 2
+    trust: community
+    tags: [telegram-channel, v2ray]
+
+  - name: tg-proxydaemi
+    type: telegram
+    channel: ProxyDaemi
+    pages: 2
+    trust: community
+    tags: [telegram-channel, mtproto]
+
+  # --- Examples (disabled) ----------------------------------------------------------
+  - name: example-clash-subscription
+    type: subscription
+    url: https://raw.githubusercontent.com/your-org/your-repo/main/clash.yaml
+    format: clash
+    enabled: false
+    trust: untrusted
+
+  - name: example-local-list
+    type: file
+    path: config/my-configs.txt
+    enabled: false
+    trust: trusted
+
+  - name: example-plugin
+    type: plugin
+    plugin: examples.plugins.static_source:StaticListSource
+    enabled: false
+    options:
+      uris: []

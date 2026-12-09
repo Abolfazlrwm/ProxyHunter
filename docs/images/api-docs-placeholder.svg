@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="450" viewBox="0 0 800 450" role="img" aria-label="API documentation placeholder">
+  <rect width="800" height="450" rx="18" fill="#0b1020"/>
+  <rect x="24" y="24" width="752" height="402" rx="14" fill="#141d33" stroke="#23304f" stroke-width="2" stroke-dasharray="10 8"/>
+  <circle cx="400" cy="185" r="38" fill="none" stroke="#7c5cff" stroke-width="6"/>
+  <circle cx="400" cy="185" r="12" fill="#22d3ee"/>
+  <text x="400" y="270" text-anchor="middle" font-family="Segoe UI, Roboto, sans-serif" font-size="30" font-weight="600" fill="#e6ebf5">API documentation</text>
+  <text x="400" y="310" text-anchor="middle" font-family="Segoe UI, Roboto, sans-serif" font-size="18" fill="#8b97b3">Screenshot placeholder - replace with a capture of /docs</text>
+</svg>

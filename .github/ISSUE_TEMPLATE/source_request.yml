@@ -1,0 +1,33 @@
+name: Source suggestion
+description: Propose a public source for the default source list.
+labels: [source]
+body:
+  - type: input
+    id: location
+    attributes:
+      label: Source location
+      description: GitHub repository / file, public Telegram channel or subscription URL.
+      placeholder: "github.com/owner/repo/path/list.txt"
+    validations:
+      required: true
+  - type: dropdown
+    id: type
+    attributes:
+      label: Source type
+      options: [github, telegram, subscription, website, url]
+    validations:
+      required: true
+  - type: textarea
+    id: content
+    attributes:
+      label: Content and update frequency
+      description: Which protocols does it publish, roughly how many entries, how often is it updated?
+  - type: checkboxes
+    id: rules
+    attributes:
+      label: Requirements
+      options:
+        - label: The source is public and accessible without login, tokens or paid access.
+          required: true
+        - label: Accessing it does not violate its terms of service.
+          required: true

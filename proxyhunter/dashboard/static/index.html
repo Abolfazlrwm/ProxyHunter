@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="ProxyHunter dashboard - validated proxy and Telegram proxy statistics">
+  <meta name="referrer" content="no-referrer">
+  <title>ProxyHunter Dashboard</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="favicon.svg" alt="" class="brand-logo" width="32" height="32">
+      <div>
+        <h1>ProxyHunter</h1>
+        <p class="subtitle">Multi-source proxy aggregator &amp; Telegram proxy monitor</p>
+      </div>
+    </div>
+    <div class="topbar-meta">
+      <span class="pill" id="status-pill">Loading&hellip;</span>
+      <span class="meta-item">Last collection <strong id="last-collection">&ndash;</strong></span>
+      <span class="meta-item">Last test <strong id="last-test">&ndash;</strong></span>
+      <button type="button" class="button" id="refresh-button" aria-label="Refresh data">Refresh</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="banner hidden" id="error-banner" role="alert"></div>
+
+    <section class="kpis" aria-label="Key figures">
+      <article class="card kpi">
+        <h2>Total discovered</h2>
+        <p class="kpi-value" id="kpi-total">&ndash;</p>
+        <p class="kpi-note" id="kpi-total-note">&nbsp;</p>
+      </article>
+      <article class="card kpi kpi-good">
+        <h2>Working</h2>
+        <p class="kpi-value" id="kpi-working">&ndash;</p>
+        <p class="kpi-note" id="kpi-working-note">&nbsp;</p>
+      </article>
+      <article class="card kpi kpi-bad">
+        <h2>Offline</h2>
+        <p class="kpi-value" id="kpi-offline">&ndash;</p>
+        <p class="kpi-note" id="kpi-offline-note">&nbsp;</p>
+      </article>
+      <article class="card kpi">
+        <h2>Average latency</h2>
+        <p class="kpi-value" id="kpi-latency">&ndash;</p>
+        <p class="kpi-note" id="kpi-latency-note">&nbsp;</p>
+      </article>
+      <article class="card kpi kpi-accent">
+        <h2>Telegram proxies</h2>
+        <p class="kpi-value" id="kpi-telegram">&ndash;</p>
+        <p class="kpi-note" id="kpi-telegram-note">&nbsp;</p>
+      </article>
+    </section>
+
+    <section class="grid">
+      <article class="card">
+        <header class="card-header">
+          <h2>Protocol distribution</h2>
+          <span class="hint">working / total</span>
+        </header>
+        <div class="donut-wrap">
+          <svg id="protocol-chart" class="donut" viewBox="0 0 120 120" role="img" aria-label="Protocol distribution chart"></svg>
+          <ul class="legend" id="protocol-legend"></ul>
+        </div>
+      </article>
+
+      <article class="card">
+        <header class="card-header">
+          <h2>Quality of working configs</h2>
+          <span class="hint">score categories</span>
+        </header>
+        <div id="quality-bars" class="bars"></div>
+      </article>
+
+      <article class="card">
+        <header class="card-header">
+          <h2>Telegram proxies</h2>
+          <span class="hint">MTProto &amp; SOCKS5</span>
+        </header>
+        <div class="telegram-grid">
+          <div class="mini">
+            <span class="mini-label">MTProto</span>
+            <span class="mini-value" id="tg-mtproto">&ndash;</span>
+            <span class="mini-note" id="tg-mtproto-latency">&nbsp;</span>
+          </div>
+          <div class="mini">
+            <span class="mini-label">SOCKS5</span>
+            <span class="mini-value" id="tg-socks">&ndash;</span>
+            <span class="mini-note" id="tg-socks-latency">&nbsp;</span>
+          </div>
+        </div>
+        <div class="progress" aria-hidden="true"><div class="progress-fill" id="tg-progress"></div></div>
+        <p class="hint" id="tg-summary">&nbsp;</p>
+      </article>
+    </section>
+
+    <section class="grid grid-wide">
+      <article class="card">
+        <header class="card-header">
+          <h2>Historical reliability</h2>
+          <span class="hint">daily success rate of connectivity tests</span>
+        </header>
+        <svg id="history-chart" class="line-chart" viewBox="0 0 640 240" role="img" aria-label="Historical reliability chart"></svg>
+        <div class="chart-legend">
+          <span class="swatch swatch-success"></span> success rate
+          <span class="swatch swatch-latency"></span> average latency
+        </div>
+      </article>
+    </section>
+
+    <section class="card">
+      <header class="card-header">
+        <h2>Sources</h2>
+        <span class="hint" id="sources-hint">&nbsp;</span>
+      </header>
+      <div class="table-wrap">
+        <table class="table" id="sources-table">
+          <thead>
+            <tr>
+              <th scope="col">Source</th>
+              <th scope="col">Type</th>
+              <th scope="col">Trust</th>
+              <th scope="col" class="num">Configs</th>
+              <th scope="col" class="num">Working</th>
+              <th scope="col">Reliability</th>
+              <th scope="col" class="num">Fetch success</th>
+              <th scope="col">Last fetch</th>
+              <th scope="col">Status</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span id="footer-version">ProxyHunter</span>
+    <span>&middot;</span>
+    <a href="../docs" id="docs-link">API docs</a>
+    <span>&middot;</span>
+    <span id="data-source">&nbsp;</span>
+    <span>&middot;</span>
+    <span>For legitimate network testing and educational use only.</span>
+  </footer>
+</body>
+</html>
