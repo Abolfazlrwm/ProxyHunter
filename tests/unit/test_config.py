@@ -74,7 +74,9 @@ def test_extra_sources_file_is_appended(tmp_path: Path) -> None:
     )
     private = tmp_path / "private.yaml"
     private.write_text(
-        "- {name: private, type: url, url: 'https://example.com/b', publish: false}\n", encoding="utf-8"
+        "- {name: private, type: url, url: 'https://example.com/b', publish: false}\n"
+        "- {name: shared, type: url, url: 'https://example.com/c', private: false}\n",
+        encoding="utf-8",
     )
     config = tmp_path / "settings.yaml"
     config.write_text(
@@ -82,8 +84,10 @@ def test_extra_sources_file_is_appended(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     settings = load_settings(config, env={})
-    assert [source.name for source in settings.sources] == ["public", "private"]
+    assert [source.name for source in settings.sources] == ["public", "private", "shared"]
     assert settings.sources[1].publish is False
+    # sources from the extra (secret) file are private unless they opt out explicitly
+    assert [source.private for source in settings.sources] == [False, True, False]
     missing = tmp_path / "missing-extra.yaml"
     with pytest.raises(ConfigurationError):
         load_settings(config, env={"PROXYHUNTER__COLLECTION__EXTRA_SOURCES_FILE": str(missing)})

@@ -188,3 +188,14 @@ def test_duplicate_links_counted_once(extractor: ConfigExtractor) -> None:
     result = extractor.extract(f"{TROJAN}\n{TROJAN}\n{TROJAN}")
     assert len(result.configs) == 1
     assert result.candidates == 1
+
+
+def test_structured_size_limit_falls_back_to_plain_text(
+    extractor: ConfigExtractor, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clash = "proxies:\n  - {name: t, type: trojan, server: t.example.com, port: 443, password: pw}\n"
+    assert protocols(extractor.extract(clash)) == ["trojan"]
+    monkeypatch.setattr("proxyhunter.core.extractor.MAX_STRUCTURED_BYTES", 32)
+    limited = extractor.extract(clash)
+    assert "clash" not in limited.formats
+    assert limited.configs == []

@@ -238,3 +238,26 @@ async def test_collector_timeout(registry: ProtocolRegistry) -> None:
     report = await Collector(settings, registry, http_client=SlowHttp({})).collect()  # type: ignore[arg-type]
     assert not report.sources[0].ok
     assert "timed out" in (report.sources[0].error or "")
+
+
+async def test_private_source_hides_location_and_error_details(registry: ProtocolRegistry) -> None:
+    secret_url = "https://example.com/sub/s3cr3t-t0ken"
+    settings = Settings.model_validate(
+        {
+            "sources": [
+                {"name": "hidden", "type": "url", "url": secret_url, "private": True},
+                {"name": "visible", "type": "url", "url": "https://example.com/public"},
+            ]
+        }
+    )
+    http = FakeHttp({})  # every request fails with "HTTP 404 from <full url>"
+    report = await Collector(settings, registry, http_client=http).collect()  # type: ignore[arg-type]
+    by_name = {result.name: result for result in report.sources}
+    hidden = by_name["hidden"]
+    assert hidden.location == "private"
+    assert hidden.error == "FetchError (details hidden for private source)"
+    assert "s3cr3t" not in repr(hidden)
+    visible = by_name["visible"]
+    assert visible.location == "https://example.com/public"
+    assert "404" in (visible.error or "")
+    assert create_source(settings.sources[0], settings).public_location() == "private"

@@ -8,6 +8,7 @@ import pytest
 from proxyhunter.core.exceptions import HandshakeError
 from proxyhunter.protocols.probe import ProbeTarget, build_get_request, parse_http_head
 from proxyhunter.protocols.websocket import (
+    MAX_FRAME_SIZE,
     OP_BINARY,
     OP_CLOSE,
     OP_PING,
@@ -48,6 +49,13 @@ async def test_websocket_stream_handles_control_frames() -> None:
     pong = bytes(inner.written)
     assert pong[0] & 0x0F == OP_PONG
     assert pong[1] & 0x80  # client frames are masked
+
+
+async def test_websocket_rejects_oversized_frames() -> None:
+    header = bytes([0x80 | OP_BINARY, 127]) + (MAX_FRAME_SIZE + 1).to_bytes(8, "big")
+    ws = WebSocketStream(MemoryStream(header))  # the payload is never sent or buffered
+    with pytest.raises(HandshakeError, match="size limit"):
+        await ws.read()
 
 
 async def test_websocket_handshake_validates_accept() -> None:

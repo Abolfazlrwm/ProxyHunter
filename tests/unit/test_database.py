@@ -292,3 +292,17 @@ def test_prune_and_runs(repo: ProxyRepository, registry: ProtocolRegistry) -> No
     failed = repo.start_run("test")
     repo.finish_run(failed, "failed", {})
     assert repo.last_run(["test"]) is None
+
+
+def test_private_sources_never_store_their_location(repo: ProxyRepository) -> None:
+    url = "https://example.com/sub/t0ken"
+    public = SourceDefinition(name="pub", type="url", url="https://example.com/a")
+    repo.sync_sources(
+        [public, SourceDefinition(name="hidden", type="url", url=url)],
+        {"pub": public.url or "", "hidden": url},
+    )
+    assert {row["name"]: row["location"] for row in repo.source_rows()}["hidden"] == url
+    # switching a source to private replaces the stored location even without a new one
+    repo.sync_sources([public, SourceDefinition(name="hidden", type="url", url=url, private=True)])
+    locations = {row["name"]: row["location"] for row in repo.source_rows()}
+    assert locations == {"pub": "https://example.com/a", "hidden": "private"}

@@ -208,7 +208,12 @@ class ProxyRepository:
                 record.trust = definition.trust.value
                 record.publish = definition.publish
                 record.enabled = definition.enabled
-                record.location = truncate(locations.get(definition.name) or record.location or "", 500)
+                location = (
+                    "private"
+                    if definition.private
+                    else locations.get(definition.name) or record.location or ""
+                )
+                record.location = truncate(location, 500)
             for name, record in existing.items():
                 if name not in configured:
                     record.enabled = False

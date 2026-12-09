@@ -5,7 +5,7 @@ import json
 import logging
 
 from proxyhunter.core.logging import configure_logging, get_logger
-from proxyhunter.core.redaction import describe_exception, redact, safe_endpoint
+from proxyhunter.core.redaction import describe_exception, redact, safe_endpoint, safe_url
 
 UUID = "a3482e88-686a-4a58-8126-99c9df64b7bf"
 SECRET = "ee" + "a" * 32 + "676f6f676c652e636f6d"
@@ -42,6 +42,14 @@ def test_safe_endpoint() -> None:
     assert safe_endpoint("vmess://eyJhIjoxfQ==").startswith("vmess://***")
     assert "secret" not in safe_endpoint(f"tg://proxy?server=x&port=1&secret={SECRET}")
     assert safe_endpoint("ss://abc@[2001:db8::1]:8388") == "ss://[2001:db8::1]:8388"
+
+
+def test_safe_url_keeps_only_scheme_and_authority() -> None:
+    assert safe_url("https://example.com/sub/t0ken?key=value") == "https://example.com/…"
+    assert safe_url("HTTP://Example.com:8080") == "http://example.com:8080/"
+    assert safe_url("https://[2001:db8::1]:8443/x") == "https://[2001:db8::1]:8443/…"
+    assert safe_url("not a url") == "unparseable-url://***"
+    assert safe_url("https://example.com:99999/x") == "unparseable-url://***"
 
 
 def test_describe_exception_is_redacted_and_bounded() -> None:

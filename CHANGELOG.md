@@ -35,5 +35,9 @@ Initial stable release.
   redirects, resource and concurrency limits, secret redaction in logs and stored errors.
 - Workflows pinned to commit SHAs with least-privilege tokens; untrusted sources are processed in a
   read-only job; hash-pinned dependency lock files.
+- Private sources (`private: true`, default for `collection.extra_sources_file`) hide their location
+  and error details; logs and error messages show only the host of source URLs; the update workflow
+  never caches a database that may contain private-source data.
+- Bounded memory for WebSocket frames (2 MiB) and structured (YAML) documents (8 MiB).
 
 [1.0.0]: https://github.com/Abolfazlrwm/ProxyHunter/releases/tag/v1.0.0

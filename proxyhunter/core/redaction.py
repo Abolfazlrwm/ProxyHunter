@@ -107,6 +107,26 @@ def safe_endpoint(uri: str) -> str:
         return f"unparseable://{REDACTED}"
 
 
+def safe_url(url: str) -> str:
+    """``scheme://host[:port]/…`` - the path and query are elided.
+
+    Subscription URLs often carry access tokens in their path, so error messages and
+    logs only ever mention the host of a URL.
+    """
+    try:
+        parts = urlsplit(url.strip())
+        host = parts.hostname
+        port = parts.port
+    except ValueError:
+        return f"unparseable-url://{REDACTED}"
+    if not parts.scheme or not host:
+        return f"unparseable-url://{REDACTED}"
+    host_part = f"[{host}]" if ":" in host else host
+    authority = f"{host_part}:{port}" if port else host_part
+    has_path = bool(parts.path.strip("/") or parts.query)
+    return f"{parts.scheme.lower()}://{authority}/{'…' if has_path else ''}"
+
+
 def redact_mapping(data: dict[str, object]) -> dict[str, object]:
     """Redact values of a flat mapping (used for structured log fields)."""
     return {key: redact(value) if isinstance(value, str) else value for key, value in data.items()}

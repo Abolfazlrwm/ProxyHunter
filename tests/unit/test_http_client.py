@@ -15,7 +15,7 @@ from proxyhunter.core.exceptions import (
     ResponseTooLargeError,
     SecurityPolicyError,
 )
-from proxyhunter.core.http import SafeHttpClient, SafeResolver
+from proxyhunter.core.http import SafeHttpClient, SafeResolver, _scrub_urls
 from proxyhunter.core.security import NetworkPolicy
 
 
@@ -191,3 +191,19 @@ async def test_safe_resolver_filters_addresses() -> None:
     with pytest.raises(BlockedAddressError):
         await resolver.resolve("rebind.example", 443)
     await resolver.close()
+
+
+async def test_error_messages_only_mention_the_host(server: tuple[str, dict[str, int]]) -> None:
+    base, _ = server
+    async with lab_client() as client:
+        with pytest.raises(FetchError) as info:
+            await client.get(f"{base}/missing?list=t0ken")
+    message = str(info.value)
+    assert info.value.status == 404
+    assert base.split("//", 1)[1] in message  # host:port still identifies the server
+    assert "/missing" not in message and "t0ken" not in message
+
+
+def test_urls_inside_library_errors_are_scrubbed() -> None:
+    text = "Cannot fetch https://host.example:8443/sub/t0ken?x=1 (reason) and http://other.example"
+    assert _scrub_urls(text) == "Cannot fetch https://host.example:8443/… (reason) and http://other.example/"

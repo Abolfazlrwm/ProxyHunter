@@ -88,6 +88,10 @@ class BaseSource(ABC):
             or ""
         )
 
+    def public_location(self) -> str:
+        """Location safe to store and publish (``private`` sources reveal nothing)."""
+        return "private" if self.definition.private else self.location()
+
     def document(self, content: str, origin: str, **overrides: object) -> RawDocument:
         """Create a :class:`RawDocument` populated with the definition's parsing hints."""
         values: dict[str, object] = {

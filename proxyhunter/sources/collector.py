@@ -168,7 +168,7 @@ class Collector:
             type=definition.type,
             ok=False,
             started_at=utcnow(),
-            location=source.location(),
+            location=source.public_location(),
         )
         started = time.perf_counter()
         collected: list[tuple[ProxyConfig, datetime | None]] = []
@@ -216,7 +216,11 @@ class Collector:
             )
             self.log.warning("source.failed", source=source.name, error=result.error)
         except Exception as exc:
-            result.error = describe_exception(exc)
+            result.error = (
+                f"{type(exc).__name__} (details hidden for private source)"
+                if definition.private
+                else describe_exception(exc)
+            )
             self.log.warning("source.failed", source=source.name, error=result.error)
         finally:
             result.duration_ms = (time.perf_counter() - started) * 1000.0

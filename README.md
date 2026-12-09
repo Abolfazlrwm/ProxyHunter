@@ -361,7 +361,10 @@ sources:
 * Every source URL and every redirect hop must match `security.source_allowlist`.
 * `trust: untrusted` sources are never published while `publishing.exclude_untrusted_sources` is on.
 * Private sources can be kept out of git with `collection.extra_sources_file` (e.g. written from a
-  GitHub Secret in CI, see below).
+  GitHub Secret in CI, see below). Sources loaded from that file default to `private: true` (any
+  source may set it): their location and error details are hidden from logs, the database,
+  `statistics.json` and the dashboard. Add `publish: false` to keep their configurations out of the
+  public lists as well.
 * The bundled list contains public community repositories that were reachable when it was written;
   public lists change often - review them with `python main.py sources`.
 * Custom sources: see [docs/plugins.md](docs/plugins.md) and [`examples/plugins`](examples/plugins).
@@ -383,13 +386,15 @@ Security design of the workflows:
   credentials; a separate job with `contents: write` only commits the generated files. Commits made with
   `GITHUB_TOKEN` do not trigger other workflows, so there are no loops.
 * Manual inputs are validated before use; secrets are passed only through environment variables.
+* Actions caches of the default branch can be restored by pull-request workflows, so the SQLite
+  database is cached only when no private sources are configured.
 
 Configuration (*Settings → Secrets and variables → Actions*):
 
 | Name | Kind | Purpose |
 | --- | --- | --- |
 | `PROXYHUNTER_DATABASE_URL` | secret | optional external database (default: SQLite persisted with `actions/cache`) |
-| `PROXYHUNTER_PRIVATE_SOURCES` | secret | optional YAML list of private sources, never committed |
+| `PROXYHUNTER_PRIVATE_SOURCES` | secret | optional YAML list of private sources (`private: true` by default), never committed; while it is set the SQLite database is not cached, so use `PROXYHUNTER_DATABASE_URL` to keep history |
 | `PROXYHUNTER_TEST_LIMIT` | variable | configurations tested per run (default 3000) |
 | `PROXYHUNTER_TEST_CONCURRENCY` | variable | parallel tests (default 128) |
 | `PROXYHUNTER_MIN_QUALITY` | variable | minimum score for working lists (default 0) |

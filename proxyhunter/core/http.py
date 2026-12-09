@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import email.utils
+import re
 import socket
 import ssl
 import time
@@ -40,7 +41,7 @@ from proxyhunter.core.exceptions import (
 )
 from proxyhunter.core.logging import get_logger
 from proxyhunter.core.ratelimit import KeyedRateLimiter
-from proxyhunter.core.redaction import redact
+from proxyhunter.core.redaction import redact, safe_url
 from proxyhunter.core.retry import RetryPolicy, retry_async
 from proxyhunter.core.security import NetworkPolicy, UrlPolicy
 
@@ -100,6 +101,14 @@ class FetchResponse:
             return self.content.decode(self.charset, errors="replace")
         except LookupError:
             return self.content.decode("utf-8", errors="replace")
+
+
+_URL_IN_TEXT_RE = re.compile(r"https?://[^\s'\"<>()]+")
+
+
+def _scrub_urls(text: str) -> str:
+    """Replace URLs inside free text (e.g. library exception messages) by their host only."""
+    return _URL_IN_TEXT_RE.sub(lambda match: safe_url(match.group(0)), text)
 
 
 def _parse_retry_after(value: str | None) -> float | None:
@@ -214,10 +223,10 @@ class SafeHttpClient:
         def _on_retry(attempt: int, exc: BaseException, delay: float) -> None:
             log.debug(
                 "http.retry",
-                url=redact(url),
+                url=safe_url(url),
                 attempt=attempt,
                 delay=round(delay, 2),
-                error=redact(f"{type(exc).__name__}: {exc}"),
+                error=_scrub_urls(redact(f"{type(exc).__name__}: {exc}")),
             )
 
         try:
@@ -230,9 +239,9 @@ class SafeHttpClient:
         except (SecurityPolicyError, FetchError):
             raise
         except TimeoutError as exc:
-            raise FetchError(f"request timed out: {redact(url)}", retryable=True) from exc
+            raise FetchError(f"request timed out: {safe_url(url)}", retryable=True) from exc
         except aiohttp.ClientError as exc:
-            raise FetchError(f"request failed: {redact(str(exc))}", retryable=True) from exc
+            raise FetchError(f"request failed: {_scrub_urls(redact(str(exc)))}", retryable=True) from exc
 
     async def _get_once(self, url: str, headers: dict[str, Any], limit: int) -> FetchResponse:
         if self._session is None:
@@ -250,7 +259,7 @@ class SafeHttpClient:
                     if response.status in _REDIRECT_STATUSES:
                         location = response.headers.get("Location")
                         if not location:
-                            raise FetchError(f"redirect without Location from {redact(current)}")
+                            raise FetchError(f"redirect without Location from {safe_url(current)}")
                         next_url = str(URL(current).join(URL(location)))
                         next_host = URL(next_url).host or ""
                         if next_host.lower() != validated.host:
@@ -263,26 +272,26 @@ class SafeHttpClient:
                         continue
                     if response.status == 429 or response.status >= 500:
                         raise FetchError(
-                            f"HTTP {response.status} from {redact(current)}",
+                            f"HTTP {response.status} from {safe_url(current)}",
                             status=response.status,
                             retryable=True,
                             retry_after=_parse_retry_after(response.headers.get("Retry-After")),
                         )
                     if response.status >= 400:
                         raise FetchError(
-                            f"HTTP {response.status} from {redact(current)}", status=response.status
+                            f"HTTP {response.status} from {safe_url(current)}", status=response.status
                         )
                     declared = response.content_length
                     if declared is not None and declared > limit:
                         raise ResponseTooLargeError(
-                            f"response from {redact(current)} declares {declared} bytes (limit {limit})"
+                            f"response from {safe_url(current)} declares {declared} bytes (limit {limit})"
                         )
                     body = bytearray()
                     async for chunk in response.content.iter_chunked(65536):
                         body.extend(chunk)
                         if len(body) > limit:
                             raise ResponseTooLargeError(
-                                f"response from {redact(current)} exceeds {limit} bytes"
+                                f"response from {safe_url(current)} exceeds {limit} bytes"
                             )
                     return FetchResponse(
                         url=current,
@@ -295,4 +304,4 @@ class SafeHttpClient:
                 if isinstance(exc.os_error, BlockedAddressError):
                     raise SecurityPolicyError(str(exc.os_error)) from exc
                 raise
-        raise FetchError(f"too many redirects starting at {redact(url)}")
+        raise FetchError(f"too many redirects starting at {safe_url(url)}")

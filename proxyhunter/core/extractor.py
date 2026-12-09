@@ -54,6 +54,7 @@ _IP_PORT_RE = re.compile(
 )
 _TRAILING_JUNK = ".,;:!?)]}*>"
 MAX_NESTING = 2
+MAX_STRUCTURED_BYTES = 8 * 1024 * 1024  # YAML parsing limit (pure-Python parser)
 
 
 @dataclass(slots=True)
@@ -201,6 +202,8 @@ class ConfigExtractor:
         return True
 
     def _extract_clash(self, text: str, state: _State, depth: int) -> bool:
+        if len(text) > MAX_STRUCTURED_BYTES:
+            return False  # fall back to plain-text extraction
         try:
             data = yaml.safe_load(text)
         except yaml.YAMLError:

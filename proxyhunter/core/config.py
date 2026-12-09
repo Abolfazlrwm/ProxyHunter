@@ -322,6 +322,10 @@ class SourceDefinition(BaseModel):
     enabled: bool = True
     trust: Trust = Trust.COMMUNITY
     publish: bool = True
+    private: bool = Field(
+        default=False,
+        description="hide location and error details (logs, database, statistics, dashboard)",
+    )
     description: str | None = None
     # http based sources
     url: str | None = None
@@ -505,7 +509,11 @@ def load_settings(
         extra_path = Path(extra_file)
         if not extra_path.exists():
             raise ConfigurationError(f"extra sources file not found: {extra_path}")
-        data["sources"] = list(data.get("sources") or []) + load_sources_file(extra_path)
+        extra_sources = [
+            {"private": True, **item} if isinstance(item, dict) else item
+            for item in load_sources_file(extra_path)
+        ]
+        data["sources"] = list(data.get("sources") or []) + extra_sources
 
     try:
         return Settings.model_validate(data)

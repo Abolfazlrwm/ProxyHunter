@@ -52,6 +52,13 @@ tuning of public deployments.
   from every log record (including third-party libraries) and from error messages stored in the
   database. API tokens come from the environment / GitHub Secrets only. `statistics.json` never
   contains links.
+* **Private sources** - sources from `collection.extra_sources_file` (in CI: the
+  `PROXYHUNTER_PRIVATE_SOURCES` secret) are `private` by default: their URL and error details never
+  reach logs, the database, `statistics.json` or the dashboard. Error messages and logs mention only
+  the host of any source URL, because subscription URLs often carry access tokens in their path.
+  GitHub Actions caches of the default branch can be restored by pull-request workflows, so the
+  update workflow does not cache the SQLite database while private sources are configured - use
+  `PROXYHUNTER_DATABASE_URL` for persistent history.
 * **Data minimisation** - stored: configuration URI (needed to re-test and publish), non-sensitive
   metadata, test history. Not stored: raw source documents, HTTP headers, tokens, resolved addresses.
 * **Plugins** - executing plugin code requires `security.allow_plugins: true`; modules can be

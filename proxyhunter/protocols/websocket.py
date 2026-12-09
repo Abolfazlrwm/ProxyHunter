@@ -19,7 +19,7 @@ OP_BINARY = 0x2
 OP_CLOSE = 0x8
 OP_PING = 0x9
 OP_PONG = 0xA
-MAX_FRAME_SIZE = 16 * 1024 * 1024
+MAX_FRAME_SIZE = 2 * 1024 * 1024  # bounded memory per test connection
 MAX_HEADER_SIZE = 16 * 1024
 USER_AGENT = f"Mozilla/5.0 (compatible; ProxyHunter/{__version__})"
 

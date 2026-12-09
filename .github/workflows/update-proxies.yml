@@ -68,6 +68,7 @@ jobs:
           restore-keys: proxyhunter-db-
 
       - name: Private sources (optional secret)
+        id: private
         env:
           PRIVATE_SOURCES: ${{ secrets.PROXYHUNTER_PRIVATE_SOURCES }}
         run: |
@@ -75,6 +76,8 @@ jobs:
             umask 077
             printf '%s\n' "${PRIVATE_SOURCES}" > "${RUNNER_TEMP}/private-sources.yaml"
             echo "PROXYHUNTER__COLLECTION__EXTRA_SOURCES_FILE=${RUNNER_TEMP}/private-sources.yaml" >> "${GITHUB_ENV}"
+            echo "configured=true" >> "${GITHUB_OUTPUT}"
+            echo "::notice::Private sources configured: the SQLite database will not be cached. Set the PROXYHUNTER_DATABASE_URL secret to keep history."
           fi
 
       - name: 1. Collect configurations
@@ -109,7 +112,9 @@ jobs:
           python main.py prune
 
       - name: Save database
-        if: ${{ always() && hashFiles('data/*.db') != '' }}
+        # Caches of the default branch can be restored by pull-request workflows (forks
+        # included), so a database that may hold data from private sources is never cached.
+        if: ${{ always() && hashFiles('data/*.db') != '' && steps.private.outputs.configured != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: data

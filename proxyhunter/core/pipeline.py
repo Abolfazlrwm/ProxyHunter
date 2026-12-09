@@ -109,7 +109,7 @@ class Pipeline:
         locations: dict[str, str] = {}
         for definition in self.settings.sources:
             try:
-                locations[definition.name] = create_source(definition, self.settings).location()
+                locations[definition.name] = create_source(definition, self.settings).public_location()
             except ProxyHunterError:
                 locations[definition.name] = ""
         source_ids = self.repository.sync_sources(self.settings.sources, locations)

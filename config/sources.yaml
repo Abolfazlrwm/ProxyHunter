@@ -9,6 +9,7 @@
 #   enabled          true/false
 #   trust            trusted | community | untrusted   (untrusted = never published by default)
 #   publish          false = test and track, but never publish configs found only here
+#   private          true = hide location and error details (default for extra_sources_file)
 #   format           auto | plain | base64 | html | clash | singbox | sip008 | json | ip_port
 #   default_protocol socks5 | http | https   (required for format: ip_port lists)
 #   telegram         true = mark SOCKS5/MTProto results as Telegram proxies
