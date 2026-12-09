@@ -149,3 +149,24 @@ def test_shipped_settings_keep_secure_v2_defaults() -> None:
     weights = shipped.scoring.weights.as_dict()
     assert set(weights) == set(Settings().scoring.weights.as_dict())
     assert abs(sum(weights.values()) - 1.0) < 1e-9
+
+
+def test_configuration_reference_documents_every_setting() -> None:
+    """docs/configuration.md lists every key of every settings section."""
+    from pydantic import BaseModel
+
+    reference = (Path(__file__).resolve().parents[2] / "docs" / "configuration.md").read_text(
+        encoding="utf-8"
+    )
+    missing = []
+    for section, field in Settings.model_fields.items():
+        annotation = field.annotation
+        if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+            for key, sub_field in annotation.model_fields.items():
+                sub_annotation = sub_field.annotation
+                if isinstance(sub_annotation, type) and issubclass(sub_annotation, BaseModel):
+                    keys = [f"{section}.{key}.{leaf}" for leaf in sub_annotation.model_fields]
+                else:
+                    keys = [f"{section}.{key}"]
+                missing += [name for name in keys if f"`{name}`" not in reference]
+    assert missing == []
