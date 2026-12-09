@@ -86,7 +86,12 @@ def test_normalize_hostname() -> None:
         normalize_hostname("bad host")
     with pytest.raises(SecurityPolicyError):
         normalize_hostname("-leading.example")
-
+    # results are cached (hosts repeat across thousands of configurations); errors are not
+    for _ in range(2):
+        with pytest.raises(SecurityPolicyError):
+            normalize_hostname("bad host")
+    assert normalize_hostname("Example.COM.") == "example.com"
+    assert normalize_hostname.cache_info().hits >= 1
 
 def test_domain_matching() -> None:
     assert domain_matches("raw.githubusercontent.com", ["githubusercontent.com"])

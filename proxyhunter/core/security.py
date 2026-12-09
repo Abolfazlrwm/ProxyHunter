@@ -17,6 +17,7 @@ Design rules:
 from __future__ import annotations
 
 import asyncio
+import functools
 import ipaddress
 import socket
 from collections.abc import Iterable
@@ -161,6 +162,7 @@ class NetworkPolicy:
         return True
 
 
+@functools.lru_cache(maxsize=8192)  # pure function; hosts and SNIs repeat across thousands of configs
 def normalize_hostname(host: str) -> str:
     """Lowercase, strip brackets/trailing dot and IDNA-encode a hostname.
 
