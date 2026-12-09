@@ -141,7 +141,7 @@ def build_config(ports: dict[str, int], certs: CertBundle) -> dict[str, Any]:
     }
 
 
-async def wait_for_ports(ports: list[int], timeout: float = 15.0) -> None:
+async def wait_for_ports(ports: list[int], timeout: float = 30.0) -> None:  # generous for loaded machines
     deadline = asyncio.get_running_loop().time() + timeout
     pending = set(ports)
     while pending and asyncio.get_running_loop().time() < deadline:
