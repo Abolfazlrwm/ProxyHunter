@@ -68,9 +68,31 @@ make interop
   MTProxy, fake Telegram DC), pipeline, API and CLI.
 * `tests/interop` - optional, against Xray-core.
 * Public-internet tests are not part of the suite; mark any such test with `@pytest.mark.network`.
+* Security fixes come with a regression test (see `tests/unit/test_extractor.py` for hostile
+  documents and `tests/integration/test_api.py` for exposure rules).
+* Coverage (line + branch) must stay at or above the `fail_under` value in `pyproject.toml`.
 
-## Commits & pull requests
+## Database changes
 
+* Never change the schema through the ORM models alone: add a migration step to
+  `proxyhunter/database/migrations.py` and bump `SCHEMA_VERSION` in `database/models.py`.
+* Migrations are additive (new tables, columns, indexes, backfills of new columns), idempotent and use
+  frozen column definitions; the test `test_upgraded_schema_matches_a_fresh_install` fails if the
+  migrated schema differs from the models.
+* Upgrade tests use fixtures produced by released code. After a release, add a fixture for it with
+  `python scripts/generate_schema_fixture.py --ref vX.Y.Z --output tests/fixtures/proxyhunter_vX.sql`.
+
+## Performance
+
+`python benchmarks/run_benchmarks.py --baseline <git ref>` compares a released version with the
+working tree on the same machine (see [docs/benchmarks.md](docs/benchmarks.md)). Include the report
+when a change claims a performance effect.
+
+## Branches, commits & pull requests
+
+* `main` holds released code and the published results; new work targets `develop` (2.x) via pull
+  requests. Never push generated results to `develop`.
 * Conventional commit messages are appreciated (`feat:`, `fix:`, `docs:`, `test:`, `chore:`).
 * Keep PRs focused; update docs and `CHANGELOG.md` for user-visible changes.
-* CI must be green (lint, types, tests). Fill in the PR template checklist.
+* CI must be green (lint, types, tests with the coverage gate, actionlint, pip-audit, CodeQL). Fill in
+  the PR template checklist.

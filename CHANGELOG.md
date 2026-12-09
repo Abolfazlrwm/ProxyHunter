@@ -4,6 +4,55 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [2.0.0-rc.1] - 2026-12-09
+
+First release candidate of ProxyHunter 2.0. Upgrading from 1.x: see
+[docs/MIGRATION_v2.md](docs/MIGRATION_v2.md).
+
+### Added
+
+- Versioned, additive schema migrations (`python main.py migrate [--check]`) with automatic SQLite
+  backup; upgrade tested against a database produced by the released 1.0.0 code.
+- Failure taxonomy for every failed test (`timeout`, `unreachable`, `dns`, `tls`, `certificate`,
+  `handshake`, `tunnel`, `unstable`, `invalid`, `blocked`, `expired`, `unsupported`), stored per test and
+  per configuration and reported in statistics, CLI, API and dashboard.
+- Transparent scoring model v2: lifetime reliability, expiry factor, stored explanation (points per
+  component) and a confidence level.
+- API: `GET /api/v1/proxies/{id}`, `GET /api/v1/proxies/{id}/history`, `GET /api/v1/status`, host
+  search `q`, `confidence` on listed items.
+- Dashboard: failure-reason and latency charts, proxy table with search, filters, sorting and
+  pagination (share links are never displayed).
+- `results/manifest.json` with entry counts and SHA-256 checksums; JSON results carry `id` and
+  `confidence`; Telegram entries carry `type`, both link styles and `telegram_verified`.
+- Workflows: CodeQL, dependency review for pull requests, coverage gate, a validation-only schedule
+  between full runs, dry-run input for the update pipeline, results-freshness watchdog.
+- Documentation: installation (Linux, Windows PowerShell, Docker), CLI, API, configuration
+  reference, troubleshooting, migration guide, benchmarks, roadmap.
+
+### Changed
+
+- **Breaking:** `api.expose_config_uris` defaults to `false`; API responses carry no share links
+  unless enabled.
+- **Breaking:** private sources are not published unless `publish: true` is set explicitly.
+- Telegram outputs only list SOCKS5 proxies verified against a Telegram data center.
+- Publication validates the whole output before writing anything.
+- Default score weights rebalanced for the new `reliability` component.
+
+### Fixed
+
+- Working configurations were never re-verified while a large backlog of untested ones existed, so
+  they aged out of the published lists (`testing.working_retest_share`).
+- Deeply nested YAML (`RecursionError`) and numbers beyond Python's integer-conversion limit
+  (`ValueError`, YAML and JSON) aborted extraction for a whole source.
+- Private and unpublished source names appeared in API attribution and `working-configs.json`;
+  upgraded 1.x databases showed private sources until the next collection.
+
+### Security
+
+- Depth-limited YAML loader, size limit for structured documents, per-document isolation.
+- Private sources are never named publicly; the API `source` filter cannot probe them.
+- Regression test that the API is read-only and accepts no target to contact.
+
 ## [1.0.0] - 2026-12-09
 
 Initial stable release.
@@ -40,4 +89,5 @@ Initial stable release.
   never caches a database that may contain private-source data.
 - Bounded memory for WebSocket frames (2 MiB) and structured (YAML) documents (8 MiB).
 
+[2.0.0-rc.1]: https://github.com/Abolfazlrwm/ProxyHunter/compare/v1.0.0...develop
 [1.0.0]: https://github.com/Abolfazlrwm/ProxyHunter/releases/tag/v1.0.0

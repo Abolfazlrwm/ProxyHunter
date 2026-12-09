@@ -287,8 +287,12 @@ class ScoringSettings(_Section):
     expiry_warning_hours: float = Field(
         default=72.0, ge=0, description="scores fade to half as the announced expiry approaches"
     )
-    confidence_high_samples: int = Field(default=5, ge=1, le=1000)
-    confidence_medium_samples: int = Field(default=2, ge=1, le=1000)
+    confidence_high_samples: int = Field(
+        default=5, ge=1, le=1000, description="runs needed for high confidence"
+    )
+    confidence_medium_samples: int = Field(
+        default=2, ge=1, le=1000, description="runs needed for medium confidence"
+    )
     confidence_max_age_hours: float = Field(
         default=24.0, gt=0, description="older last checks lower the confidence by one level"
     )

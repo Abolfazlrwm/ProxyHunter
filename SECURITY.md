@@ -4,7 +4,8 @@
 
 | Version | Supported |
 | --- | --- |
-| 1.x | :white_check_mark: |
+| 2.0 release candidates (`develop`) | :white_check_mark: (pre-release, fixes land here first) |
+| 1.0.x | :white_check_mark: |
 | < 1.0 | :x: |
 
 ## Reporting a vulnerability
@@ -59,12 +60,31 @@ tuning of public deployments.
   GitHub Actions caches of the default branch can be restored by pull-request workflows, so the
   update workflow does not cache the SQLite database while private sources are configured - use
   `PROXYHUNTER_DATABASE_URL` for persistent history.
+* **Credential-free API by default** - API responses omit share links unless
+  `api.expose_config_uris: true`; test history never exposes error text or addresses. The API is
+  read-only and has no parameter that makes the server contact another host, so it cannot be used
+  as a proxy or port scanner (regression-tested against the OpenAPI schema).
+* **Private sources** stay private end to end: not published unless explicitly opted in, never named
+  in the API, published JSON, statistics or dashboard, and the API `source` filter cannot probe them.
+  Upgraded 1.x databases are backfilled so this holds before the next collection.
+* **Hostile structured documents** - YAML is parsed with a depth-limited safe loader (64 levels),
+  JSON and YAML documents above 8 MiB are scanned as plain text, and numbers beyond Python's
+  integer-conversion limit or recursion bombs are contained to the offending document
+  (regression-tested). Each document of a source is isolated, so one hostile document cannot discard
+  the others.
+* **Validated publication** - every published file is generated in memory and validated as a whole
+  (links re-parsed, protocols, duplicates, attribution) before anything is written;
+  `results/manifest.json` lists SHA-256 checksums.
 * **Data minimisation** - stored: configuration URI (needed to re-test and publish), non-sensitive
   metadata, test history. Not stored: raw source documents, HTTP headers, tokens, resolved addresses.
 * **Plugins** - executing plugin code requires `security.allow_plugins: true`; modules can be
   restricted with `security.allowed_plugin_modules`.
 * **Supply chain** - pinned dependencies with hashes, Dependabot updates for pip, Docker and Actions,
-  non-root read-only container.
+  `pip-audit` and dependency review in CI, CodeQL (Python, JavaScript, workflows), every action pinned
+  to a full commit SHA, non-root read-only container with all capabilities dropped.
+* **Not a privacy tool** - a working status and a high score only mean that a test request was
+  relayed. Public proxies are untrusted; their operators can monitor or modify traffic that is not
+  end-to-end encrypted.
 
 ## Responsible use
 

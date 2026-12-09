@@ -19,13 +19,38 @@ sequenceDiagram
     COL->>VAL: static policy check (ports, hosts)
     COL->>DB: upsert configs, source links, source statistics
     CLI->>TST: test()
-    DB-->>TST: candidates (new, stale working, offline with backoff)
+    DB-->>TST: candidates (due working share, untested round-robin, offline with backoff)
     TST->>TST: DNS (validated IPs) → TCP → TLS → transport → handshake → tunnel request
-    TST->>DB: results + history → quality scores
+    TST->>TST: classify failures (timeout, unreachable, tls, certificate, handshake, tunnel, ...)
+    TST->>DB: results + history → quality scores with explanation and confidence
     CLI->>PUB: publish()
-    DB-->>PUB: publishable configs (policy)
-    PUB->>PUB: atomic writes to results/
+    DB-->>PUB: publishable configs (policy, public attribution only)
+    PUB->>PUB: render all files in memory → validate the whole set
+    PUB->>PUB: atomic writes to results/ + manifest.json (SHA-256)
 ```
+
+## Deployment
+
+```mermaid
+flowchart LR
+    subgraph Actions["GitHub Actions (main)"]
+        U["Update proxies<br/>read-only job"] -->|artifact| C["commit job<br/>contents: write"]
+        U <-->|SQLite cache| K[(Actions cache)]
+        F["Results freshness<br/>watchdog"]
+    end
+    C -->|results/*| R[(repository main)]
+    R --> P["Pages: dashboard + results"]
+    subgraph Self-hosted["Docker / self-hosted (optional)"]
+        W["worker: run --loop"] --> D[(SQLite / PostgreSQL)]
+        A["api: serve"] --> D
+    end
+    S["public sources<br/>(allowlisted)"] --> U
+    S --> W
+```
+
+The update pipeline processes untrusted content in a job with a read-only token; only the commit job
+can write, and it never executes project code on fetched data. The database is not cached while
+private sources are configured (pull-request workflows can restore default-branch caches).
 
 ## Layers
 
@@ -53,7 +78,20 @@ sequenceDiagram
 | `protocol` | A complete request travelled through the proxy and the expected answer came back. |
 
 Test stages (`tcp`, `tls`, `transport`, `handshake`, `tunnel`, `complete`) record where a failing check
-stopped; results and errors (redacted) are stored as history.
+stopped; results, redacted errors and a **failure kind** are stored as history. Failure kinds are
+derived from the exception chain and the stage (`core/failures.py`): `timeout`, `unreachable`, `dns`,
+`tls`, `certificate`, `handshake`, `tunnel`, `unstable`, plus `invalid`, `blocked`, `expired` and
+`unsupported` for configurations that are never connected to. See
+[troubleshooting.md](troubleshooting.md#reading-failure-kinds).
+
+## Scoring
+
+`core/scoring.py` (model v2) combines six components - recent availability, latency, stability,
+recency, handshake depth and lifetime reliability - with configurable weights, multiplies the result
+by an expiry factor and stores an explanation (`proxies.score_details`): each component's value,
+normalised weight and contributed points, the number of runs and a confidence level. Telegram
+verification is tracked separately (`telegram_verified_at`): only a successful data-center check
+makes a SOCKS5 proxy eligible for the Telegram outputs.
 
 ## Status lifecycle
 
@@ -77,12 +115,23 @@ consecutive failure, capped at `offline_backoff_max_hours`) and pruned after
 | `sources` | configured sources, trust/publish flags, fetch statistics, last error |
 | `proxies` | unique configurations (fingerprint), canonical URI, status, latency, score, counters |
 | `proxy_sources` | many-to-many attribution with first/last seen timestamps |
-| `test_results` | connectivity history (stage, level, latency, jitter, attempts, redacted error) |
+| `test_results` | connectivity history (stage, level, failure kind, latency, jitter, attempts, redacted error) |
 | `runs` | pipeline runs (collect/test/publish/run) with summaries |
 | `meta` | schema version |
 
-PostgreSQL works by changing `database.url`; the schema is created automatically. For production
-PostgreSQL deployments with schema changes, adding Alembic migrations is the recommended next step.
+Schema version 2 added `proxies.failure_kind`, `proxies.score_details`, `proxies.telegram_verified_at`,
+`test_results.failure_kind`, `sources.private` and two indexes.
+
+### Migrations
+
+`database/migrations.py` upgrades databases in place (`python main.py migrate`, also run automatically
+at start-up). Migrations are versioned, additive (never drop or rewrite data), idempotent, run in a
+transaction per step, use frozen column definitions and DDL rendered for the connected dialect
+(SQLite or PostgreSQL), and tolerate two processes upgrading at the same time. File-based SQLite
+databases are copied to `<db>.schema-vN.bak` first. Upgrades are tested against
+`tests/fixtures/proxyhunter_v1.sql`, produced by the released v1.0.0 code
+(`scripts/generate_schema_fixture.py`); the tests also check that an upgraded database has exactly
+the schema of a fresh installation.
 
 ## Concurrency and limits
 

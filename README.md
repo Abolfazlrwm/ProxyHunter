@@ -33,6 +33,17 @@ text, JSON and base64 subscriptions - automatically, every few hours, through Gi
 > controls, and only contacts the endpoints listed in the configurations it tests plus the test URL you
 > configure. You are responsible for complying with the laws and terms of service that apply to you.
 
+> [!WARNING]
+> **Public proxies are untrusted.** Their operators can monitor or modify traffic that is not
+> end-to-end encrypted. A *working* status and a high score only mean that a test request was relayed;
+> they say nothing about privacy, anonymity or security.
+
+> [!NOTE]
+> **ProxyHunter 2.0** (release candidate, branch `develop`) adds database migrations, a failure
+> taxonomy, explainable scores with confidence, proxy detail/history/status APIs, a searchable proxy
+> table, validated publication with checksums and stricter privacy defaults. Upgrading from 1.x:
+> [docs/MIGRATION_v2.md](docs/MIGRATION_v2.md).
+
 ## Table of contents
 
 - [Why ProxyHunter](#why-proxyhunter)
@@ -54,6 +65,7 @@ text, JSON and base64 subscriptions - automatically, every few hours, through Gi
 - [Quality scoring](#quality-scoring)
 - [Security and privacy](#security-and-privacy)
 - [Troubleshooting](#troubleshooting)
+- [Documentation](#documentation)
 - [Contributing](#contributing)
 - [License](#license)
 
@@ -84,15 +96,15 @@ through a pipeline:
 | Sources | GitHub (paths or glob patterns via API), public Telegram channels (`t.me/s/<channel>` web preview), subscriptions (honours `Subscription-Userinfo` expiry), websites, URLs, local files, plugins (`module:Class`, entry points) |
 | Collection | asyncio + aiohttp, bounded concurrency, per-source timeouts, retries with exponential backoff + jitter (`Retry-After` aware), per-host token-bucket rate limiting, response size caps, source reliability statistics |
 | Formats | share links, base64 (nested), HTML (links + text), Clash/Clash.Meta YAML, sing-box JSON, SIP008, generic JSON lists, `ip:port`, `user:pass@ip:port`, `ip:port:user:pass` |
-| Validation | syntax & structural validation, endpoint normalisation (IDNA, IPv6), policy checks (ports, private ranges, allow/deny lists), DNS, TCP, TLS, protocol handshakes, end-to-end tunnel test, latency, jitter, stability (repeated attempts), optional byte-capped throughput, expiry detection, duplicate detection |
-| Fair scheduling | untested configurations are tested round-robin across protocols; offline ones are retried with exponential backoff, so no single large source starves the others |
-| Telegram | MTProto (simple, `dd` secure, `ee` fake-TLS with HMAC-verified ServerHello) and SOCKS5 proxies verified against a Telegram DC, published separately as `t.me` or `tg://` links |
-| Scoring | configurable weights and thresholds, categories Excellent / Good / Average / Poor / Offline, history-based reliability trends |
-| Storage | SQLAlchemy 2 (SQLite by default, PostgreSQL-ready), test history with retention, pruning of dead entries |
-| Publishing | text, JSON and base64 subscription files, protocol-specific files, statistics, publication policies (quality threshold, max age, trusted/untrusted/excluded sources, protocol-verified only), atomic writes |
-| API & UI | optional FastAPI service with pagination, filtering, validation and rate limiting; dependency-free dark dashboard that also runs from static files on GitHub Pages |
+| Validation | syntax & structural validation, endpoint normalisation (IDNA, IPv6), policy checks (ports, private ranges, allow/deny lists), DNS, TCP, TLS, protocol handshakes, end-to-end tunnel test, latency, jitter, stability (repeated attempts), optional byte-capped throughput, expiry detection, duplicate detection, **failure taxonomy** (timeout, unreachable, DNS, TLS, certificate, handshake, tunnel, ...) |
+| Fair scheduling | a share of every run re-verifies working configurations, untested ones are tested round-robin across protocols, offline ones are retried with exponential backoff |
+| Telegram | MTProto (simple, `dd` secure, `ee` fake-TLS with HMAC-verified ServerHello) and SOCKS5 proxies verified against a Telegram DC; only data-center-verified proxies are published as Telegram proxies, with `t.me` and `tg://` links |
+| Scoring | transparent model v2: configurable weights, lifetime reliability, expiry factor, stored explanation (points per component) and confidence level; categories Excellent / Good / Average / Poor / Offline |
+| Storage | SQLAlchemy 2 (SQLite by default, PostgreSQL-ready), versioned migrations with backup (`migrate`), test history with retention, pruning of dead entries |
+| Publishing | text, JSON and base64 subscription files, protocol-specific files, statistics, publication policies (quality threshold, max age, trusted/untrusted/excluded/private sources, protocol-verified only), whole-output validation before writing, `manifest.json` with SHA-256 checksums |
+| API & UI | optional read-only FastAPI service (credential-free by default) with listings, details, history, status, search, pagination and rate limiting; dependency-free dark dashboard with failure and latency charts and a searchable proxy table, also on GitHub Pages |
 | Security | SSRF protection, private/loopback blocking, DNS-rebinding protection, URL validation, source allowlist, redirect re-validation, plugin gating, concurrency/resource limits, secret redaction, hash-pinned dependencies |
-| Operations | CLI, structured JSON logging, hardened Docker image, docker-compose (API + worker), Makefile, scheduled GitHub Actions pipeline, CI with lint/type-check/tests/dependency audit and an Xray-core interoperability job |
+| Operations | CLI, structured JSON logging, hardened Docker image, docker-compose (API + worker), Makefile, scheduled collection and validation workflows with a freshness watchdog, CI with lint/type-check/tests (coverage gate)/dependency audit/CodeQL and an Xray-core interoperability job, reproducible benchmarks |
 
 ## Supported protocols and verification depth
 
@@ -265,25 +277,43 @@ python main.py serve            # REST API + dashboard on http://127.0.0.1:8000/
 | `sources [--json]` | sources and their reliability |
 | `check URI [--json]` | test one share link ad hoc (nothing is stored, credentials are never echoed) |
 | `serve [--host H] [--port P]` | REST API and dashboard |
-| `init-db` / `prune` | create the schema / apply retention rules |
+| `migrate [--check]` | create or upgrade the database schema (`--check` only reports; `init-db` is an alias) |
+| `prune` | apply retention rules |
 
 Global options: `--config PATH`, `--log-level {DEBUG,INFO,WARNING,ERROR}`, `--log-format {console,json}`,
 `--version`. Exit codes: `0` success, `1` failure, `2` usage or configuration error.
 
-Example `check` output:
+`check` output against a local SOCKS5 test server (port shown as 1080; the password is never echoed):
 
 ```text
-endpoint          socks5://203.0.113.10:1080
+endpoint          socks5://127.0.0.1:1080
 status            working
 success           True
 validation_level  protocol
 stage             complete
-latency_ms        412.37
-connect_ms        96.1
-jitter_ms         18.4
+latency_ms        13.69
+connect_ms        4.34
+jitter_ms         12.78
 attempts          3
 successes         3
 ```
+
+and for an address the security policy does not allow (nothing is contacted):
+
+```text
+endpoint          socks5://192.0.2.10:1080
+status            invalid
+success           False
+validation_level  none
+stage             policy
+attempts          0
+successes         0
+failure           blocked
+error             blocked by policy: address 192.0.2.10 is not public (private)
+```
+
+Full reference: [docs/cli.md](docs/cli.md).
+
 
 ## Docker deployment
 
@@ -373,10 +403,12 @@ sources:
 
 | Workflow | Trigger | What it does |
 | --- | --- | --- |
-| [CI](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/ci.yml) | push / pull request | Ruff lint + format check, mypy, actionlint, `pip-audit` on both lock files, pytest on Linux (3.12, 3.13) and Windows (3.13) with JUnit/coverage reports, Xray-core interoperability tests |
-| [Update proxies](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/update-proxies.yml) | every 6 hours, manual | collect → validate/test → deduplicate/score → publish → statistics → commit `results/` when changed |
+| [CI](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/ci.yml) | push (`main`, `develop`) / pull request | Ruff lint + format check, mypy, actionlint, `pip-audit` on both lock files, dependency review (PRs), pytest on Linux (3.12, 3.13) and Windows (3.13) with a coverage gate and JUnit/coverage reports, Xray-core interoperability tests |
+| [CodeQL](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/codeql.yml) | push / pull request / weekly | static analysis of Python, the dashboard JavaScript and the workflows |
+| [Update proxies](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/update-proxies.yml) | every 6 hours (full), every 6 hours offset by 3 h (validation only), manual | migrate → collect → validate/test → deduplicate/score → publish → statistics → commit `results/` when changed; manual runs can be dry runs (`publish: false`) |
+| [Results freshness](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/freshness.yml) | twice a day, manual | fails (and notifies) when the published results are older than `PROXYHUNTER_MAX_RESULTS_AGE_HOURS` (18) |
 | [Docker](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/docker.yml) | Docker-related changes, tags, manual | build, CLI smoke tests, hardened container start, health check, API probes; optional GHCR publish |
-| [Pages](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/pages.yml) | after each update, dashboard changes, manual | deploys the dashboard and public results to <https://abolfazlrwm.github.io/ProxyHunter/> |
+| [Pages](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/pages.yml) | after each update on `main`, dashboard changes, manual | deploys the dashboard and public results to <https://abolfazlrwm.github.io/ProxyHunter/> |
 
 Security design of the workflows:
 
@@ -398,6 +430,7 @@ Configuration (*Settings → Secrets and variables → Actions*):
 | `PROXYHUNTER_TEST_LIMIT` | variable | configurations tested per run (default 3000) |
 | `PROXYHUNTER_TEST_CONCURRENCY` | variable | parallel tests (default 128) |
 | `PROXYHUNTER_MIN_QUALITY` | variable | minimum score for working lists (default 0) |
+| `PROXYHUNTER_MAX_RESULTS_AGE_HOURS` | variable | age after which the freshness watchdog fails (default 18) |
 | `PUBLISH_DOCKER_IMAGE` | variable | `true` to publish `ghcr.io/abolfazlrwm/proxyhunter` for version tags / manual runs |
 
 To change the schedule, edit the `cron` expression in
@@ -405,45 +438,68 @@ To change the schedule, edit the `cron` expression in
 
 ## REST API
 
-Start with `python main.py serve` (interactive docs at `/docs`, OpenAPI at `/openapi.json`).
-All endpoints are read-only, rate limited per client IP (`429` + `Retry-After` when exceeded) and only
-expose configurations allowed by the publication policy.
+Start with `python main.py serve` (interactive docs at `/docs`, OpenAPI at `/openapi.json`; full
+reference in [docs/api.md](docs/api.md)). All endpoints are read-only `GET`s, rate limited per client
+IP (`429` + `Retry-After` when exceeded), only expose configurations allowed by the publication
+policy and never name private sources. **Share links are omitted by default**
+(`api.expose_config_uris: false`) because they embed proxy credentials.
 
 | Method & path | Description |
 | --- | --- |
 | `GET /api/v1/health` | service + database status, last collection/test timestamps |
-| `GET /api/v1/stats` | full statistics document (same as `results/statistics.json`) |
+| `GET /api/v1/status` | schema version, totals, latest collection / validation / publication runs |
+| `GET /api/v1/stats` | full statistics document (same as `results/statistics.json`, incl. failure kinds) |
 | `GET /api/v1/configs` | published configurations (working, plus untested when allowed) |
 | `GET /api/v1/configs/working` | configurations whose latest test succeeded |
 | `GET /api/v1/configs/{protocol}` | working configurations of one protocol (`vmess`, `vless`, `trojan`, `shadowsocks`, `socks5`, `http`, `https`, `mtproto`) |
-| `GET /api/v1/telegram-proxies` | working Telegram MTProto / SOCKS5 proxies (`type=mtproto\|socks5`) |
-| `GET /api/v1/sources` | source reliability statistics |
+| `GET /api/v1/telegram-proxies` | Telegram-verified MTProto / SOCKS5 proxies (`type=mtproto\|socks5`) |
+| `GET /api/v1/proxies/{id}` | one configuration with score explanation, confidence, failure kind and recent tests |
+| `GET /api/v1/proxies/{id}/history` | recent tests of one configuration |
+| `GET /api/v1/sources` | source reliability statistics (public sources) |
 | `GET /api/v1/history?days=30` | daily test aggregates |
 
 Common query parameters: `page` (1-based), `page_size` (≤ `api.max_page_size`), `protocol`
 (repeatable), `category` (`excellent|good|average|poor`), `min_score`, `max_latency_ms`, `source`,
-`telegram`, `sort` (`score|latency|last_checked|first_seen`), `order` (`asc|desc`).
+`telegram`, `q` (host search), `sort` (`score|latency|last_checked|first_seen`), `order` (`asc|desc`).
 
 ```bash
 curl "http://127.0.0.1:8000/api/v1/configs/working?protocol=vless&sort=latency&order=asc&page_size=20"
 ```
 
+Response generated against a local test database (documentation address):
+
 ```json
 {
   "items": [
     {
-      "id": "3f0c2a9d81b4e7c1",
+      "id": "a5cd2be55c915452",
       "protocol": "vless",
-      "uri": "vless://...#VLESS%20%7C%20182ms%20%7C%20Excellent%20%7C%20ProxyHunter",
-      "host": "203.0.113.7", "port": 443, "network": "ws", "security": "tls",
-      "telegram": false, "status": "working",
-      "quality_score": 91.4, "quality_category": "excellent", "validation_level": "protocol",
-      "latency_ms": 182.3, "jitter_ms": 11.0, "throughput_kbps": null,
-      "first_seen_at": "2026-01-14T06:12:01Z", "last_checked_at": "2026-01-15T06:20:44Z",
-      "last_success_at": "2026-01-15T06:20:44Z", "sources": ["barry-far"]
+      "uri": null,
+      "host": "192.0.2.10",
+      "port": 443,
+      "network": "tcp",
+      "security": "tls",
+      "telegram": false,
+      "status": "working",
+      "quality_score": 90.47,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "latency_ms": 184.5,
+      "jitter_ms": 6.2,
+      "throughput_kbps": null,
+      "first_seen_at": "2026-12-09T21:13:15.816080Z",
+      "last_checked_at": "2026-12-09T21:13:15.816080Z",
+      "last_success_at": "2026-12-09T21:13:15.816080Z",
+      "sources": [
+        "example-list"
+      ],
+      "confidence": "low"
     }
   ],
-  "total": 1, "page": 1, "page_size": 20, "pages": 1
+  "total": 1,
+  "page": 1,
+  "page_size": 20,
+  "pages": 1
 }
 ```
 
@@ -481,18 +537,26 @@ Configurations that failed validation (invalid, offline, expired, untestable) ar
 
 ## Quality scoring
 
-`score = 100 × Σ wᵢ·cᵢ / Σ wᵢ` over the last `history_window` test runs:
+Scoring model v2: `score = 100 × expiry_factor × Σ wᵢ·cᵢ / Σ wᵢ` over the last `history_window` runs.
 
 | Component (default weight) | Definition |
 | --- | --- |
-| success rate (0.35) | Laplace-smoothed successful attempts: `(s + 1) / (n + 2)` |
+| success rate (0.30) | recent availability: Laplace-smoothed successful attempts `(s + 1) / (n + 2)` |
 | latency (0.25) | median recent latency mapped logarithmically from 1 (≤ 300 ms) to 0 (≥ 5000 ms) |
-| stability (0.20) | `0.6 × run consistency + 0.4 × (1 − jitter / latency)` |
+| stability (0.15) | `0.6 × run consistency + 0.4 × (1 − jitter / latency)` |
 | recency (0.10) | `0.5 ^ (hours since last success / 24)` |
-| validation (0.10) | protocol 1.0 · handshake 0.8 · transport 0.6 · TLS 0.5 · TCP 0.3 |
+| validation (0.10) | handshake depth: protocol 1.0 · handshake 0.8 · transport 0.6 · TLS 0.5 · TCP 0.3 |
+| reliability (0.10) | lifetime success ratio of all runs: `(good runs + 1) / (runs + 2)` |
+
+The expiry factor fades a score to 50 % during the last `expiry_warning_hours` (72) before an expiry
+date announced by the source. Every score is stored with an **explanation** (the points each
+component contributed - they add up to the score) and a **confidence** level (`high` from 5 runs,
+`medium` from 2, lowered when the last check is older than 24 h), visible in
+`GET /api/v1/proxies/{id}`, `working-configs.json` and the dashboard.
 
 Categories: **Excellent** ≥ 80, **Good** ≥ 60, **Average** ≥ 40, **Poor** < 40, **Offline** when the
-latest test failed. Latency is the end-to-end time of the verification request through the proxy.
+latest test failed. Latency is the end-to-end time of the verification request through the proxy. A
+score measures reachability and performance only - **never privacy, anonymity or security**.
 
 ## Security and privacy
 
@@ -531,6 +595,21 @@ Full policy and private reporting: [SECURITY.md](SECURITY.md) - report vulnerabi
 | REALITY / Vision / gRPC configs are only "tls" level | by design - those transports are verified up to TLS; set `publishing.require_protocol_verification: true` to publish fully verified configs only. |
 | Raw result URLs return 404 | the update workflow has not completed a run yet - start it from the Actions tab. |
 | Want more detail | `--log-level DEBUG`, `--log-format json`. Logs never contain credentials. |
+
+## Documentation
+
+| Topic | Document |
+| --- | --- |
+| Installation (Linux, Windows PowerShell, Docker, PostgreSQL) | [docs/installation.md](docs/installation.md) |
+| Command line | [docs/cli.md](docs/cli.md) |
+| REST API | [docs/api.md](docs/api.md) |
+| Configuration reference | [docs/configuration.md](docs/configuration.md) |
+| Architecture, migrations, scoring | [docs/architecture.md](docs/architecture.md) |
+| Source plugins | [docs/plugins.md](docs/plugins.md) |
+| Troubleshooting and failure kinds | [docs/troubleshooting.md](docs/troubleshooting.md) |
+| Upgrading from 1.x | [docs/MIGRATION_v2.md](docs/MIGRATION_v2.md) |
+| Benchmarks | [docs/benchmarks.md](docs/benchmarks.md) |
+| Roadmap | [docs/V2_ROADMAP.md](docs/V2_ROADMAP.md) |
 
 ## Contributing
 
