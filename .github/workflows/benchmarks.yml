@@ -1,10 +1,16 @@
 name: Benchmarks
 
-# Manual, reproducible performance comparison between a released version and this branch on a
-# GitHub-hosted runner (see benchmarks/run_benchmarks.py). Nothing is published or committed;
-# the report is attached to the run summary and uploaded as an artifact.
+# Reproducible performance comparison between a released version and this branch on a
+# GitHub-hosted runner (see benchmarks/run_benchmarks.py). Runs manually and when the benchmark
+# harness changes on develop. Nothing is published or committed; the report is attached to the
+# run summary and uploaded as an artifact.
 
 on:
+  push:
+    branches: [develop]
+    paths:
+      - "benchmarks/**"
+      - .github/workflows/benchmarks.yml
   workflow_dispatch:
     inputs:
       baseline:
@@ -29,7 +35,7 @@ concurrency:
 
 jobs:
   benchmark:
-    name: Benchmark ${{ inputs.baseline }} vs ${{ github.ref_name }}
+    name: Benchmark ${{ inputs.baseline || 'v1.0.0' }} vs ${{ github.ref_name }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -48,10 +54,11 @@ jobs:
           python -m pip install --no-deps -e .
       - name: Run benchmarks
         env:
-          BASELINE: ${{ inputs.baseline }}
-          CONFIGS: ${{ inputs.configs }}
-          VALIDATE: ${{ inputs.validate }}
-          REPEAT: ${{ inputs.repeat }}
+          # push events have no inputs: fall back to the documented defaults
+          BASELINE: ${{ inputs.baseline || 'v1.0.0' }}
+          CONFIGS: ${{ inputs.configs || '20000' }}
+          VALIDATE: ${{ inputs.validate || '400' }}
+          REPEAT: ${{ inputs.repeat || '5' }}
         run: |
           for value in "${CONFIGS}" "${VALIDATE}" "${REPEAT}"; do
             if ! [[ "${value}" =~ ^[0-9]{1,6}$ ]]; then
