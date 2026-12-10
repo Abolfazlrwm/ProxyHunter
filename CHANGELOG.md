@@ -97,6 +97,10 @@ All notable changes to this project are documented here. The format follows
   signed SLSA build provenance (Sigstore, `gh attestation verify`); and, for pushed tags only, upload
   to the existing release or a new **draft** release (assets are never replaced).
 - `pip-audit` also checks the release tool lock file.
+- The image applies Debian security updates at build time and no longer contains pip. The first scan
+  of the pinned base image (the newest official `python:3.13-slim`) found 0 CRITICAL and 56 HIGH
+  Debian findings - fixes available for libc, OpenSSL and zstd - plus fixable HIGH findings in pip's
+  vendored urllib3 and msgpack. For version tags the scan also fails on fixable HIGH findings.
 
 ### Removed (breaking since 2.0.0-rc.2)
 

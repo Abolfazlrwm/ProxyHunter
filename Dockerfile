@@ -22,11 +22,22 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+# Debian security updates released after the pinned base image was built (the image scan
+# in CI found fixed HIGH vulnerabilities in libc, OpenSSL and zstd of the latest official
+# python:3.13-slim build).
+RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
+ && apt-get clean \
+ && rm -rf /var/lib/apt/lists/*
+
 RUN groupadd --system --gid 10001 proxyhunter \
  && useradd --system --uid 10001 --gid proxyhunter --home-dir /app --shell /usr/sbin/nologin proxyhunter
 
+# pip is removed after installing the locked dependencies: nothing installs packages at run
+# time, and its vendored libraries (urllib3, msgpack, ...) only add attack surface.
 COPY requirements.txt ./
-RUN pip install --require-hashes -r requirements.txt
+RUN pip install --require-hashes -r requirements.txt \
+ && pip uninstall --yes pip
 
 COPY LICENSE main.py ./
 COPY proxyhunter ./proxyhunter
