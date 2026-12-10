@@ -232,3 +232,22 @@ def test_untrusted_strings_are_rendered_as_text(tmp_path: Path, serve: Any) -> N
     assert "xss-&lt;img" in dom  # rendered as text ...
     assert f'<img src="{probe}"' not in dom and '<script>fetch("' not in dom  # ... never as markup
     assert beacon.requests == []  # no payload was executed or loaded
+
+
+def test_built_pages_stays_in_project_and_never_requests_raw_feeds(tmp_path: Path, serve: Any) -> None:
+    from scripts.build_pages import build
+
+    project = tmp_path / "checkout"
+    shutil.copytree(STATIC, project / "proxyhunter/dashboard/static")
+    (project / "results").mkdir()
+    (project / "results/statistics.json").write_text(json.dumps({"totals": {"discovered": 17}}))
+    public = tmp_path / "public"
+    public.mkdir()
+    build(project, public / "project")
+    server = serve(public)
+    dom = dump_dom(f"http://127.0.0.1:{server.server_port}/project/?data=checkout", tmp_path / "profile")
+    assert 'id="kpi-total">17<' in dom
+    requests = [request.split("?", 1)[0] for request in server.requests]
+    assert "/project/results/statistics.json" in requests
+    assert not any(path.endswith("working-configs.json") for path in requests)
+    assert all(path.startswith("/project/") or path == "/favicon.ico" for path in requests)

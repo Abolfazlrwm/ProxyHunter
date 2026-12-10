@@ -12,7 +12,7 @@ from typing import Any
 
 ASSETS = ("index.html", "app.js", "styles.css", "favicon.svg")
 PROTOCOLS = frozenset({"http", "https", "socks5", "vmess", "vless", "shadowsocks", "trojan", "mtproto"})
-COUNTS = "pending working offline invalid expired untestable discovered"
+COUNTS = "pending reachable working offline invalid expired untestable discovered"
 LATENCY = "average_latency_ms median_latency_ms"
 MAX_BYTES = 4 * 1024 * 1024
 
@@ -104,7 +104,15 @@ def build(root: Path, out: Path, generation: Path | None = None) -> None:
     out.mkdir(exist_ok=False)
     (out / "results").mkdir()
     for name in ASSETS:
-        shutil.copyfile(static / name, out / name)
+        if name == "index.html":
+            if "<head>" not in html:
+                raise ValueError("missing dashboard head")
+            (out / name).write_text(
+                html.replace("<head>", '<head><meta name="proxyhunter-view" content="aggregates">', 1),
+                encoding="utf-8",
+            )
+        else:
+            shutil.copyfile(static / name, out / name)
     (out / "results/statistics.json").write_text(
         json.dumps(stats, sort_keys=True, allow_nan=False) + "\n", encoding="utf-8"
     )

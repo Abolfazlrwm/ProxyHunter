@@ -18,7 +18,7 @@ def fixture_tree(root: Path) -> Path:
     for name in ASSETS:
         (static / name).write_text("asset", encoding="utf-8")
     (static / "index.html").write_text(
-        """<meta http-equiv="Content-Security-Policy" content="connect-src 'self'">""", encoding="utf-8"
+        """<head><meta http-equiv="Content-Security-Policy" content="connect-src 'self'">""", encoding="utf-8"
     )
     (results / "statistics.json").write_text(json.dumps({"totals": {"discovered": 0}}), encoding="utf-8")
     for name in ("config.json", "working-configs.txt", "subscription.txt", "debug.db"):
