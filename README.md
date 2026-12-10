@@ -17,7 +17,7 @@
 [![Ruff](https://img.shields.io/badge/lint-ruff-261230)](https://docs.astral.sh/ruff/)
 [![mypy](https://img.shields.io/badge/types-mypy-2a6db2)](https://mypy-lang.org/)
 [![Desktop](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/desktop.yml/badge.svg)](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/desktop.yml)
-[![Windows](https://img.shields.io/badge/desktop-Windows%2010%20%7C%2011-0078D4?logo=windows&logoColor=white)](docs/desktop.md)
+[![Windows](https://img.shields.io/badge/desktop-Windows%20x64-0078D4?logo=windows&logoColor=white)](docs/desktop.md)
 
 [Live dashboard](https://abolfazlrwm.github.io/ProxyHunter/) · [Subscription](https://raw.githubusercontent.com/Abolfazlrwm/ProxyHunter/main/results/subscription.txt) ·
 [Telegram proxies](https://raw.githubusercontent.com/Abolfazlrwm/ProxyHunter/main/results/telegram-proxies.txt) · [Quick start](#quick-start) · [API](#rest-api) ·
@@ -340,6 +340,8 @@ with SHA-256 checksums and signed build provenance) ·
 [راهنمای فارسی](docs/fa/desktop.md) ·
 [Build from source](docs/desktop-build.md) ·
 [Roadmap](docs/desktop-roadmap.md)
+
+**Supported systems:** 64-bit Windows. Tested on Windows 11 and on Windows Server 2025 (the CI runner); Windows 10 is targeted but not yet verified.
 
 From source: `pip install -e ".[desktop]"`, then `proxyhunter-desktop`.
 

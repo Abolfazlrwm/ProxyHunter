@@ -13,7 +13,7 @@ computer: no telemetry, no accounts, no uploads.
 | `ProxyHunterDesktop-0.2.0-win64-portable.zip` | Portable: extract and run `ProxyHunterDesktop.exe` |
 | `SHA256SUMS-desktop.txt` | Checksums |
 
-Windows 10 or 11, 64-bit. Upgrading keeps your settings and database, which live in
+64-bit Windows. Tested on Windows 11 and on Windows Server 2025 (the CI runner); Windows 10 is targeted but not yet verified. Upgrading keeps your settings and database, which live in
 `%LOCALAPPDATA%\ProxyHunter Desktop`.
 
 > **SmartScreen:** the build is not code-signed, so Windows may show *"Windows protected your PC"*.
@@ -44,6 +44,16 @@ Windows 10 or 11, 64-bit. Upgrading keeps your settings and database, which live
 - A database backup could depend on write-ahead-log side files. Backups are now one self-contained file.
 - Upgrading the installer over an older version could leave outdated bundled libraries behind. Upgrades
   now replace the program folder cleanly.
+- **Large imports were cut at 20,000 configurations without a warning.** One import now stores up to
+  200,000 configurations; if a file holds more, the app says exactly how many were stored. Collections
+  that hit a size limit are reported as warnings, not successes.
+- A full disk, a locked database (for example held by antivirus or OneDrive) or a read-only data folder
+  showed "Unexpected error". These now get clear, actionable messages.
+- Restoring from the live database file was accepted and overwrote the safety copy of an earlier
+  restore. It is now refused. A restore interrupted by a crash or power loss is finished (or rolled
+  back) at the next start instead of leaving no database.
+- Backups named after Windows devices (`NUL`, `CON`, …) or files ProxyHunter manages are refused with a
+  clear message.
 
 ### Verified in CI before release
 

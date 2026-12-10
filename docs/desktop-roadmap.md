@@ -1,6 +1,6 @@
 # ProxyHunter Desktop roadmap
 
-ProxyHunter Desktop **0.1.x** is the minimum viable product: a complete, tested desktop flow from
+ProxyHunter Desktop **0.2.x** is the current preview: a complete, tested desktop flow from
 collection to verified export, packaged for Windows. This page lists what is planned next. Items
 move into a release only after they are implemented, tested and documented.
 
@@ -42,6 +42,8 @@ move into a release only after they are implemented, tested and documented.
 - [x] A second launch brings the running window to the front
 - [x] Accessible names for navigation, filters, tables and charts
 - [x] Installer upgrades remove stale files; CI checks uninstall data retention and upgrades from the previous release
+- [x] Large imports (up to 200,000 configurations) are stored completely, and any size-limit cut is reported
+- [x] Clear messages for a full disk, a locked or read-only database; safer restores (the live database is refused, an interrupted restore is finished or rolled back at the next start)
 
 ## 0.3.0: everyday usability (planned)
 
@@ -62,6 +64,7 @@ move into a release only after they are implemented, tested and documented.
 
 - [ ] Linux (AppImage) and macOS builds. The code is Qt-based; packaging and testing are what remain
 - [ ] Code signing, once a certificate is available
+- [ ] Verified Windows 10 support (needs a Windows 10 test machine or runner)
 - [ ] Full localisation (Persian UI strings, right-to-left layout)
 - [ ] Optional GeoIP country column from a local, user-provided database
 

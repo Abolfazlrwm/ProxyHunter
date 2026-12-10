@@ -5,7 +5,7 @@ configurations, stores them in a local SQLite database, searches and filters the
 them within a scope you authorize, and exports verified local files. It runs entirely on your
 computer: there are no accounts, no telemetry and no automatic uploads.
 
-> **Status:** MVP preview (0.1.x), built on the unreleased ProxyHunter 2.0 core
+> **Status:** preview (0.2.x), built on the unreleased ProxyHunter 2.0 core
 > (`2.0.0rc3`). See [MVP limitations](#mvp-limitations).
 
 - [Install](#install)
@@ -24,7 +24,8 @@ computer: there are no accounts, no telemetry and no automatic uploads.
 
 ## Install
 
-**Requirements:** Windows 10 or 11, 64-bit. No Python installation is needed.
+**Requirements:** 64-bit Windows. Tested on Windows 11 and on Windows Server 2025 (the CI runner); Windows 10 is targeted but not yet verified. No Python installation is needed. If you run it on
+Windows 10, please report the result in an issue.
 
 ### Portable build (zip)
 
@@ -93,7 +94,9 @@ failing, paused after repeated failures, or not fetched yet, with the latest err
   size limits and timeouts. A progress bar counts finished sources. The activity list shows each
   source's result. A failing source never stops the others.
 - **Stop** cancels the collection. A cancelled collection stores nothing from that run.
-- **Import file…** reads a local text, Base64 subscription, Clash, sing-box or JSON file of up to 20 MiB.
+- **Import file…** reads a local text, Base64 subscription, Clash, sing-box or JSON file of up to 20 MiB
+  and up to 200,000 configurations. If a file holds more, the first 200,000 are stored and a warning
+  says so; nothing is dropped silently. Public sources keep their own limit of 20,000 per source.
   Imported configurations are marked *private*. The file path is never shown or exported.
 - Untick a source to disable it. The choice is saved.
 
@@ -233,6 +236,9 @@ Settings are saved to `preferences.json` and persist across restarts. They cover
 |-----------|-----------------------|
 | **Settings → Back up database now…** (or File → Back up database…) | Writes a consistent copy with SQLite's online backup, even while the app is open. The copy is a single self-contained `.db` file. It is integrity-checked before success is reported |
 | **Settings → Restore from backup…** | Checks the file first: it must be SQLite, pass `PRAGMA integrity_check`, contain the ProxyHunter tables, and not come from a newer version. Then it shows the number of configurations and last activity, and asks for confirmation. The current database is kept as `proxyhunter.db.before-restore.bak`. If the restored file cannot be opened, the previous database is put back automatically |
+| Choosing the live database (or one of its `-wal`/`-shm` files) as the restore source | Refused before anything changes, so the safety copy of an earlier restore is never overwritten |
+| App closed or power lost **during** a restore | At the next start the restore is finished if the confirmed, validated file is complete, otherwise the previous database is put back. A short notice says which happened |
+| Backup file name that is a Windows device name (`NUL`, `CON`, `COM1`…) or a file ProxyHunter manages (`proxyhunter.db-wal`, `…before-restore.bak`) | Refused with a clear message; choose another name |
 | **Delete all stored configurations** | Keeps the previous database as `proxyhunter.db.before-clear.bak` |
 | Database damaged at startup | Offers to move the file aside as `proxyhunter.db.corrupt-<date>`. The file is kept, never deleted |
 | App closed or crashed during a task | The task is marked *interrupted* at the next start. Results stored before that point are kept |
@@ -305,7 +311,11 @@ Environment variables and `.env` files used by the CLI do **not** affect the des
 | Validation button is disabled | Read the red banner on the Validation page. A scope, an HTTPS test URL and the confirmation are required, and at least one stored configuration must be inside the scope |
 | Every source fails | Check your internet connection, or a proxy or firewall that blocks `raw.githubusercontent.com`. A source that keeps failing is paused automatically, with an exponential cooldown |
 | "Your settings file could not be read" | `preferences.json` was corrupted. It was renamed to `preferences.json.invalid` and defaults are used |
-| Database errors | Close the app, then rename `data\proxyhunter.db` to start fresh. Logs are in `%LOCALAPPDATA%\ProxyHunter Desktop\logs` |
+| "The disk is full" | Free space on the drive that holds the data folder (shown in **Help → Diagnostics…**), then repeat the task. Work stored before the error is kept |
+| "The database is busy" | Another program (often antivirus or a backup/sync tool such as OneDrive) has the database open. Wait a moment and try again, or exclude the data folder from that tool |
+| "The database cannot be written" | The data folder is read-only or your account cannot write to it. Fix the folder permissions, or choose another database folder in **Settings** |
+| "Imported only the first … configurations" | One import is limited to 200,000 configurations (and 20 MiB). Split the file and import the parts one after another |
+| Other database errors | Close the app, then rename `data\proxyhunter.db` to start fresh. Logs are in `%LOCALAPPDATA%\ProxyHunter Desktop\logs` |
 | "The local database could not be opened" | The database file is damaged, for example after a power loss. Choose **Move aside and start fresh**: the file is renamed to `proxyhunter.db.corrupt-<date>` and kept, and an empty database is created. Choose **Cancel** to change nothing |
 | Deleted all configurations by mistake | **Delete all stored configurations** keeps the previous database as `data\proxyhunter.db.before-clear.bak`. Close the app and rename the backup to `proxyhunter.db` to restore it. Only the most recent backup is kept |
 | "Every enabled source is paused" | Sources that fail repeatedly are paused, with the pause doubling each time (6 h up to 48 h). The Collect page shows the last error for each source. Check your connection or enable other sources |
@@ -314,7 +324,8 @@ Environment variables and `.env` files used by the CLI do **not** affect the des
 
 ## Known limitations
 
-- **Windows only for now.** The code uses Qt, so Linux and macOS packages are possible, but they are not built or tested.
+- **Windows only for now, and Windows 10 is not yet verified.** Builds are tested on Windows 11 and Windows Server 2025.
+  The code uses Qt, so Linux and macOS packages are possible, but they are not built or tested.
 - **The executable is not code-signed.** SmartScreen warnings are expected.
 - **No reliable country information.** The core has no GeoIP data.
 - **The Validation page needs an explicit authorization scope.** Testing "everything collected" is

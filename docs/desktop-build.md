@@ -6,7 +6,7 @@ per-user installer.
 
 ## Requirements
 
-- Windows 10 or 11, x64
+- Windows x64 (the build is made and tested on Windows 11 and Windows Server 2025)
 - Python 3.12 or 3.13, x64. 3.13 is used in CI.
 - Optional: [Inno Setup 6](https://jrsoftware.org/isinfo.php), only to build the installer
 

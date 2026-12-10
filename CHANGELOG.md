@@ -21,6 +21,7 @@ Release notes: [docs/releases/desktop-v0.2.0.md](docs/releases/desktop-v0.2.0.md
 - Multi-select in the proxy table and **Export selected rows**.
 - Single-instance activation: a second launch brings the running window to the front (local named pipe, one fixed message).
 - Accessible names and descriptions for navigation, filters, tables and charts.
+- Regression tests for data safety (`tests/desktop/test_data_safety.py`, `tests/desktop/test_ui_data_safety.py`).
 - CI: uninstall keeps user data; in-place upgrade from the newest published desktop release, with stale-file detection.
 
 ### Fixed
@@ -29,6 +30,17 @@ Release notes: [docs/releases/desktop-v0.2.0.md](docs/releases/desktop-v0.2.0.md
   documented 20 MiB limit. Import failures of local files now give an actionable message.
 - Backups inherited WAL mode and could depend on side files; they are now single self-contained files.
 - Installer upgrades could leave stale bundled libraries; `[InstallDelete]` now clears `{app}\_internal`.
+- Local imports were silently cut at 20,000 configurations (the per-source cap for public sources). Imports
+  now allow 200,000 (`MAX_IMPORT_CONFIGS`, equal to the core's total limit). The core reports sources cut
+  by a size limit in `CollectSummary.truncated`, also when `max_total_configs` is reached, and the desktop
+  shows truncated imports and collections as warnings.
+- SQLite "database or disk is full", "locked", "readonly" and "malformed" errors (also when wrapped by
+  SQLAlchemy) and `ENOSPC` now map to actionable messages instead of "Unexpected error (OperationalError)".
+- Restoring from the live database (or its `-wal`/`-shm` files) is refused; it previously overwrote the
+  safety copy. An interrupted restore is completed, rolled back or discarded at the next start
+  (`recover_interrupted_restore`).
+- Backup destinations that are Windows device names or files managed by ProxyHunter are refused.
+- The user guide no longer claims Windows 10 support that has not been tested.
 
 ## [desktop-v0.1.1] - ProxyHunter Desktop 0.1.1
 
