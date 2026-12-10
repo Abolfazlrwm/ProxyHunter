@@ -103,6 +103,68 @@ jobs:
           Copy-Item $report reports\installed-self-test.json
           $hash = (Get-FileHash $setup.FullName -Algorithm SHA256).Hash.ToLower()
           Add-Content dist\SHA256SUMS-desktop.txt "$hash  $($setup.Name)"
+      - name: Uninstall keeps user data; upgrade from the previous published release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          function Get-Entries {
+            Get-ChildItem "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall" |
+              Where-Object { (Get-ItemProperty $_.PSPath).DisplayName -like "ProxyHunter Desktop*" }
+          }
+          function Uninstall-From($dir) {
+            $u = Start-Process (Join-Path $dir "unins000.exe") -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait -PassThru
+            if ($u.ExitCode -ne 0) { throw "uninstaller exited with $($u.ExitCode)" }
+            Start-Sleep -Seconds 3
+            if (Test-Path (Join-Path $dir "ProxyHunterDesktop.exe")) { throw "uninstall left the executable behind" }
+            if (@(Get-Entries).Count -ne 0) { throw "uninstall left a registry entry" }
+          }
+          $userData = Join-Path $env:LOCALAPPDATA "ProxyHunter Desktop"
+          New-Item -ItemType Directory -Force (Join-Path $userData "data") | Out-Null
+          Set-Content (Join-Path $userData "data\keep-me.txt") "user data marker"
+          '{"appearance": {"theme": "dark"}}' | Set-Content (Join-Path $userData "preferences.json")
+
+          # 1) Uninstalling removes the program but keeps the user's data.
+          Uninstall-From (Join-Path $env:RUNNER_TEMP "ProxyHunterDesktop-installed")
+          if (-not (Test-Path (Join-Path $userData "data\keep-me.txt"))) { throw "uninstall removed user data" }
+          "uninstall: program and registry entry removed, user data kept" | Tee-Object -FilePath reports\upgrade.txt
+
+          # 2) Upgrade in place from the newest published desktop release.
+          $current = python -c "from proxyhunter.desktop import __version__; print(__version__)"
+          $tags = gh release list --repo $env:GITHUB_REPOSITORY --limit 50 --json tagName,isDraft `
+            --jq '.[] | select(.isDraft | not) | .tagName'
+          $previous = $tags | Where-Object { $_ -like "desktop-v*" -and $_ -ne "desktop-v$current" } | Select-Object -First 1
+          if (-not $previous) {
+            "upgrade: no earlier desktop release is published; upgrade check not applicable" | Tee-Object -FilePath reports\upgrade.txt -Append
+            exit 0
+          }
+          $old = Join-Path $env:RUNNER_TEMP "previous-release"
+          gh release download $previous --repo $env:GITHUB_REPOSITORY --pattern "*win64-setup.exe" --dir $old
+          $oldSetup = Get-ChildItem (Join-Path $old "*setup.exe") | Select-Object -First 1
+          $dir = Join-Path $env:RUNNER_TEMP "ProxyHunterDesktop-upgrade"
+          $installArgs = @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER", "/DIR=`"$dir`"")
+          if ((Start-Process $oldSetup.FullName -ArgumentList $installArgs -Wait -PassThru).ExitCode -ne 0) { throw "previous installer failed" }
+          $oldVersion = (Get-Item (Join-Path $dir "ProxyHunterDesktop.exe")).VersionInfo.ProductVersion
+          $setup = Get-ChildItem dist\ProxyHunterDesktop-*-win64-setup.exe | Select-Object -First 1
+          if ((Start-Process $setup.FullName -ArgumentList $installArgs -Wait -PassThru).ExitCode -ne 0) { throw "upgrade installer failed" }
+          $newVersion = (Get-Item (Join-Path $dir "ProxyHunterDesktop.exe")).VersionInfo.ProductVersion
+          if ($newVersion -ne $current) { throw "upgrade left version $newVersion, expected $current" }
+          $entries = @(Get-Entries)
+          if ($entries.Count -ne 1) { throw "expected one uninstall entry after the upgrade, found $($entries.Count)" }
+          if ((Get-ItemProperty $entries[0].PSPath).DisplayVersion -ne $current) { throw "registry version not updated" }
+          $built = Get-ChildItem dist\ProxyHunterDesktop\_internal -Recurse -File | ForEach-Object { $_.FullName.Substring((Resolve-Path dist\ProxyHunterDesktop\_internal).Path.Length) }
+          $installed = Get-ChildItem (Join-Path $dir "_internal") -Recurse -File | ForEach-Object { $_.FullName.Substring((Join-Path $dir "_internal").Length) }
+          $diff = Compare-Object $built $installed
+          if ($diff) { $diff | Format-Table | Out-String | Write-Host; throw "upgrade left stale or missing files in _internal" }
+          $report = Join-Path $env:RUNNER_TEMP "upgrade-self-test.json"
+          $run = Start-Process (Join-Path $dir "ProxyHunterDesktop.exe") -ArgumentList "--self-test", "`"$report`"" -Wait -PassThru
+          if ($run.ExitCode -ne 0) { Get-Content $report; throw "self-test after upgrade failed" }
+          Copy-Item $report reports\upgrade-self-test.json
+          if (-not (Test-Path (Join-Path $userData "data\keep-me.txt"))) { throw "upgrade removed user data" }
+          if ((Get-Content (Join-Path $userData "preferences.json") -Raw) -notmatch "dark") { throw "upgrade changed user settings" }
+          Uninstall-From $dir
+          "upgrade: $previous ($oldVersion) -> $current in place; one uninstall entry; no stale files; self-test passed; user data kept" |
+            Tee-Object -FilePath reports\upgrade.txt -Append
       - name: Collect reports
         if: ${{ always() }}
         shell: pwsh
