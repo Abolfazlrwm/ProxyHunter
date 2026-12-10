@@ -170,6 +170,7 @@ class TestingPolicy(_Section):
         default_factory=list, description="domains or CIDRs; empty = any public endpoint"
     )
     endpoint_denylist: list[str] = Field(default_factory=list)
+    literal_endpoints_only: bool = Field(default=False, description="reject hostnames before DNS")
 
 
 class ThroughputSettings(_Section):
@@ -184,6 +185,7 @@ class ThroughputSettings(_Section):
 class TelegramTestSettings(_Section):
     """Telegram specific connectivity checks."""
 
+    allow_dc_checks: bool = Field(default=True, description="permit the separate Telegram DC destination")
     dc_id: int = Field(default=2, ge=1, le=5)
     dc_addresses: dict[int, str] = Field(
         default_factory=lambda: {

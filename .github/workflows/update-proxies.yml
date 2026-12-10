@@ -50,10 +50,16 @@ jobs:
       PROXYHUNTER__TESTING__POLICY__ENDPOINT_ALLOWLIST: ${{ secrets.PROXYHUNTER_AUTHORIZED_ENDPOINTS }}
       PROXYHUNTER__TESTING__TEST_URL: ${{ secrets.PROXYHUNTER_AUTHORIZED_TEST_URL }}
       PROXYHUNTER__LOGGING__FORMAT: json
-      PROXYHUNTER__TESTING__CONCURRENCY: ${{ vars.PROXYHUNTER_TEST_CONCURRENCY || '128' }}
+      # Hosted scope is the approved endpoints and the single control URL, not Telegram DCs.
+      PROXYHUNTER__TESTING__POLICY__LITERAL_ENDPOINTS_ONLY: "true"
+      PROXYHUNTER__TESTING__CONCURRENCY: "4"
+      PROXYHUNTER__TESTING__PER_IP_CONCURRENCY: "1"
+      PROXYHUNTER__TESTING__CONNECTIONS_PER_SECOND: "2"
+      PROXYHUNTER__TESTING__TELEGRAM__ALLOW_DC_CHECKS: "false"
+      PROXYHUNTER__TESTING__THROUGHPUT__ENABLED: "false"
       PROXYHUNTER__PUBLISHING__MIN_QUALITY_SCORE: ${{ vars.PROXYHUNTER_MIN_QUALITY || '0' }}
       # Optional external database; empty values are ignored (an ephemeral SQLite file is used).
-      PROXYHUNTER__DATABASE__URL: ${{ github.ref == 'refs/heads/main' && secrets.PROXYHUNTER_DATABASE_URL || '' }}
+      PROXYHUNTER__DATABASE__URL: ${{ github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || inputs.publish) && secrets.PROXYHUNTER_DATABASE_URL || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -74,7 +80,7 @@ jobs:
       - name: Private sources (optional secret)
         id: private
         env:
-          PRIVATE_SOURCES: ${{ github.ref == 'refs/heads/main' && secrets.PROXYHUNTER_PRIVATE_SOURCES || '' }}
+          PRIVATE_SOURCES: ${{ github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || inputs.publish) && secrets.PROXYHUNTER_PRIVATE_SOURCES || '' }}
         run: |
           if [ -n "${PRIVATE_SOURCES}" ]; then
             umask 077
@@ -98,10 +104,10 @@ jobs:
 
       - name: 2-4. Validate, test, deduplicate and score
         env:
-          TEST_LIMIT: ${{ inputs.test_limit || vars.PROXYHUNTER_TEST_LIMIT || '3000' }}
+          TEST_LIMIT: ${{ inputs.test_limit || vars.PROXYHUNTER_TEST_LIMIT || '100' }}
         run: |
-          if ! [[ "${TEST_LIMIT}" =~ ^[0-9]{1,6}$ ]]; then
-            echo "::error::test limit must be a positive integer"
+          if ! [[ "${TEST_LIMIT}" =~ ^[1-9][0-9]{0,2}$ ]] || (( TEST_LIMIT > 100 )); then
+            echo "::error::hosted test limit must be between 1 and 100"
             exit 1
           fi
           python main.py test --limit "${TEST_LIMIT}"

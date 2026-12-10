@@ -371,6 +371,7 @@ class EndpointPolicy:
 
     def __init__(self, network_policy: NetworkPolicy, testing_policy: TestingPolicy) -> None:
         self.network_policy = network_policy
+        self.literal_endpoints_only = testing_policy.literal_endpoints_only
         self.allowed_ports = set(testing_policy.allowed_ports)
         self.blocked_ports = set(testing_policy.blocked_ports)
         self._allow_domains, self._allow_networks = _split_rules(testing_policy.endpoint_allowlist)
@@ -396,6 +397,8 @@ class EndpointPolicy:
         if ip is not None:
             self.check_address(str(ip))
             return
+        if self.literal_endpoints_only:
+            raise SecurityPolicyError("hosted endpoint scope requires an IP literal")
         normalized = normalize_hostname(host)
         check_hostname_safety(normalized, allow_private=self.network_policy.allow_private)
         if domain_matches(normalized, self._deny_domains):

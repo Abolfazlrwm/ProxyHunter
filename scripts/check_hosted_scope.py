@@ -5,6 +5,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import os
+import re
 from urllib.parse import urlsplit
 
 
@@ -31,6 +32,22 @@ def check_scope(raw: str, target: str) -> None:
         ) from None
     try:
         url = urlsplit(target)
+        host = url.hostname or ""
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError:
+            labels = host.lower().split(".")
+            if (
+                len(labels) < 2
+                or len(host) > 253
+                or not labels[-1].isalpha()
+                or labels[-1] in {"local", "localhost", "internal", "lan", "home", "arpa"}
+                or any(not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in labels)
+            ):
+                raise ValueError from None
+        else:
+            if not address.is_global or address.is_reserved or address.is_multicast or "%" in host:
+                raise ValueError
         if (
             url.scheme != "https"
             or not url.hostname

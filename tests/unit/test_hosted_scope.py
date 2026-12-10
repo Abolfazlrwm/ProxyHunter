@@ -46,3 +46,11 @@ def test_control_probe_is_required_and_errors_are_redacted(target: str) -> None:
 def test_narrow_scope_can_be_validated_offline() -> None:
     # Syntax validation only: no resolver, socket or HTTP client is called.
     check_scope(json.dumps(["8.8.8.8", "2606:4700:4700::1111"]), "https://probe.example.org/check")
+
+
+@pytest.mark.parametrize(
+    "host", ["localhost", "127.0.0.1", "[::1]", "service.internal", "2130706433", "127.1"]
+)
+def test_control_target_must_be_public(host: str) -> None:
+    with pytest.raises(ScopeError, match="AUTHORIZED_TEST_URL"):
+        check_scope(json.dumps(["8.8.8.8"]), f"https://{host}/approved")

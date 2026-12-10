@@ -30,6 +30,7 @@ from proxyhunter.core.models import (
     AttemptResult,
     CheckResult,
     FailureKind,
+    Protocol,
     ProxyConfig,
     ProxyStatus,
     TestStage,
@@ -262,6 +263,15 @@ class ConnectivityTester:
             kind = FailureKind.BLOCKED if verdict.kind == "policy" else FailureKind.INVALID
             return self._result(
                 item, ProxyStatus.INVALID, TestStage.POLICY, ValidationLevel.NONE, verdict.reason, kind
+            )
+        if config.protocol is Protocol.MTPROTO and not self.testing.telegram.allow_dc_checks:
+            return self._result(
+                item,
+                ProxyStatus.UNTESTABLE,
+                TestStage.POLICY,
+                ValidationLevel.SYNTAX,
+                "Telegram data-center checks are not authorized",
+                FailureKind.BLOCKED,
             )
         handler = self.registry.handler(config.protocol)
         capability = handler.capability(config)
