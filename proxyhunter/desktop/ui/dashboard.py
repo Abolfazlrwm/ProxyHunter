@@ -1,14 +1,14 @@
-"""Dashboard: totals from the local database, protocol distribution and recent activity."""
+"""Dashboard: live figures from the local database, charts and quick actions."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
+    QFrame,
     QGridLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
-    QProgressBar,
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
@@ -17,32 +17,79 @@ from PySide6.QtWidgets import (
 )
 
 from proxyhunter.desktop.service import DashboardData
-from proxyhunter.desktop.ui.widgets import StatCard, format_latency, format_time, notice, page_header
+from proxyhunter.desktop.ui.charts import SERIES_COLORS, DonutChart, Slice, StackedBar
+from proxyhunter.desktop.ui.widgets import StatCard, format_latency, format_time, notice
 
 RUN_LABELS = {"collect": "Collection", "test": "Validation", "run": "Pipeline run"}
+STATUS_COLORS = {
+    "verified": "#16a34a",
+    "reachable": "#d97706",
+    "pending": "#64748b",
+    "offline": "#dc2626",
+    "invalid": "#9333ea",
+    "expired": "#a16207",
+}
+
+
+def _section(title: str) -> tuple[QFrame, QVBoxLayout]:
+    frame = QFrame()
+    frame.setObjectName("Card")
+    layout = QVBoxLayout(frame)
+    layout.setContentsMargins(16, 12, 16, 12)
+    heading = QLabel(title)
+    heading.setObjectName("SectionTitle")
+    layout.addWidget(heading)
+    return frame, layout
 
 
 class DashboardPage(QWidget):
+    collect_requested = Signal()
+    import_requested = Signal()
+    export_requested = Signal()
+
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 20, 24, 20)
-        header_row = QHBoxLayout()
-        header_row.addWidget(
-            page_header("Dashboard", "Live figures from the local ProxyHunter database on this computer."), 1
-        )
+        layout.setContentsMargins(24, 20, 24, 16)
+        layout.setSpacing(12)
+
+        hero = QFrame()
+        hero.setObjectName("Hero")
+        hero_layout = QHBoxLayout(hero)
+        hero_layout.setContentsMargins(22, 16, 22, 16)
+        text = QVBoxLayout()
+        title = QLabel("Dashboard")
+        title.setObjectName("HeroTitle")
+        self.hero_sub = QLabel("Live figures from the local ProxyHunter database on this computer.")
+        self.hero_sub.setObjectName("HeroSub")
+        self.hero_sub.setTextFormat(Qt.TextFormat.PlainText)
+        text.addWidget(title)
+        text.addWidget(self.hero_sub)
+        hero_layout.addLayout(text, 1)
+        self.collect_button = QPushButton("Collect now")
+        self.import_button = QPushButton("Import file\u2026")
+        self.export_button = QPushButton("Export verified")
         self.refresh_button = QPushButton("Refresh")
-        header_row.addWidget(self.refresh_button, alignment=Qt.AlignmentFlag.AlignTop)
-        layout.addLayout(header_row)
+        for button in (self.collect_button, self.import_button, self.export_button, self.refresh_button):
+            button.setObjectName("HeroButton")
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            hero_layout.addWidget(button)
+        layout.addWidget(hero)
 
         grid = QGridLayout()
         grid.setSpacing(12)
-        self.total = StatCard("Collected configurations", "Unique configurations stored locally")
-        self.verified = StatCard("Verified end-to-end", "A request through the proxy succeeded")
-        self.reachable = StatCard("Reachable only", "TCP/TLS answered - not proof the proxy works")
-        self.pending = StatCard("Not tested yet", "Parsed and structurally valid")
-        self.failed = StatCard("Failed", "Offline, invalid or expired")
-        self.latency = StatCard("Average latency", "Of end-to-end verified configurations")
+        self.total = StatCard(
+            "Collected configurations", "Unique configurations stored locally", accent="#2f6fed"
+        )
+        self.verified = StatCard(
+            "Verified end-to-end", "A request through the proxy succeeded", accent="#16a34a"
+        )
+        self.reachable = StatCard(
+            "Reachable only", "TCP/TLS answered - not proof the proxy works", accent="#d97706"
+        )
+        self.pending = StatCard("Not tested yet", "Parsed and structurally valid", accent="#64748b")
+        self.failed = StatCard("Failed", "Offline, invalid or expired", accent="#dc2626")
+        self.latency = StatCard("Average latency", "Of end-to-end verified configurations", accent="#8b5cf6")
         for index, card in enumerate(
             (self.total, self.verified, self.reachable, self.pending, self.failed, self.latency)
         ):
@@ -62,8 +109,8 @@ class DashboardPage(QWidget):
         layout.addLayout(times)
 
         self.empty = QLabel(
-            "No configurations yet. Open Collect to fetch the bundled public sources, "
-            "or import a local file of share links."
+            "No configurations yet. Select \u201cCollect now\u201d to fetch the bundled public sources, "
+            "or import a file of share links you already have."
         )
         self.empty.setObjectName("EmptyState")
         self.empty.setWordWrap(True)
@@ -71,25 +118,28 @@ class DashboardPage(QWidget):
         layout.addWidget(self.empty)
 
         lower = QHBoxLayout()
-        left = QVBoxLayout()
-        left.addWidget(QLabel("<b>Protocol distribution</b>"))
-        self.protocols = QTableWidget(0, 4)
-        self.protocols.setHorizontalHeaderLabels(["Protocol", "Stored", "Share", "Verified"])
-        self.protocols.verticalHeader().setVisible(False)
-        self.protocols.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self.protocols.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
-        self.protocols.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
-        left.addWidget(self.protocols)
+        lower.setSpacing(12)
+        protocols_card, protocols_layout = _section("Protocol distribution")
+        self.donut = DonutChart()
+        self.donut.center_caption = "configurations"
+        protocols_layout.addWidget(self.donut, 1)
         right = QVBoxLayout()
-        right.addWidget(QLabel("<b>Recent activity</b>"))
+        right.setSpacing(12)
+        status_card, status_layout = _section("Status breakdown")
+        self.status_bar = StackedBar()
+        status_layout.addWidget(self.status_bar)
+        runs_card, runs_layout = _section("Recent activity")
         self.runs = QTableWidget(0, 3)
         self.runs.setHorizontalHeaderLabels(["Task", "Status", "Finished"])
         self.runs.verticalHeader().setVisible(False)
         self.runs.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.runs.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
+        self.runs.setShowGrid(False)
         self.runs.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
-        right.addWidget(self.runs)
-        lower.addLayout(left, 3)
+        runs_layout.addWidget(self.runs)
+        right.addWidget(status_card)
+        right.addWidget(runs_card, 1)
+        lower.addWidget(protocols_card, 3)
         lower.addLayout(right, 2)
         layout.addLayout(lower, 1)
         layout.addWidget(
@@ -98,9 +148,18 @@ class DashboardPage(QWidget):
                 "traffic. A verified result only means a test request succeeded at that time."
             )
         )
+        self.collect_button.clicked.connect(self.collect_requested)
+        self.import_button.clicked.connect(self.import_requested)
+        self.export_button.clicked.connect(self.export_requested)
+
+    def set_theme_colors(self, text: str, muted: str, track: str) -> None:
+        self.donut.set_palette_colors(text, muted, track)
+        self.status_bar.set_palette_colors(text, track)
 
     def set_task_status(self, text: str) -> None:
         self.task_status.setText(f"Current task: {text}")
+        for button in (self.collect_button, self.import_button, self.export_button):
+            button.setEnabled(text == "idle")
 
     def update_data(self, data: DashboardData) -> None:
         self.total.set_value(f"{data.total:,}")
@@ -115,23 +174,34 @@ class DashboardPage(QWidget):
         self.last_collection.setText(f"Last collection: {format_time(data.last_collection_at)}")
         self.last_test.setText(f"Last validation: {format_time(data.last_test_at)}")
         self.empty.setVisible(data.total == 0)
+        ratio = 100 * data.verified / data.total if data.total else 0.0
+        share = "< 0.1 %" if 0 < ratio < 0.1 else f"{ratio:.1f} %"
+        self.hero_sub.setText(
+            f"{data.total:,} configurations stored locally \u00b7 "
+            f"{data.verified:,} verified end-to-end ({share})"
+        )
 
         rows = sorted(data.protocols, key=lambda row: -int(row.get("total", 0)))
-        self.protocols.setRowCount(len(rows))
-        for index, row in enumerate(rows):
-            total = int(row.get("total", 0))
-            self.protocols.setItem(index, 0, QTableWidgetItem(str(row.get("protocol", ""))))
-            count = QTableWidgetItem(f"{total:,}")
-            count.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            self.protocols.setItem(index, 1, count)
-            bar = QProgressBar()
-            bar.setRange(0, max(1, data.total))
-            bar.setValue(total)
-            bar.setFormat(f"{(100 * total / data.total) if data.total else 0:.1f} %")
-            self.protocols.setCellWidget(index, 2, bar)
-            verified = QTableWidgetItem(f"{int(row.get('working', 0)):,}")
-            verified.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            self.protocols.setItem(index, 3, verified)
+        self.donut.set_slices(
+            [
+                Slice(
+                    str(row.get("protocol", "")),
+                    int(row.get("total", 0)),
+                    SERIES_COLORS[i % len(SERIES_COLORS)],
+                )
+                for i, row in enumerate(rows)
+            ]
+        )
+        self.status_bar.set_slices(
+            [
+                Slice("Verified", data.verified, STATUS_COLORS["verified"]),
+                Slice("Reachable", data.reachable, STATUS_COLORS["reachable"]),
+                Slice("Not tested", data.pending, STATUS_COLORS["pending"]),
+                Slice("Offline", data.offline, STATUS_COLORS["offline"]),
+                Slice("Invalid", data.invalid, STATUS_COLORS["invalid"]),
+                Slice("Expired", data.expired, STATUS_COLORS["expired"]),
+            ]
+        )
 
         self.runs.setRowCount(len(data.recent_runs))
         for index, run in enumerate(data.recent_runs):

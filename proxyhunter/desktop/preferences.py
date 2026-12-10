@@ -68,6 +68,12 @@ class LoggingPreferences(BaseModel):
     log_to_file: bool = True
 
 
+class InterfacePreferences(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    welcome_shown: bool = False
+
+
 class Preferences(BaseModel):
     """Root preferences document (schema version 1)."""
 
@@ -79,6 +85,7 @@ class Preferences(BaseModel):
     storage: StoragePreferences = Field(default_factory=StoragePreferences)
     appearance: AppearancePreferences = Field(default_factory=AppearancePreferences)
     logging: LoggingPreferences = Field(default_factory=LoggingPreferences)
+    interface: InterfacePreferences = Field(default_factory=InterfacePreferences)
 
 
 class PreferencesStore:

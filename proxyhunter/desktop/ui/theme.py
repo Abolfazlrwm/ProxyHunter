@@ -79,7 +79,7 @@ def apply_theme(app: QApplication, preference: str) -> str:
         QWidget {{ font-size: 10pt; }}
         #NavList {{ background: {c["nav"]}; border: none; border-right: 1px solid {c["border"]};
                     padding-top: 8px; outline: 0; }}
-        #NavList::item {{ padding: 10px 18px; margin: 2px 8px; border-radius: 6px; color: {c["text"]}; }}
+        #NavList::item {{ padding: 9px 14px; margin: 2px 8px; border-radius: 7px; color: {c["text"]}; }}
         #NavList::item:selected {{ background: {ACCENT}; color: white; }}
         #NavList::item:hover:!selected {{ background: {c["border"]}; }}
         #Brand {{ font-size: 13pt; font-weight: 600; padding: 16px 18px 6px 18px; background: {c["nav"]}; }}
@@ -116,6 +116,27 @@ def apply_theme(app: QApplication, preference: str) -> str:
                         background: {c["surface"]}; min-height: 16px; }}
         QProgressBar::chunk {{ background: {ACCENT}; border-radius: 4px; }}
         QStatusBar {{ border-top: 1px solid {c["border"]}; }}
+        #Hero {{ border-radius: 12px; border: none;
+                 background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #2f6fed, stop:0.55 #6d4fe0,
+                                             stop:1 #0ea5c6); }}
+        #HeroTitle {{ color: white; font-size: 17pt; font-weight: 700; background: transparent; }}
+        #HeroSub {{ color: rgba(255, 255, 255, 0.86); background: transparent; }}
+        QPushButton#HeroButton {{ background: rgba(255, 255, 255, 0.16); color: white;
+                                  border: 1px solid rgba(255, 255, 255, 0.35); border-radius: 7px;
+                                  padding: 7px 14px; font-weight: 600; }}
+        QPushButton#HeroButton:hover {{ background: rgba(255, 255, 255, 0.28); }}
+        QPushButton#HeroButton:disabled {{ color: rgba(255, 255, 255, 0.5);
+                                           background: rgba(255, 255, 255, 0.08); }}
+        #SectionTitle {{ font-weight: 600; font-size: 10.5pt; }}
+        #StepBadge {{ background: {ACCENT}; color: white; border-radius: 14px; font-weight: 700; }}
+        #Toast {{ background: {c["surface"]}; border: 1px solid {c["border"]}; border-radius: 10px; }}
+        QMenuBar {{ background: {c["window"]}; border-bottom: 1px solid {c["border"]}; }}
+        QMenuBar::item {{ padding: 5px 10px; background: transparent; }}
+        QMenuBar::item:selected {{ background: {c["border"]}; border-radius: 4px; }}
+        QMenu {{ background: {c["surface"]}; border: 1px solid {c["border"]}; padding: 4px; }}
+        QMenu::item {{ padding: 6px 26px 6px 14px; border-radius: 4px; }}
+        QMenu::item:selected {{ background: {ACCENT}; color: white; }}
+        QMenu::separator {{ height: 1px; background: {c["border"]}; margin: 4px 8px; }}
         QCheckBox::indicator, QTableView::indicator {{ width: 15px; height: 15px; border-radius: 3px;
                                 border: 1px solid {c["muted"]}; background: {c["surface"]}; }}
         QCheckBox::indicator:checked, QTableView::indicator:checked {{

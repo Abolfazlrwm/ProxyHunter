@@ -2,13 +2,23 @@
 
 from __future__ import annotations
 
+import functools
 import logging
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QSize, Qt, QTimer, QUrl
-from PySide6.QtGui import QCloseEvent, QDesktopServices, QGuiApplication, QIcon
+from PySide6.QtGui import (
+    QAction,
+    QActionGroup,
+    QCloseEvent,
+    QDesktopServices,
+    QGuiApplication,
+    QIcon,
+    QKeySequence,
+    QResizeEvent,
+)
 from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
@@ -38,13 +48,24 @@ from proxyhunter.desktop.ui.collect import CollectPage
 from proxyhunter.desktop.ui.dashboard import DashboardPage
 from proxyhunter.desktop.ui.dialogs import confirm, show_error, show_info
 from proxyhunter.desktop.ui.export import ExportPage
+from proxyhunter.desktop.ui.icons import ICON_SIZE, icon
 from proxyhunter.desktop.ui.proxies import ProxiesPage
 from proxyhunter.desktop.ui.settings import SettingsPage
-from proxyhunter.desktop.ui.theme import apply_theme
+from proxyhunter.desktop.ui.theme import COLORS, apply_theme
+from proxyhunter.desktop.ui.toast import Toast
 from proxyhunter.desktop.ui.validation import ValidationPage
 
 log = logging.getLogger("proxyhunter.desktop.ui")
 PAGES = ("Dashboard", "Collect", "Proxies", "Validation", "Export", "Settings", "About")
+PAGE_ICONS = ("dashboard", "collect", "proxies", "validation", "export", "settings", "about")
+PROJECT_URL = "https://github.com/Abolfazlrwm/ProxyHunter"
+LINKS = {
+    "guide": f"{PROJECT_URL}/blob/develop/docs/desktop.md",
+    "guide_fa": f"{PROJECT_URL}/blob/develop/docs/fa/desktop.md",
+    "issue": f"{PROJECT_URL}/issues/new/choose",
+    "releases": f"{PROJECT_URL}/releases",
+    "security": f"{PROJECT_URL}/security/policy",
+}
 
 
 class MainWindow(QMainWindow):
@@ -93,6 +114,7 @@ class MainWindow(QMainWindow):
         brand_sub.setObjectName("BrandSub")
         self.nav = QListWidget()
         self.nav.setObjectName("NavList")
+        self.nav.setIconSize(ICON_SIZE)
         for name in PAGES:
             QListWidgetItem(name, self.nav)
         sidebar_layout.addWidget(brand)
@@ -130,9 +152,15 @@ class MainWindow(QMainWindow):
         self.busy_bar.setVisible(False)
         self.cancel_button = QPushButton("Cancel task")
         self.cancel_button.setVisible(False)
+        self.db_label = QLabel("")
+        self.db_label.setObjectName("Muted")
         self.statusBar().addWidget(self.status_label, 1)
+        self.statusBar().addPermanentWidget(self.db_label)
         self.statusBar().addPermanentWidget(self.busy_bar)
         self.statusBar().addPermanentWidget(self.cancel_button)
+        self.toast = Toast(central)
+        self._build_menus()
+        self.set_theme("light")
 
         self._connect()
         self.settings.load(service.preferences)
@@ -151,6 +179,9 @@ class MainWindow(QMainWindow):
         self.jobs.busy_changed.connect(self._on_busy_changed)
         self.jobs.job_finished.connect(self._after_job)
         self.dashboard.refresh_button.clicked.connect(self.refresh_all)
+        self.dashboard.collect_requested.connect(self.start_collection)
+        self.dashboard.import_requested.connect(self.import_file)
+        self.dashboard.export_requested.connect(self.show_verified_export)
         self.collect.start_requested.connect(self.start_collection)
         self.collect.stop_requested.connect(self.cancel_job)
         self.collect.import_requested.connect(self.import_file)
@@ -176,8 +207,120 @@ class MainWindow(QMainWindow):
 
     def set_theme(self, theme: str) -> None:
         self.theme = theme
+        colors = COLORS[theme]
         self.proxies.model.theme = theme
         self.proxies.model.layoutChanged.emit()
+        self.dashboard.set_theme_colors(colors["text"], colors["muted"], colors["border"])
+        for row, name in enumerate(PAGE_ICONS):
+            item = self.nav.item(row)
+            if item is not None:
+                item.setIcon(icon(name, colors["muted"]))
+        for action in getattr(self, "theme_actions", {}).values():
+            action.setChecked(action.data() == self.service.preferences.appearance.theme)
+
+    # ------------------------------------------------------------------- menus
+
+    def _action(self, menu: Any, text: str, slot: Callable[[], Any], shortcut: str | None = None) -> QAction:
+        action = QAction(text, self)
+        if shortcut:
+            action.setShortcut(QKeySequence(shortcut))
+        action.triggered.connect(lambda _checked=False: slot())
+        menu.addAction(action)
+        return action
+
+    def _build_menus(self) -> None:
+        bar = self.menuBar()
+        file_menu = bar.addMenu("&File")
+        self._action(file_menu, "Import file\u2026", self.import_file, "Ctrl+I")
+        self._action(file_menu, "Export\u2026", lambda: self.go_to("Export"), "Ctrl+E")
+        file_menu.addSeparator()
+        self._action(file_menu, "Open data folder", lambda: self._open_folder(self.service.data_dir))
+        self._action(file_menu, "Open export folder", self.open_export_folder)
+        self._action(file_menu, "Open log folder", lambda: self._open_folder(self.paths.logs_dir))
+        file_menu.addSeparator()
+        self._action(file_menu, "Quit", self.close, "Ctrl+Q")
+
+        view_menu = bar.addMenu("&View")
+        for index, name in enumerate(PAGES):
+            self._action(view_menu, name, functools.partial(self.go_to, name), f"Ctrl+{index + 1}")
+        view_menu.addSeparator()
+        self._action(view_menu, "Refresh", self.refresh_all, "F5")
+        self._action(view_menu, "Search configurations", self.focus_search, "Ctrl+F")
+        theme_menu = view_menu.addMenu("Theme")
+        group = QActionGroup(self)
+        self.theme_actions: dict[str, QAction] = {}
+        for value, label in (("system", "Follow Windows"), ("light", "Light"), ("dark", "Dark")):
+            action = QAction(label, self, checkable=True)
+            action.setData(value)
+            action.setChecked(self.service.preferences.appearance.theme == value)
+            action.triggered.connect(lambda _checked=False, choice=value: self.change_theme(choice))
+            group.addAction(action)
+            theme_menu.addAction(action)
+            self.theme_actions[value] = action
+
+        tasks_menu = bar.addMenu("&Tasks")
+        self._action(tasks_menu, "Start collection", self.start_collection, "Ctrl+R")
+        self._action(tasks_menu, "Start validation", self.start_validation, "Ctrl+T")
+        self._action(tasks_menu, "Cancel running task", self.cancel_job, "Ctrl+.")
+
+        help_menu = bar.addMenu("&Help")
+        self._action(help_menu, "User guide", lambda: self.open_link("guide"), "F1")
+        self._action(
+            help_menu,
+            "\u0631\u0627\u0647\u0646\u0645\u0627\u06cc \u0641\u0627\u0631\u0633\u06cc (Persian guide)",
+            lambda: self.open_link("guide_fa"),
+        )
+        self._action(help_menu, "Report a problem\u2026", lambda: self.open_link("issue"))
+        self._action(help_menu, "Check for updates\u2026", lambda: self.open_link("releases"))
+        self._action(help_menu, "Security policy", lambda: self.open_link("security"))
+        help_menu.addSeparator()
+        self._action(help_menu, "Show welcome screen", lambda: self.show_welcome(force=True))
+        self._action(help_menu, "About ProxyHunter Desktop", lambda: self.go_to("About"))
+
+    def go_to(self, page: str) -> None:
+        self.nav.setCurrentRow(PAGES.index(page))
+
+    def focus_search(self) -> None:
+        self.go_to("Proxies")
+        self.proxies.search.setFocus()
+        self.proxies.search.selectAll()
+
+    def open_link(self, key: str) -> None:
+        """Open a project page in the browser (the app itself never contacts these sites)."""
+        QDesktopServices.openUrl(QUrl(LINKS[key]))
+
+    def show_verified_export(self) -> None:
+        self.export.selection_group.button(0).setChecked(True)
+        self.go_to("Export")
+
+    def change_theme(self, theme: str) -> None:
+        preferences = self.service.preferences.model_copy(deep=True)
+        preferences.appearance.theme = theme  # type: ignore[assignment]
+        self._persist(preferences)
+
+    def notify(self, text: str, kind: str = "info") -> None:
+        self.toast.show_message(text, kind)
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        if self.toast.isVisible():
+            self.toast.reposition()
+
+    # ----------------------------------------------------------------- welcome
+
+    def show_welcome(self, *, force: bool = False) -> bool:
+        """Show the welcome dialog on first run (or when requested). Returns ``True`` if shown."""
+        if not force and self.service.preferences.interface.welcome_shown:
+            return False
+        from proxyhunter.desktop.ui.welcome import WelcomeDialog
+
+        dialog = WelcomeDialog(self)
+        dialog.exec()
+        if dialog.dont_show.isChecked() != self.service.preferences.interface.welcome_shown:
+            preferences = self.service.preferences.model_copy(deep=True)
+            preferences.interface.welcome_shown = dialog.dont_show.isChecked()
+            self._persist(preferences)
+        return True
 
     # ----------------------------------------------------------------- refresh
 
@@ -190,14 +333,23 @@ class MainWindow(QMainWindow):
             return None
 
     def refresh_all(self) -> None:
-        self._guard("load the dashboard", lambda: self.dashboard.update_data(self.service.dashboard()))
+        self._guard("load the dashboard", self._refresh_dashboard)
         self._guard("load sources", lambda: self.collect.set_sources(self.service.sources()))
         self.refresh_proxies()
         self.refresh_validation_plan()
 
+    def _refresh_dashboard(self) -> None:
+        data = self.service.dashboard()
+        self.dashboard.update_data(data)
+        try:
+            size = self.service.database_path.stat().st_size / 1_048_576
+        except OSError:
+            size = 0.0
+        self.db_label.setText(f"{data.total:,} configurations \u00b7 database {size:.1f} MB")
+
     def _periodic_refresh(self) -> None:
         if not self.jobs.busy and self.isVisible():
-            self._guard("load the dashboard", lambda: self.dashboard.update_data(self.service.dashboard()))
+            self._guard("load the dashboard", self._refresh_dashboard)
 
     def refresh_proxies(self) -> None:
         def load() -> None:
@@ -247,14 +399,19 @@ class MainWindow(QMainWindow):
     def _run(self, job: Job, on_success: Callable[[Any], None], label: str) -> None:
         def succeeded(result: Any) -> None:
             on_success(result)
+            if not self._closing:
+                self.notify(self.status_label.text() or f"{label} finished.", "success")
 
         def failed(message: str) -> None:
             self.status_label.setText(f"{label} failed.")
             if not self._closing:
+                self.notify(f"{label} failed.", "error")
                 show_error(self, f"{label} failed", message)
 
         def cancelled() -> None:
             self.status_label.setText(f"{label} cancelled. Results gathered so far were kept.")
+            if not self._closing:
+                self.notify(f"{label} cancelled.", "warning")
 
         job.succeeded.connect(succeeded)
         job.failed.connect(failed)

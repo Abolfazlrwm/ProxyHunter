@@ -213,6 +213,9 @@ def run_gui() -> int:
     apply_appearance(app, window, preferences)
     window.show()
     splash.finish(window)
+    from PySide6.QtCore import QTimer
+
+    QTimer.singleShot(350, window.show_welcome)  # first run only
     try:
         return int(app.exec())
     finally:

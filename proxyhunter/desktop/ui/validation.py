@@ -102,33 +102,35 @@ class ValidationPage(QWidget):
 
     def set_scope_state(self, plan: ValidationPlan | None, error: str | None) -> None:
         if error is not None or plan is None:
-            self.scope_label.setObjectName("Danger")
-            self.scope_label.setText(error or "Active testing is disabled.")
+            kind, text = "Danger", error or "Active testing is disabled."
             self._can_start = False
         else:
             scope = plan.scope
-            self.scope_label.setObjectName("Success")
-            if scope.lab:
-                self.scope_label.setText(
-                    "Local lab mode: only proxy servers on this computer (127.0.0.1 / ::1) that you imported "
-                    f"from a file are tested; test URL host: {scope.test_url.split('/')[2]}. "
-                    f"{plan.eligible:,} configuration(s) qualify "
-                    f"(up to {len(plan.candidates):,} will be tested now); "
-                    f"{plan.out_of_scope:,} other stored configuration(s) will not be contacted."
-                )
-                self._can_start = bool(plan.candidates)
-                self.scope_label.style().unpolish(self.scope_label)
-                self.scope_label.style().polish(self.scope_label)
-                self.start_button.setEnabled(self._can_start and not self.stop_button.isEnabled())
-                return
-            self.scope_label.setText(
-                f"Authorized scope: {len(scope.networks)} address range(s), {len(scope.domains)} domain(s); "
-                f"test URL host: {scope.test_url.split('/')[2]}. "
-                f"{plan.eligible:,} stored configuration(s) are due for testing inside the scope "
+            host = scope.test_url.split("/")[2]
+            due = (
+                f"{plan.eligible:,} configuration(s) are due for testing "
                 f"(up to {len(plan.candidates):,} will be tested now); "
-                f"{plan.out_of_scope:,} are outside the scope and will not be contacted."
+                f"{plan.out_of_scope:,} other stored configuration(s) will not be contacted."
             )
+            if scope.lab:
+                text = (
+                    "Local lab mode: only proxy servers on this computer (127.0.0.1 / ::1) that you imported "
+                    f"from a file are tested; test URL host: {host}. {due}"
+                )
+            else:
+                text = (
+                    f"Authorized scope: {len(scope.networks)} address range(s), "
+                    f"{len(scope.domains)} domain(s); test URL host: {host}. {due}"
+                )
             self._can_start = bool(plan.candidates)
+            if not self._can_start:
+                text += (
+                    " Nothing to test right now: import configurations inside the scope, or wait until "
+                    "recently tested ones are due again."
+                )
+            kind = "Success" if self._can_start else "Notice"
+        self.scope_label.setObjectName(kind)
+        self.scope_label.setText(text)
         self.scope_label.style().unpolish(self.scope_label)
         self.scope_label.style().polish(self.scope_label)
         self.start_button.setEnabled(self._can_start and not self.stop_button.isEnabled())

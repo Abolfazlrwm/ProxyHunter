@@ -189,7 +189,8 @@ def test_settings_persist_and_scope_is_validated(window: MainWindow, store: Any,
     window.settings.endpoints.setPlainText("example.org")
     window.save_settings()
     assert store.load().validation.authorized_endpoints == ["example.org"]
-    assert "4 stored configuration" in window.validation.scope_label.text()
+    assert "4 configuration(s) are due for testing" in window.validation.scope_label.text()
+    assert window.validation.scope_label.objectName() == "Success"
     assert window.validation.start_button.isEnabled()
 
 
@@ -361,3 +362,93 @@ def test_lab_mode_setting_is_validated_and_shown(window: MainWindow, store: Any,
     window.refresh_validation_plan()
     assert window.validation.scope_label.text().startswith("Local lab mode")
     assert not window.validation.start_button.isEnabled()  # sample imports are not on this computer
+    assert window.validation.scope_label.objectName() == "Notice"  # neutral, not green, with nothing to test
+    assert "Nothing to test right now" in window.validation.scope_label.text()
+
+
+def test_menus_and_shortcuts(window: MainWindow, monkeypatch: Any) -> None:
+    menus = {action.text().replace("&", ""): action.menu() for action in window.menuBar().actions()}
+    assert list(menus) == ["File", "View", "Tasks", "Help"]
+    shortcuts = {
+        action.text(): action.shortcut().toString()
+        for menu in menus.values()
+        for action in menu.actions()
+        if not action.shortcut().isEmpty()
+    }
+    assert shortcuts["Import file\u2026"] == "Ctrl+I"
+    assert shortcuts["Refresh"] == "F5" and shortcuts["Search configurations"] == "Ctrl+F"
+    assert shortcuts["Proxies"] == "Ctrl+3" and shortcuts["User guide"] == "F1"
+    next(a for a in menus["View"].actions() if a.text() == "Proxies").trigger()
+    assert window.stack.currentWidget() is window.proxies
+    window.go_to("Dashboard")
+    window.focus_search()
+    assert window.stack.currentWidget() is window.proxies
+    opened: list[str] = []
+    monkeypatch.setattr(
+        main_window_module.QDesktopServices, "openUrl", lambda url: opened.append(url.toString())
+    )
+    next(a for a in menus["Help"].actions() if a.text() == "Report a problem\u2026").trigger()
+    assert opened == ["https://github.com/Abolfazlrwm/ProxyHunter/issues/new/choose"]
+
+
+def test_theme_menu_persists_choice(window: MainWindow, store: Any) -> None:
+    window.theme_actions["dark"].trigger()
+    assert store.load().appearance.theme == "dark"
+    assert window.theme_actions["dark"].isChecked()
+
+
+def test_welcome_dialog_first_run_only(window: MainWindow, store: Any, monkeypatch: Any) -> None:
+    from proxyhunter.desktop.ui import welcome
+
+    shown: list[bool] = []
+    monkeypatch.setattr(welcome.WelcomeDialog, "exec", lambda self: shown.append(True) or 1)
+    assert window.show_welcome() is True
+    assert store.load().interface.welcome_shown is True
+    assert window.show_welcome() is False
+    assert window.show_welcome(force=True) is True
+    assert len(shown) == 2
+
+
+def test_dashboard_charts_and_quick_actions(qtbot: Any, window: MainWindow, monkeypatch: Any) -> None:
+    assert {s.label: s.value for s in window.dashboard.donut.slices} == {"trojan": 4, "vless": 4, "socks5": 1}
+    assert window.dashboard.donut.total == 9
+    status = {s.label: s.value for s in window.dashboard.status_bar.slices}
+    assert status["Not tested"] == 8 and status["Invalid"] == 1
+    assert "9 configurations stored locally" in window.dashboard.hero_sub.text()
+    assert window.db_label.text().startswith("9 configurations")
+    window.dashboard.grab()  # charts paint without errors
+    window.dashboard.export_button.click()
+    assert window.stack.currentWidget() is window.export and window.export.selection == "verified"
+    started: list[bool] = []
+
+    async def slow_collect(on_source: Any = None) -> None:
+        started.append(True)
+        await asyncio.sleep(3600)
+
+    monkeypatch.setattr(window.service, "collect", slow_collect)
+    window.dashboard.collect_button.click()
+    qtbot.waitUntil(lambda: bool(started), timeout=5000)
+    assert not window.dashboard.collect_button.isEnabled()
+    with qtbot.waitSignal(window.jobs.job_finished, timeout=10000):
+        window.cancel_job()
+    assert window.dashboard.collect_button.isEnabled()
+    assert window.toast.isVisible() and window.toast.kind == "warning"
+
+
+def test_success_toast_after_export(qtbot: Any, window: MainWindow, tmp_path: Path) -> None:
+    window.export.selection_group.button(2).setChecked(True)
+    window.export.set_folder(tmp_path)
+    with qtbot.waitSignal(window.jobs.job_finished, timeout=20000):
+        window.export.export_button.click()
+    assert window.toast.isVisible() and window.toast.kind == "success"
+    assert "Export finished" in window.toast.label.text()
+    assert window.toast.label.textFormat() == Qt.TextFormat.PlainText
+
+
+def test_icons_render_for_both_themes(window: MainWindow) -> None:
+    from proxyhunter.desktop.ui.icons import PATHS, pixmap
+
+    for name in PATHS:
+        assert not pixmap(name, "#123456").isNull()
+    window.set_theme("dark")
+    assert not window.nav.item(0).icon().isNull()

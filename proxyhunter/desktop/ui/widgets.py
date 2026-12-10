@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QFrame, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 
 def parse_time(value: datetime | str | None) -> datetime | None:
@@ -71,10 +71,24 @@ def notice(text: str, kind: str = "Notice") -> QLabel:
 class StatCard(QFrame):
     """A titled number with an optional hint line."""
 
-    def __init__(self, title: str, hint: str = "", parent: QWidget | None = None) -> None:
+    def __init__(
+        self, title: str, hint: str = "", parent: QWidget | None = None, *, accent: str = ""
+    ) -> None:
         super().__init__(parent)
         self.setObjectName("Card")
-        layout = QVBoxLayout(self)
+        outer = QHBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        if accent:
+            strip = QFrame()
+            strip.setFixedWidth(4)
+            strip.setStyleSheet(
+                f"background: {accent}; border-top-left-radius: 8px; border-bottom-left-radius: 8px;"
+            )
+            outer.addWidget(strip)
+        body = QWidget()
+        outer.addWidget(body, 1)
+        layout = QVBoxLayout(body)
         layout.setContentsMargins(14, 12, 14, 12)
         layout.setSpacing(2)
         self.title = QLabel(title)
