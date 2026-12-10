@@ -173,7 +173,14 @@ def dump_dom(url: str, profile: Path) -> str:
 
 
 def test_data_parameter_cannot_load_third_party_statistics(tmp_path: Path, serve: Any) -> None:
-    site = serve(build_site(tmp_path / "site", statistics("legit-source")))
+    site_dir = build_site(tmp_path / "site", statistics("legit-source"))
+    # Same origin, different site: every project page of a GitHub account shares one origin
+    # (<user>.github.io), so the Content-Security-Policy (connect-src 'self') cannot stop this.
+    (site_dir / "other-project").mkdir()
+    (site_dir / "other-project" / "statistics.json").write_text(
+        json.dumps(statistics("ATTACKER-SOURCE")), encoding="utf-8"
+    )
+    site = serve(site_dir)
     attacker_dir = tmp_path / "attacker"
     attacker_dir.mkdir()
     (attacker_dir / "stats.json").write_text(json.dumps(statistics("ATTACKER-SOURCE")), encoding="utf-8")
@@ -185,11 +192,14 @@ def test_data_parameter_cannot_load_third_party_statistics(tmp_path: Path, serve
         attacker_url,
         f"//127.0.0.1:{attacker.server_address[1]}/stats.json",
         "javascript:alert(1)",
+        "/other-project/statistics.json",
+        "other-project/statistics.json",
     ):
         dom = dump_dom(f"{page}?data={crafted}", tmp_path / "profile")
-        assert "ATTACKER-SOURCE" not in dom
-        assert "legit-source" in dom  # the page keeps working with its own data
+        assert "ATTACKER-SOURCE" not in dom, crafted
+        assert "legit-source" in dom, crafted  # the page keeps working with its own data
     assert attacker.requests == []  # the visitor's browser never contacted the third party
+    assert not [path for path in site.requests if path.startswith("/other-project/")]
 
     selected = dump_dom(f"{page}?data=static", tmp_path / "profile")  # documented selectors still work
     assert "legit-source" in selected
