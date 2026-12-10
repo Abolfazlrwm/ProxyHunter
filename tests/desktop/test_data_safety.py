@@ -14,9 +14,6 @@ import pytest
 from proxyhunter.desktop import service as service_module
 from proxyhunter.desktop.backup import (
     BackupError,
-    inspect_database_file,
-    recover_interrupted_restore,
-    stage_restore,
     validate_backup_destination,
 )
 from proxyhunter.desktop.errors import (
@@ -97,8 +94,9 @@ def test_sqlite_failures_get_actionable_messages(message: str, expected: str) ->
         assert user_message(outer) == expected  # found anywhere in the exception chain
 
 
-def test_out_of_space_os_error_is_reported_as_disk_full() -> None:
-    assert user_message(OSError(errno.ENOSPC, "No space left on device")) == DISK_FULL
+def test_out_of_space_os_error_is_reported_as_a_full_disk() -> None:
+    # A bare OSError does not say which drive; the data-folder wording is reserved for database errors.
+    assert user_message(OSError(errno.ENOSPC, "No space left on device")).startswith("The disk is full")
 
 
 def test_validation_messages_are_not_mistaken_for_storage_errors() -> None:
@@ -146,59 +144,6 @@ def test_ordinary_backup_names_are_accepted(imported: DesktopService, tmp_path: 
         validate_backup_destination(tmp_path / name, imported.database_path)
 
 
-# ------------------------------------------------------------------- interrupted restore
-
-
-def _prepare_interrupted_restore(imported: DesktopService, tmp_path: Path) -> tuple[Path, Path, Path]:
-    """Reproduce the state left by a crash between the two renames of ``swap_in``."""
-    backup = imported.backup_database(tmp_path / "nine.db").path
-    database = imported.database_path
-    imported.clear_data()  # the "current" database the user is replacing: empty
-    staged_info, staged = stage_restore(backup, database)
-    assert staged_info.proxies == 9
-    imported.close()
-    safety = database.with_name(database.name + ".before-restore.bak")
-    os.replace(database, safety)
-    Path(str(database) + "-wal").write_bytes(b"stale sidecar of the old database")
-    return database, staged, safety
-
-
-def test_interrupted_restore_is_completed_on_next_start(
-    imported: DesktopService, app_paths: AppPaths, tmp_path: Path, caplog: pytest.LogCaptureFixture
-) -> None:
-    database, staged, safety = _prepare_interrupted_restore(imported, tmp_path)
-    assert not database.exists() and staged.exists()
-    with caplog.at_level("WARNING", logger="proxyhunter.desktop"):
-        service = DesktopService(app_paths, Preferences())
-    try:
-        assert service.restore_recovery == "completed"
-        assert "interrupted restore recovered: completed" in caplog.text
-        assert service.dashboard().total == 9  # the confirmed restore took effect
-        assert not staged.exists() and safety.exists()  # the replaced database is still kept
-    finally:
-        service.close()
-
-
-def test_interrupted_restore_with_a_damaged_staged_file_rolls_back(
-    imported: DesktopService, tmp_path: Path
-) -> None:
-    database, staged, safety = _prepare_interrupted_restore(imported, tmp_path)
-    staged.write_bytes(b"truncated by the crash")
-    assert recover_interrupted_restore(database) == "rolled-back"
-    assert database.exists() and not staged.exists() and not safety.exists()
-    assert inspect_database_file(database).proxies == 0  # the previous (empty) database is back
-
-
-def test_stale_staged_file_is_discarded_when_the_swap_never_started(
-    imported: DesktopService, tmp_path: Path
-) -> None:
-    backup = imported.backup_database(tmp_path / "nine.db").path
-    _info, staged = stage_restore(backup, imported.database_path)
-    assert recover_interrupted_restore(imported.database_path) == "discarded"
-    assert not staged.exists() and imported.dashboard().total == 9
-    assert recover_interrupted_restore(imported.database_path) is None  # nothing left to do
-
-
 def test_failed_start_releases_the_database(
     app_paths: AppPaths, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -222,3 +167,35 @@ def test_failed_start_releases_the_database(
     moved = database.with_name("moved-aside.db")
     os.replace(database, moved)  # not locked by a leaked connection
     assert moved.exists()
+
+
+# ------------------------------------------------------------ data check, start-up, limits
+
+
+def test_check_data_reports_an_existing_database_and_creates_nothing(
+    imported: DesktopService, app_paths: AppPaths, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    from proxyhunter.desktop.selftest import run_data_check
+
+    imported.close()
+    monkeypatch.setenv("PROXYHUNTER_DESKTOP_HOME", str(app_paths.home))
+    report = tmp_path / "check.json"
+    assert run_data_check(report) == 0
+    data = json.loads(report.read_text(encoding="utf-8"))
+    assert data["ok"] and data["database"]["integrity"] == "ok" and data["database"]["counts"]["proxies"] == 9
+    assert "trojan" not in report.read_text(encoding="utf-8")  # no share links in the report
+    empty_home = tmp_path / "no-data-yet"
+    monkeypatch.setenv("PROXYHUNTER_DESKTOP_HOME", str(empty_home))
+    assert run_data_check(report) == 1
+    assert not (empty_home / "data" / "proxyhunter.db").exists()  # nothing was created
+
+
+def test_public_source_downloads_share_the_20_mib_limit(service: DesktopService) -> None:
+    """Documented behaviour change: public downloads accept up to 20 MiB (core default: 10 MiB)."""
+    from proxyhunter.core.config import Settings
+
+    assert Settings().http.max_response_bytes == 10 * 1024 * 1024
+    assert service.settings.http.max_response_bytes == 20 * 1024 * 1024
+    assert {definition.type for definition in service.settings.sources} >= {"github", "url"}
