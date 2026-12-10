@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import timedelta
 from typing import Any
@@ -28,7 +29,7 @@ from proxyhunter.core.tester import ConnectivityTester, TestItem
 from proxyhunter.core.utils import isoformat, utcnow
 from proxyhunter.core.validator import ConfigValidator, PolicyVerdict
 from proxyhunter.database.engine import Database
-from proxyhunter.database.repository import ProxyRepository
+from proxyhunter.database.repository import ProxyRepository, TestCandidate
 from proxyhunter.protocols.registry import ProtocolRegistry, create_default_registry
 from proxyhunter.sources.collector import CollectionReport, Collector
 from proxyhunter.sources.cooldown import SourceCooldown
@@ -117,6 +118,9 @@ class Pipeline:
         run_id = self.repository.start_run("collect")
         try:
             summary, _report = await self._collect(collector, only=only)
+        except asyncio.CancelledError:
+            self.repository.finish_run(run_id, "cancelled", {})
+            raise
         except Exception as exc:
             self.repository.finish_run(run_id, "failed", {"error": describe_exception(exc)})
             raise
@@ -184,12 +188,33 @@ class Pipeline:
         limit: int | None = None,
         protocols: list[Protocol] | None = None,
         tester: ConnectivityTester | None = None,
+        candidates: Sequence[TestCandidate] | None = None,
+        on_progress: Callable[[int, int], None] | None = None,
     ) -> TestSummary:
-        """Test stored configurations according to the retest policy."""
+        """Test stored configurations according to the retest policy.
+
+        Args:
+            candidates: Test exactly these stored configurations instead of selecting them
+                with the retest policy (callers such as the desktop app pre-filter them to an
+                authorized scope). ``limit`` still caps how many are tested.
+            on_progress: Called with ``(finished, total)`` after every result.
+
+        Cancelling the task stores the results gathered so far and records the run as
+        ``cancelled``.
+        """
         self.sync_sources()
         run_id = self.repository.start_run("test")
         try:
-            summary = await self._test(limit=limit, protocols=protocols, tester=tester)
+            summary = await self._test(
+                limit=limit,
+                protocols=protocols,
+                tester=tester,
+                candidates=candidates,
+                on_progress=on_progress,
+            )
+        except asyncio.CancelledError:
+            self.repository.finish_run(run_id, "cancelled", {})
+            raise
         except Exception as exc:
             self.repository.finish_run(run_id, "failed", {"error": describe_exception(exc)})
             raise
@@ -202,17 +227,23 @@ class Pipeline:
         limit: int | None,
         protocols: list[Protocol] | None,
         tester: ConnectivityTester | None,
+        candidates: Sequence[TestCandidate] | None = None,
+        on_progress: Callable[[int, int], None] | None = None,
     ) -> TestSummary:
         testing = self.settings.testing
         started = time.monotonic()
-        candidates = self.repository.select_for_testing(
-            limit=limit or testing.max_tests_per_run,
-            retest_working_after=timedelta(minutes=testing.retest_working_after_minutes),
-            offline_backoff=timedelta(minutes=testing.offline_backoff_minutes),
-            offline_backoff_max=timedelta(hours=testing.offline_backoff_max_hours),
-            protocols=protocols,
-            working_share=testing.working_retest_share,
-        )
+        budget = limit or testing.max_tests_per_run
+        if candidates is None:
+            candidates = self.repository.select_for_testing(
+                limit=budget,
+                retest_working_after=timedelta(minutes=testing.retest_working_after_minutes),
+                offline_backoff=timedelta(minutes=testing.offline_backoff_minutes),
+                offline_backoff_max=timedelta(hours=testing.offline_backoff_max_hours),
+                protocols=protocols,
+                working_share=testing.working_retest_share,
+            )
+        else:
+            candidates = list(candidates)[:budget]
         items: list[TestItem] = []
         unparsable: list[CheckResult] = []
         for candidate in candidates:
@@ -251,6 +282,8 @@ class Pipeline:
         async def on_result(result: CheckResult) -> None:
             buffer.append(result)
             self._count(summary, result, items_by_fp.get(result.fingerprint))
+            if on_progress is not None:
+                on_progress(summary.tested, summary.selected)
             if len(buffer) >= 200:
                 await flush()
 
@@ -259,7 +292,11 @@ class Pipeline:
             self._count(summary, result, None)
         self.log.info("pipeline.test.start", selected=len(items), concurrency=testing.concurrency)
         deadline = time.monotonic() + testing.max_runtime_seconds
-        await tester.test_many(items, on_result=on_result, deadline=deadline)
+        try:
+            await tester.test_many(items, on_result=on_result, deadline=deadline)
+        except asyncio.CancelledError:
+            await flush(force=True)  # keep the results that were already measured
+            raise
         await flush(force=True)
         summary.duration_s = round(time.monotonic() - started, 2)
         self.log.info(
