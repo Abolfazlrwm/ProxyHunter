@@ -108,11 +108,13 @@ The tables below list the code defaults of version 2.0.0rc3 (a test checks that 
 | `testing.policy.allowed_ports` | `[]` | empty = any port |
 | `testing.policy.blocked_ports` | `[0, 25, 135, 137, 138, 139, 445]` | never test these ports |
 | `testing.policy.endpoint_allowlist` | `[]` | domains or CIDRs; empty = any public endpoint |
+| `testing.policy.literal_endpoints_only` | `false` | Require IP literals before DNS; forced on in hosted validation, together with the explicit authorization allowlist. |
 | `testing.policy.endpoint_denylist` | `[]` | never test these domains/CIDRs |
 | `testing.throughput.enabled` | `false` | measure throughput of working proxies (optional) |
 | `testing.throughput.url` | `https://speed.cloudflare.com/__down?bytes=1000000` | download URL |
 | `testing.throughput.max_bytes` | `1000000` | bytes downloaded at most |
 | `testing.throughput.timeout` | `15.0` | seconds |
+| `testing.telegram.allow_dc_checks` | `true` | Permit Telegram data-center destinations. Hosted jobs force this off: MTProto is untestable, and generic SOCKS5 is not Telegram-verified. |
 | `testing.telegram.dc_id` | `2` | Telegram data center used for checks |
 | `testing.telegram.dc_addresses` | `{"1": "149.154.175.50", "2": "149.154.167.51", "3": "149....` | data center addresses |
 | `testing.telegram.dc_port` | `443` | data center port |
