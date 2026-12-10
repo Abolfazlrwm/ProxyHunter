@@ -13,11 +13,19 @@ name: Release artifacts
 #            publishes. Existing assets are never replaced.
 #
 # workflow_dispatch is a dry run: the files stay on the workflow run; attestations only when
-# requested. Docker images are published by docker.yml (opt-in) - not here.
+# requested. Pull requests that change the release tooling run the read-only build job only.
+# Docker images are published by docker.yml (opt-in) - not here.
 
 on:
   push:
     tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - requirements-release.txt
+      - requirements.txt
+      - pyproject.toml
+      - scripts/release_checks.py
   workflow_dispatch:
     inputs:
       attest:
