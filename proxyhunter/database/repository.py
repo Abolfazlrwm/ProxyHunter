@@ -322,6 +322,8 @@ class ProxyRepository:
             for name, record in existing.items():
                 if name not in configured:
                     record.enabled = False
+                    if record.location == "private":  # written by 1.0.0, which had no private flag
+                        record.private = True
             session.flush()
             return {name: record.id for name, record in existing.items()}
 

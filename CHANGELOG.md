@@ -60,6 +60,10 @@ All notable changes to this project are documented here. The format follows
   `manifest.json`). If a rename itself fails half-way, the previous manifest stays in place, so
   consumers that check its SHA-256 sums detect the mismatch; the next publish repairs it.
 
+- Sources that 1.0.0 recorded as private (it marked them only by the location `private`) stay
+  private when they are no longer configured; previously such a source - for example one added while
+  the application was rolled back to 1.0.0 - could be named in public attributions.
+
 ### Removed (breaking since 2.0.0-rc.2)
 
 - `api.trusted_proxy_count` (introduced in rc.2): replace it with `api.trusted_proxies` - the

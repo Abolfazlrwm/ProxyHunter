@@ -489,3 +489,29 @@ def test_saving_results_uses_a_constant_number_of_statements_per_batch(
     data_statements = [name for name in statements if name in {"SELECT", "INSERT", "UPDATE"}]
     assert data_statements.count("UPDATE") == 3 and data_statements.count("SELECT") == 6
     assert len(data_statements) <= 3 * 4 + 6  # INSERT batches may be split by the driver
+
+
+def test_unconfigured_sources_with_a_private_location_stay_private(repo: ProxyRepository) -> None:
+    """1.0.0 marked private sources only by the location "private" (it has no private column).
+
+    A private source created by 1.0.0 (for example after rolling the application back) and
+    no longer configured when 2.0 runs again must not be named publicly.
+    """
+    from sqlalchemy import update
+
+    from proxyhunter.database.models import SourceRecord
+
+    repo.sync_sources(
+        [
+            SourceDefinition(name="feed", type="url", url="https://example.com/a"),
+            SourceDefinition(name="old-private", type="url", url="https://example.com/b"),
+        ]
+    )
+    with repo.db.session() as session:  # what 1.0.0 writes for a private source
+        session.execute(
+            update(SourceRecord)
+            .where(SourceRecord.name == "old-private")
+            .values(location="private", private=False)
+        )
+    repo.sync_sources([SourceDefinition(name="feed", type="url", url="https://example.com/a")])
+    assert repo.disclosed_source_names(SourcePolicy()) == {"feed"}
