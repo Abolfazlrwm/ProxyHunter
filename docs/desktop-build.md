@@ -82,8 +82,21 @@ job also runs the following checks:
 - the frozen-build self-test;
 - a silent install and the self-test of the installed app;
 - **uninstall keeps user data**;
-- **an in-place upgrade from the newest published desktop release**: a single uninstall entry, the new
-  version, no stale files in `_internal`, a passing self-test, and user data kept.
+- **an in-place upgrade from the newest published desktop release**: a real database and settings are
+  written by that release's own code (`scripts/desktop_user_data.py create`, run against its tagged
+  source); after the upgrade there must be a single uninstall entry, the new version, no stale files in
+  `_internal`, a passing self-test, and `--check-data` must open the database (integrity ok, all
+  records). An independent sqlite3 check (`scripts/desktop_user_data.py verify`) confirms the same
+  records and settings after uninstalling, after the upgrade and after the final uninstall.
+
+Restore safety is covered by fault injection at every rename and crash point
+(`tests/desktop/test_restore_transaction.py`). Each data-safety regression test was also checked
+against a deliberately re-introduced defect to confirm it fails.
+
+**Known test warning.** Some local runs report one `ResourceWarning: unclosed database` from a SQLite
+connection collected late; other runs of the same code report none. Its origin could not be pinned
+down: it moves between tests from run to run and did not reproduce under allocation tracing. No unclosed connection has been found in application code;
+restore, start-up failures and the service close their engines explicitly.
 
 ## Release process
 

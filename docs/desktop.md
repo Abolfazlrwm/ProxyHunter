@@ -6,7 +6,7 @@ them within a scope you authorize, and exports verified local files. It runs ent
 computer: there are no accounts, no telemetry and no automatic uploads.
 
 > **Status:** preview (0.2.x), built on the unreleased ProxyHunter 2.0 core
-> (`2.0.0rc3`). See [MVP limitations](#mvp-limitations).
+> (`2.0.0rc3`). See [Known limitations](#known-limitations).
 
 - [Install](#install)
 - [User guide](#user-guide)
@@ -97,6 +97,8 @@ failing, paused after repeated failures, or not fetched yet, with the latest err
 - **Import file…** reads a local text, Base64 subscription, Clash, sing-box or JSON file of up to 20 MiB
   and up to 200,000 configurations. If a file holds more, the first 200,000 are stored and a warning
   says so; nothing is dropped silently. Public sources keep their own limit of 20,000 per source.
+  Downloads from public sources may now be up to 20 MiB as well (the core default is 10 MiB); this
+  is the only change to network behaviour in 0.2.0.
   Imported configurations are marked *private*. The file path is never shown or exported.
 - Untick a source to disable it. The choice is saved.
 
@@ -235,10 +237,13 @@ Settings are saved to `preferences.json` and persist across restarts. They cover
 | Situation | What ProxyHunter does |
 |-----------|-----------------------|
 | **Settings → Back up database now…** (or File → Back up database…) | Writes a consistent copy with SQLite's online backup, even while the app is open. The copy is a single self-contained `.db` file. It is integrity-checked before success is reported |
-| **Settings → Restore from backup…** | Checks the file first: it must be SQLite, pass `PRAGMA integrity_check`, contain the ProxyHunter tables, and not come from a newer version. Then it shows the number of configurations and last activity, and asks for confirmation. The current database is kept as `proxyhunter.db.before-restore.bak`. If the restored file cannot be opened, the previous database is put back automatically |
-| Choosing the live database (or one of its `-wal`/`-shm` files) as the restore source | Refused before anything changes, so the safety copy of an earlier restore is never overwritten |
-| App closed or power lost **during** a restore | At the next start the restore is finished if the confirmed, validated file is complete, otherwise the previous database is put back. A short notice says which happened |
-| Backup file name that is a Windows device name (`NUL`, `CON`, `COM1`…) or a file ProxyHunter manages (`proxyhunter.db-wal`, `…before-restore.bak`) | Refused with a clear message; choose another name |
+| **Settings → Restore from backup…** | Runs in the background (the window stays usable). It first checks the file: it must be SQLite, pass `PRAGMA integrity_check`, contain the ProxyHunter tables and not come from a newer version. Then it shows the number of configurations and the last activity and asks for confirmation. It copies the backup with SQLite's backup API, so data that is still in a `-wal` file next to the backup is included, and verifies that the copy has exactly the previewed records. Only then is the database replaced. The previous database is kept as `proxyhunter.db.before-restore.bak`. After the swap the restored database is reopened and its record count verified; success is reported only after that. Any failure puts the previous database back |
+| Cancel during a restore | Possible until the database is replaced (while the backup is checked and copied). After that the restore finishes or is undone; it is never left half-done |
+| Choosing the live database (also via a hard link, a `\\?\` path or one of its `-wal`/`-shm` files) as the restore source | Refused before anything changes |
+| A rename fails during the restore (for example antivirus holds a file) | The completed steps are undone immediately and your current database stays in use. If even that fails, every file is kept, the app refuses to create a new empty database, and the next start finishes the recovery |
+| App closed or power lost **during** a restore | A small journal (`proxyhunter.db.restore-journal.json`) records each step. At the next start the restore is completed, or undone, and a notice says which. Repeated crashes are safe: recovery only renames files. If it cannot prove which file holds your data, the app does not start with an empty database silently; it explains which files exist and lets you decide |
+| Leftover files | Unused or failed copies are never deleted; they are kept as `proxyhunter.db.restore-unapplied-<date>`, `…restore-failed-<date>` or `…restore-damaged-<date>`. You can restore them like any backup or delete them |
+| Backup file name that is a Windows device name (`NUL`, `CON`, `COM1`, `CONOUT$`…) or a file ProxyHunter manages (`proxyhunter.db-wal`, `…before-restore.bak`, the journal) | Refused with a clear message; choose another name |
 | **Delete all stored configurations** | Keeps the previous database as `proxyhunter.db.before-clear.bak` |
 | Database damaged at startup | Offers to move the file aside as `proxyhunter.db.corrupt-<date>`. The file is kept, never deleted |
 | App closed or crashed during a task | The task is marked *interrupted* at the next start. Results stored before that point are kept |
@@ -311,16 +316,20 @@ Environment variables and `.env` files used by the CLI do **not** affect the des
 | Validation button is disabled | Read the red banner on the Validation page. A scope, an HTTPS test URL and the confirmation are required, and at least one stored configuration must be inside the scope |
 | Every source fails | Check your internet connection, or a proxy or firewall that blocks `raw.githubusercontent.com`. A source that keeps failing is paused automatically, with an exponential cooldown |
 | "Your settings file could not be read" | `preferences.json` was corrupted. It was renamed to `preferences.json.invalid` and defaults are used |
-| "The disk is full" | Free space on the drive that holds the data folder (shown in **Help → Diagnostics…**), then repeat the task. Work stored before the error is kept |
+| "The disk that holds the ProxyHunter data folder is full" | Free space on the drive that holds the data folder (shown in **Help → Diagnostics…**), then repeat the task. Work stored before the error is kept |
 | "The database is busy" | Another program (often antivirus or a backup/sync tool such as OneDrive) has the database open. Wait a moment and try again, or exclude the data folder from that tool |
-| "The database cannot be written" | The data folder is read-only or your account cannot write to it. Fix the folder permissions, or choose another database folder in **Settings** |
-| "Imported only the first … configurations" | One import is limited to 200,000 configurations (and 20 MiB). Split the file and import the parts one after another |
+| "The database cannot be opened for writing" | The data folder is read-only or your account cannot write to it. Fix the folder permissions, or choose another database folder in **Settings** |
+| "Import stopped at the limit of 200,000 configurations per file" | One import stores at most 200,000 configurations (and reads at most 20 MiB). Split the file and import the parts one after another |
+| "Import stopped early … a safety limit on parsing work" | The file contains so many invalid, unsupported or repeated lines that ProxyHunter stopped reading it before the 200,000 limit. Remove the invalid lines or split the file |
+| "The backup was not created. The drive that holds the backup folder (…) is full" | The *backup destination* is full, not your data folder. Choose another location or free space there |
+| "A network error occurred" | A download failed (connection, DNS or timeout). Your database is not affected
 | Other database errors | Close the app, then rename `data\proxyhunter.db` to start fresh. Logs are in `%LOCALAPPDATA%\ProxyHunter Desktop\logs` |
 | "The local database could not be opened" | The database file is damaged, for example after a power loss. Choose **Move aside and start fresh**: the file is renamed to `proxyhunter.db.corrupt-<date>` and kept, and an empty database is created. Choose **Cancel** to change nothing |
 | Deleted all configurations by mistake | **Delete all stored configurations** keeps the previous database as `data\proxyhunter.db.before-clear.bak`. Close the app and rename the backup to `proxyhunter.db` to restore it. Only the most recent backup is kept |
 | "Every enabled source is paused" | Sources that fail repeatedly are paused, with the pause doubling each time (6 h up to 48 h). The Collect page shows the last error for each source. Check your connection or enable other sources |
 | "Task(s) from the previous session did not finish" | The app was closed forcibly or crashed during a task. The task is marked *interrupted* in Recent activity, and results stored before that point are kept |
 | Verify an installation | Run `ProxyHunterDesktop.exe --self-test report.json`. This runs offline, and exit code 0 means all checks passed |
+| Check your existing data | Run `ProxyHunterDesktop.exe --check-data report.json`. It opens your database as a normal start does, runs the integrity check and writes counts and settings (no share links) to the report. Nothing is created when there is no database |
 
 ## Known limitations
 

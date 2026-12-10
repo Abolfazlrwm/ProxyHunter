@@ -21,7 +21,19 @@ Release notes: [docs/releases/desktop-v0.2.0.md](docs/releases/desktop-v0.2.0.md
 - Multi-select in the proxy table and **Export selected rows**.
 - Single-instance activation: a second launch brings the running window to the front (local named pipe, one fixed message).
 - Accessible names and descriptions for navigation, filters, tables and charts.
-- Regression tests for data safety (`tests/desktop/test_data_safety.py`, `tests/desktop/test_ui_data_safety.py`).
+- Regression tests for data safety (`tests/desktop/test_data_safety.py`, `tests/desktop/test_ui_data_safety.py`),
+  restore fault injection at every rename and crash point (`tests/desktop/test_restore_transaction.py`)
+  and error classification with real SQLite failures (`tests/desktop/test_error_classification.py`).
+- `ProxyHunterDesktop.exe --check-data REPORT`: opens the existing user data like a normal start and
+  reports integrity, counts and settings (used by the CI upgrade test).
+- CI upgrade test with a **real database written by the previous release's code**, verified after the
+  upgrade by the upgraded application and independently with sqlite3 (same records, settings kept),
+  and again after uninstalling.
+
+### Changed
+
+- **Network:** downloads from public sources accept up to 20 MiB (the core default is 10 MiB), the
+  same limit as local imports. Authorization rules, verification levels and contacted hosts are unchanged.
 - CI: uninstall keeps user data; in-place upgrade from the newest published desktop release, with stale-file detection.
 
 ### Fixed
@@ -35,11 +47,27 @@ Release notes: [docs/releases/desktop-v0.2.0.md](docs/releases/desktop-v0.2.0.md
   by a size limit in `CollectSummary.truncated`, also when `max_total_configs` is reached, and the desktop
   shows truncated imports and collections as warnings.
 - SQLite "database or disk is full", "locked", "readonly" and "malformed" errors (also when wrapped by
-  SQLAlchemy) and `ENOSPC` now map to actionable messages instead of "Unexpected error (OperationalError)".
-- Restoring from the live database (or its `-wal`/`-shm` files) is refused; it previously overwrote the
-  safety copy. An interrupted restore is completed, rolled back or discarded at the next start
-  (`recover_interrupted_restore`).
-- Backup destinations that are Windows device names or files managed by ProxyHunter are refused.
+  SQLAlchemy) now map to actionable messages instead of "Unexpected error (OperationalError)". The
+  classifier (`proxyhunter.desktop.errors`, Qt-free) follows only *explicit* causes (`raise ... from`,
+  SQLAlchemy's `orig`), never suppressed or implicit context, never treats network errors as storage
+  errors, and keeps the message of user-facing errors (backup, restore, settings). Backup and restore
+  failures say which drive is affected (backup destination or data folder).
+- **Restore is a journaled transaction** (`proxyhunter.db.restore-journal.json`): the backup is staged
+  with SQLite's backup API (committed data still in a `-wal` file is included) and its record count
+  verified; the swap is recorded before every step; any failed rename or reopen is undone at once; the
+  restored database is reopened and its record count verified before success is reported. A crash at
+  any step is completed or undone at the next start (idempotent, rename-only, never deleting the only
+  copy; leftovers are kept as `…restore-unapplied/-failed/-damaged-<date>`). When recovery cannot prove
+  where the user's data is, the app does not start with an empty database silently. A connection guard
+  stops SQLite from recreating an empty `proxyhunter.db` while the file is missing or being replaced.
+- Restore checks and the restore itself run as background jobs; cancellation is honoured only before
+  the swap. Jobs that run blocking code are no longer reported as cancelled while their worker thread
+  is still running.
+- Restoring from the live database (also via a hard link, a `\\?\` path, or its `-wal`/`-shm` files) is refused.
+- Backup destinations that are Windows device names (also `CONIN$`, `CONOUT$`, `COM¹`…, names with
+  trailing spaces) or files managed by ProxyHunter are refused.
+- An import that stops early because of the parser's work limit is no longer described as hitting the
+  200,000-configuration limit; collection failures no longer hide size-limit warnings.
 - A failed start (for example a damaged database) now releases the database file immediately.
 - The user guide no longer claims Windows 10 support that has not been tested.
 

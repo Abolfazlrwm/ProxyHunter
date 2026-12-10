@@ -49,9 +49,14 @@ computer: no telemetry, no accounts, no uploads.
   that hit a size limit are reported as warnings, not successes.
 - A full disk, a locked database (for example held by antivirus or OneDrive) or a read-only data folder
   showed "Unexpected error". These now get clear, actionable messages.
-- Restoring from the live database file was accepted and overwrote the safety copy of an earlier
-  restore. It is now refused. A restore interrupted by a crash or power loss is finished (or rolled
-  back) at the next start instead of leaving no database.
+- **Restore is now a verified, journaled transaction.** A failed rename (for example antivirus holding
+  a file) is undone at once instead of leaving an empty database; a crash or power loss at any step is
+  completed or undone at the next start, with a notice; nothing is deleted. Backups copied from a
+  running database (with a `-wal` file) restore every record, and the restored record count is
+  verified before success is reported. Restoring runs in the background and can be cancelled until
+  the database is replaced. Restoring from the live database file is refused.
+- Error messages no longer blame the database for unrelated problems: a damaged *backup* file, a full
+  *backup drive* and network errors are reported as what they are.
 - Backups named after Windows devices (`NUL`, `CON`, …) or files ProxyHunter manages are refused with a
   clear message.
 
@@ -60,8 +65,14 @@ computer: no telemetry, no accounts, no uploads.
 - Desktop test suite.
 - A silent install and the installed app's self-test.
 - **Uninstall keeps user data.**
-- **An in-place upgrade from desktop 0.1.1**: one uninstall entry, the new version, no stale files,
-  a passing self-test, and settings and data kept.
+- **An in-place upgrade from desktop 0.1.1 with a real database written by 0.1.1's code**: one
+  uninstall entry, the new version, no stale files, a passing self-test, and the upgraded app opens
+  the existing database (integrity ok, same records, settings kept), which also survives uninstalling.
+
+### Network behaviour
+
+Downloads from public sources may be up to 20 MiB (previously 10 MiB), the same limit as local imports.
+Nothing else changed: the same sources, no new hosts, unchanged authorization and verification rules.
 
 ### Verify what you downloaded
 
