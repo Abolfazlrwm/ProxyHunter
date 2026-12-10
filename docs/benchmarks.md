@@ -1,8 +1,8 @@
 # Benchmarks
 
-Performance of the CPU-bound pipeline stages, 1.0.0 compared with 2.0.0rc1, measured on a
-GitHub-hosted runner by the [Benchmarks workflow](https://github.com/Abolfazlrwm/ProxyHunter/actions/runs/48413382069)
-for commit `daf384e` (branch `develop`).
+Performance of the CPU-bound pipeline stages, 1.0.0 compared with 2.0.0rc2, measured on a
+GitHub-hosted runner by the [Benchmarks workflow](https://github.com/Abolfazlrwm/ProxyHunter/actions/runs/48435367007)
+for commit `739392a` (branch `develop`).
 
 ## Method
 
@@ -20,15 +20,15 @@ for commit `daf384e` (branch `develop`).
 
 ## Results (lower is better)
 
-| Stage | 1.0.0 | 2.0.0rc1 | Change |
+| Stage | 1.0.0 | 2.0.0rc2 | Change |
 | --- | ---: | ---: | ---: |
-| extract 20000 links | 0.716 s | 0.715 s | -0 % |
-| de-duplicate | 0.272 s | 0.267 s | -2 % |
-| store (insert) | 3.009 s | 3.122 s | +4 % |
-| store (update) | 1.613 s | 1.637 s | +1 % |
-| persist test results + scoring | 3.288 s | 4.192 s | +28 % |
-| publish all files | 2.300 s | 3.694 s | +61 % |
-| validate 400 configs (local SOCKS5, concurrency 64) | 0.280 s | 0.226 s | -19 % |
+| extract 20000 links | 0.720 s | 0.580 s | -19 % |
+| de-duplicate | 0.273 s | 0.278 s | +2 % |
+| store (insert) | 3.031 s | 3.218 s | +6 % |
+| store (update) | 1.758 s | 1.783 s | +1 % |
+| persist test results + scoring | 3.400 s | 4.565 s | +34 % |
+| publish all files | 2.326 s | 3.595 s | +55 % |
+| validate 400 configs (local SOCKS5, concurrency 64) | 0.288 s | 0.236 s | -18 % |
 
 Counts (candidate): parsed 20000, unique 20000, published_working 20000, validated_working 400
 
@@ -39,18 +39,24 @@ Environment:
 * logical_cpus: 4
 * python: 3.13.18
 * sqlite: 3.46.1
-* date: 2026-12-09
+* date: 2026-12-10
 
 ## Interpretation
 
-* Extraction, de-duplication and storage are unchanged within run-to-run noise (about ±5 %).
-* **Persisting test results is 28 % slower** because every score update now stores its explanation
-  (`score_details`) and uses lifetime counters.
-* **Publishing is 61 % slower** (2.3 s → 3.7 s for 20 000 working configurations) because the whole
-  output is validated before it is written (every link re-parsed and fingerprinted once, JSON
-  consistency, attribution checks) and `manifest.json` carries SHA-256 checksums. A first version
-  validated each link once per file and was 117 % slower; memoising parse results halved the cost.
-  Production publishes at most `publishing.max_working` (5 000) working configurations.
-* The validation stage is not slower; the difference is within the variance of a loopback test.
-* In a real run these stages are small next to network-bound testing: the update workflow's test
-  stage took about 145 s for 3 000 configurations.
+* **Extraction is 19 % faster** than 1.0.0: host and SNI normalisation is cached (hosts repeat across
+  thousands of links), which more than pays for the per-configuration type check added in rc.2.
+  2.0.0rc1 measured -0 %, so the difference comes from that change.
+* De-duplication and storage are unchanged within run-to-run noise (about ±5 %).
+* **Persisting test results is slower** (+23 % to +34 % across the runner measurements of rc.1 and
+  rc.2) because every score update stores its explanation (`score_details`) and uses lifetime
+  counters.
+* **Publishing is slower** (+47 % to +61 % across the runner measurements; 2.3 s → 3.6 s for 20 000
+  working configurations in the table) because the
+  whole output is validated before it is written (every link re-parsed and fingerprinted once, JSON
+  consistency, attribution checks) and `manifest.json` carries SHA-256 checksums. Production
+  publishes at most `publishing.max_working` (5 000) working configurations.
+* Validation against the local proxy was faster in every runner measurement (-14 % to -24 %); it is a
+  loopback test and says nothing about real proxies.
+* In a real run these stages are small next to network-bound testing: the test stage of the update
+  workflow took 210 s for 3 000 configurations in dry run
+  [48434045691](https://github.com/Abolfazlrwm/ProxyHunter/actions/runs/48434045691).
