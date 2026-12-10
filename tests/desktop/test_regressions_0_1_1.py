@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import sqlite3
+from contextlib import closing
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -89,7 +90,7 @@ def test_clear_data_keeps_a_backup_of_the_previous_database(imported: DesktopSer
     backup = imported.clear_data()
     assert imported.dashboard().total == 0
     assert backup is not None and backup.name == "proxyhunter.db.before-clear.bak"
-    with sqlite3.connect(backup) as connection:
+    with closing(sqlite3.connect(backup)) as connection, connection:
         assert connection.execute("select count(*) from proxies").fetchone()[0] == 9
 
 
