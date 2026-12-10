@@ -136,12 +136,67 @@ def _splash(icon: Path | None) -> Any:
     return splash
 
 
+def open_service_with_recovery(paths: AppPaths, preferences: Preferences, splash: Any = None) -> Any:
+    """Open the database; if it is unreadable, offer to move it aside and start with an empty one.
+
+    The damaged file is renamed (never deleted) so it can still be inspected or restored.
+    Returns the service, or ``None`` when the user declines or recovery fails.
+    """
+    from proxyhunter.core.exceptions import StorageError
+    from proxyhunter.desktop.jobs import user_message
+    from proxyhunter.desktop.service import DesktopService, database_file_for, quarantine_database
+    from proxyhunter.desktop.ui.dialogs import confirm, show_error
+
+    try:
+        return DesktopService(paths, preferences)
+    except StorageError as exc:
+        log.critical("desktop.database_unreadable", exc_info=exc)
+        database_file = database_file_for(paths, preferences)
+        if splash is not None:
+            splash.hide()
+        if not database_file.exists() or not confirm(
+            None,
+            APP_NAME,
+            "The local database could not be opened. It may be damaged.\n\n"
+            f"{user_message(exc)}\n\n"
+            "ProxyHunter can move the damaged file aside (it is kept, not deleted) and start with an "
+            "empty database. Your settings and exported files are not affected.",
+            accept="Move aside and start fresh",
+        ):
+            show_error(
+                None, APP_NAME, f"ProxyHunter Desktop could not start.\n\nLog folder: {paths.logs_dir}"
+            )
+            return None
+        try:
+            moved = quarantine_database(database_file)
+            log.warning("desktop.database_quarantined target=%s", moved.name)
+            return DesktopService(paths, preferences)
+        except Exception as retry_error:
+            log.critical("desktop.recovery_failed", exc_info=retry_error)
+            show_error(
+                None,
+                APP_NAME,
+                f"Recovery failed: {user_message(retry_error)}\n\nLog folder: {paths.logs_dir}",
+            )
+            return None
+    except Exception as exc:
+        log.critical("desktop.start_failed", exc_info=exc)
+        if splash is not None:
+            splash.hide()
+        show_error(
+            None,
+            APP_NAME,
+            f"ProxyHunter Desktop could not start.\n\n{user_message(exc)}\n\nLog folder: {paths.logs_dir}",
+        )
+        return None
+
+
 def run_gui() -> int:
     from PySide6.QtCore import QLockFile
     from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication
 
-    from proxyhunter.desktop.ui.dialogs import show_error, show_info
+    from proxyhunter.desktop.ui.dialogs import show_info
 
     if sys.platform == "win32":
         try:  # group the taskbar icon under the application, not python.exe
@@ -175,7 +230,6 @@ def run_gui() -> int:
     _install_excepthook()
     log.info("desktop.start version=%s", __version__)
 
-    from proxyhunter.desktop.service import DesktopService  # heavy: loads the core stack
     from proxyhunter.desktop.ui.main_window import MainWindow, apply_appearance
 
     apply_appearance(app, None, preferences)
@@ -187,19 +241,8 @@ def run_gui() -> int:
             "Your settings file could not be read and was set aside (preferences.json.invalid). "
             "Default settings are used.",
         )
-    try:
-        service = DesktopService(paths, preferences)
-    except Exception as exc:
-        log.critical("desktop.start_failed", exc_info=exc)
-        from proxyhunter.desktop.jobs import user_message
-
-        splash.hide()
-        show_error(
-            None,
-            APP_NAME,
-            "ProxyHunter Desktop could not open its database.\n\n"
-            f"{user_message(exc)}\n\nLog folder: {paths.logs_dir}",
-        )
+    service = open_service_with_recovery(paths, preferences, splash)
+    if service is None:
         lock.unlock()
         return 1
 
@@ -211,10 +254,28 @@ def run_gui() -> int:
 
     window = MainWindow(service, store, paths, on_preferences_changed=preferences_changed)
     apply_appearance(app, window, preferences)
+    window.restore_window_state()
     window.show()
     splash.finish(window)
     from PySide6.QtCore import QTimer
 
+    hints = app.styleHints()
+    if hasattr(hints, "colorSchemeChanged"):  # "Follow Windows" reacts to theme switches at runtime
+
+        def scheme_changed(*_args: object) -> None:
+            if service.preferences.appearance.theme == "system":
+                apply_appearance(app, window, service.preferences)
+
+        hints.colorSchemeChanged.connect(scheme_changed)
+    if service.interrupted_runs:
+        QTimer.singleShot(
+            600,
+            lambda: window.notify(
+                f"{service.interrupted_runs} task(s) from the previous session did not finish "
+                "and were marked as interrupted.",
+                "warning",
+            ),
+        )
     QTimer.singleShot(350, window.show_welcome)  # first run only
     try:
         return int(app.exec())

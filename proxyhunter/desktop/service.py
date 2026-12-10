@@ -19,14 +19,18 @@ Two pipelines are used on purpose:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import logging
+import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
+
+from sqlalchemy import update
 
 from proxyhunter import __version__ as CORE_VERSION
 from proxyhunter.core.config import Settings, load_sources_file
@@ -35,7 +39,9 @@ from proxyhunter.core.models import Protocol, ProxyStatus, ValidationLevel
 from proxyhunter.core.pipeline import CollectSummary, Pipeline, TestSummary
 from proxyhunter.core.redaction import describe_exception
 from proxyhunter.core.stats import StatisticsService
+from proxyhunter.core.utils import utcnow
 from proxyhunter.database.engine import Database
+from proxyhunter.database.models import RunRecord
 from proxyhunter.database.repository import ProxyQuery, ProxyView, TestCandidate
 from proxyhunter.desktop.exporter import (
     MAX_EXPORT_ITEMS,
@@ -48,6 +54,7 @@ from proxyhunter.desktop.preferences import Preferences
 from proxyhunter.desktop.scope import LAB_NETWORKS, AuthorizedScope, ScopeError, lab_scope, parse_scope
 from proxyhunter.protocols.registry import ProtocolRegistry, create_default_registry
 from proxyhunter.sources.collector import Collector, SourceRunResult
+from proxyhunter.sources.cooldown import SourceCooldown
 
 log = logging.getLogger("proxyhunter.desktop")
 
@@ -175,6 +182,24 @@ def _sqlite_url(path: Path) -> str:
     return "sqlite:///" + path.resolve().as_posix()
 
 
+def database_file_for(paths: AppPaths, preferences: Preferences) -> Path:
+    configured = preferences.storage.data_dir.strip()
+    data_dir = Path(configured).expanduser() if configured else paths.default_data_dir
+    return data_dir / "proxyhunter.db"
+
+
+def quarantine_database(database_file: Path) -> Path:
+    """Move an unreadable database aside (never deleted) so the app can start with an empty one."""
+    stamp = utcnow().strftime("%Y%m%d-%H%M%S")
+    target = database_file.with_name(f"{database_file.name}.corrupt-{stamp}")
+    os.replace(database_file, target)
+    for suffix in ("-wal", "-shm", "-journal"):
+        side = Path(str(database_file) + suffix)
+        if side.exists():
+            os.replace(side, Path(str(target) + suffix))
+    return target
+
+
 def _checked_import_path(path: Path) -> Path:
     file_path = path.expanduser().resolve()
     if not file_path.is_file():
@@ -211,6 +236,7 @@ class DesktopService:
         self._open_database_path = self.database_path
         self.pipeline = CollectionPipeline(self.settings, database=self.database, registry=self.registry)
         self.pipeline.sync_sources()
+        self.interrupted_runs = self.mark_interrupted_runs()
         self.exporter = Exporter(self.registry)
 
     # ---------------------------------------------------------------- settings
@@ -293,15 +319,36 @@ class DesktopService:
     def close(self) -> None:
         self.database.dispose()
 
-    def clear_data(self) -> None:
-        """Delete the local database (all stored configurations and history) and start empty."""
-        self.database.dispose()
+    def mark_interrupted_runs(self) -> int:
+        """Close runs left ``running`` by a crash or forced exit (only one instance runs at a time)."""
+        with self.database.session() as session:
+            result = session.execute(
+                update(RunRecord)
+                .where(RunRecord.status == "running")
+                .values(status="interrupted", finished_at=utcnow())
+            )
+            return int(getattr(result, "rowcount", 0) or 0)
+
+    def clear_data(self) -> Path | None:
+        """Start with an empty database. The previous one is kept as ``proxyhunter.db.before-clear.bak``.
+
+        Returns the backup path (``None`` when there was no database file).
+        """
         database_file = self.database_path
-        for suffix in ("", "-wal", "-shm", "-journal"):
+        with contextlib.suppress(Exception), self.database.engine.connect() as connection:
+            connection.exec_driver_sql("PRAGMA wal_checkpoint(TRUNCATE)")  # fold the WAL into the file
+        self.database.dispose()
+        backup = database_file.with_name(database_file.name + ".before-clear.bak")
+        kept: Path | None = None
+        if database_file.exists():
+            os.replace(database_file, backup)
+            kept = backup
+        for suffix in ("-wal", "-shm", "-journal"):
             Path(str(database_file) + suffix).unlink(missing_ok=True)
         self.database = Database(self.settings.database)
         self.pipeline = CollectionPipeline(self.settings, database=self.database, registry=self.registry)
         self.pipeline.sync_sources()
+        return kept
 
     # ------------------------------------------------------------------- reads
 
@@ -359,6 +406,11 @@ class DesktopService:
             offset += len(batch)
         return views
 
+    def last_validation(self) -> dict[str, Any] | None:
+        """Details of the most recent finished validation run (counts only, no endpoints)."""
+        run = self.repository.last_run(["test"])
+        return dict(run["details"]) if run else None
+
     def proxy_history(self, fingerprint: str) -> list[dict[str, Any]]:
         return list(self.repository.proxy_history(fingerprint, limit=50))
 
@@ -388,10 +440,17 @@ class DesktopService:
 
     async def collect(self, on_source: Callable[[SourceProgress], None] | None = None) -> CollectSummary:
         """Fetch every enabled public source through the core collector."""
-        definitions = self.settings.enabled_sources()
-        if not definitions:
+        if not self.settings.enabled_sources():
             raise ConfigurationError("No sources are enabled. Enable at least one source.")
-        total = len(definitions)
+        fetch, paused = self.collection_plan()
+        if not fetch:
+            until = min(paused.values())
+            raise ConfigurationError(
+                "Every enabled source is paused after repeated failures (the first resumes at "
+                f"{until.astimezone():%Y-%m-%d %H:%M}). "
+                "Check your internet connection or enable other sources."
+            )
+        total = len(fetch)
         finished = 0
 
         def report(result: SourceRunResult) -> None:
@@ -404,6 +463,25 @@ class DesktopService:
 
         collector = Collector(self.settings, self.registry, on_source_finished=report)
         return await self.pipeline.collect(collector)
+
+    def collection_plan(self) -> tuple[list[str], dict[str, datetime]]:
+        """Enabled sources that a collection fetches now, and those paused after repeated failures.
+
+        Mirrors the core pipeline's cooldown rule so progress totals match the work done.
+        """
+        cooldown = SourceCooldown.from_settings(self.settings.collection)
+        state = self.repository.source_fetch_state()
+        now = utcnow()
+        fetch: list[str] = []
+        paused: dict[str, datetime] = {}
+        for definition in self.settings.enabled_sources():
+            failures, last_fetch = state.get(definition.name, (0, None))
+            until = cooldown.active_until(failures, last_fetch, now)
+            if until is None:
+                fetch.append(definition.name)
+            else:
+                paused[definition.name] = until
+        return fetch, paused
 
     async def import_file(self, path: Path) -> CollectSummary:
         """Import share links from a local text, Base64, Clash, sing-box or JSON file."""
@@ -427,6 +505,12 @@ class DesktopService:
         if summary.failed_sources:
             error = next(iter(summary.errors.values()), "") or "the file could not be read"
             raise ConfigurationError(f"Import failed: {error}")
+        if summary.discovered == 0:
+            raise ConfigurationError(
+                f"No supported share links were found in {file_path.name}. Supported: vmess, vless, "
+                "trojan, ss, socks5, http(s) and Telegram proxy links, as plain text, Base64, Clash, "
+                "sing-box or JSON."
+            )
         return summary
 
     # -------------------------------------------------------------- validation

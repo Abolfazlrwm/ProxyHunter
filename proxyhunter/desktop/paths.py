@@ -53,12 +53,41 @@ class AppPaths:
 
     @property
     def default_export_dir(self) -> Path:
-        return Path.home() / "Documents" / "ProxyHunter Exports"
+        return documents_dir() / "ProxyHunter Exports"
 
     def ensure(self) -> AppPaths:
         for directory in (self.home, self.default_data_dir, self.logs_dir):
             directory.mkdir(parents=True, exist_ok=True)
         return self
+
+
+def documents_dir() -> Path:
+    """The user's real Documents folder (honours OneDrive / folder redirection on Windows)."""
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            import uuid
+            from ctypes import wintypes
+
+            folder = uuid.UUID("{FDD39AD0-238F-46AF-ADB4-6C85480369C7}")  # FOLDERID_Documents
+            guid = (ctypes.c_ubyte * 16).from_buffer_copy(folder.bytes_le)
+            buffer = ctypes.c_wchar_p()
+            shell32 = ctypes.windll.shell32
+            shell32.SHGetKnownFolderPath.argtypes = [
+                ctypes.c_void_p,
+                wintypes.DWORD,
+                wintypes.HANDLE,
+                ctypes.POINTER(ctypes.c_wchar_p),
+            ]
+            if shell32.SHGetKnownFolderPath(ctypes.byref(guid), 0, None, ctypes.byref(buffer)) == 0:
+                try:
+                    if buffer.value:
+                        return Path(buffer.value)
+                finally:
+                    ctypes.windll.ole32.CoTaskMemFree(buffer)
+        except (OSError, AttributeError, ValueError):
+            pass
+    return Path.home() / "Documents"
 
 
 def resource_root() -> Path:
