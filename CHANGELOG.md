@@ -32,6 +32,13 @@ All notable changes to this project are documented here. The format follows
   executing or loading anything. Static checks forbid HTML sinks and require the CSP. Verified by
   mutation: re-introducing a `?data=` URL or `innerHTML` rendering fails the tests.
 
+- Migration recovery on SQLite and PostgreSQL 16/17: a crash inside a migration or after its DDL
+  but before the version is recorded leaves the completed steps recorded and all data intact; the next
+  start finishes the upgrade, repeated runs change nothing. Unique constraints (fingerprint, source
+  name, proxy-source link, meta key) and every model index are verified on the migrated schema.
+- Rollback compatibility: the released 1.0.0 code reads and writes a database upgraded to schema 3,
+  and 2.0 continues with that data afterwards (CI fetches the `v1.0.0` tag for these tests).
+
 ### Performance
 
 - Persisting test results uses four batched statements per 500 results (state, history, one
