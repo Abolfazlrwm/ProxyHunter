@@ -275,6 +275,13 @@ def run_gui() -> int:
                 apply_appearance(app, window, service.preferences)
 
         hints.colorSchemeChanged.connect(scheme_changed)
+    if service.restore_recovery in ("completed", "rolled-back"):
+        restore_text = (
+            "An interrupted restore was completed."
+            if service.restore_recovery == "completed"
+            else "An interrupted restore could not be completed; the previous database was put back."
+        )
+        QTimer.singleShot(800, lambda: window.notify(restore_text, "warning"))
     if service.interrupted_runs:
         QTimer.singleShot(
             600,

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import re
 import shutil
 import sqlite3
 import tempfile
@@ -37,6 +38,65 @@ class BackupInfo:
     schema_version: int | None
     proxies: int
     last_run_at: str | None
+
+
+_WINDOWS_DEVICES = re.compile(r"^(con|prn|aux|nul|com[1-9]|lpt[1-9])$", re.IGNORECASE)
+
+
+def _managed_files(database_file: Path) -> set[Path]:
+    """Files ProxyHunter itself manages next to the database (never valid backup targets)."""
+    names = [database_file.name + suffix for suffix in ("", "-wal", "-shm", "-journal", ".restore-staged")]
+    names += [database_file.name + ".before-clear.bak", database_file.name + ".before-restore.bak"]
+    return {(database_file.parent / name).resolve() for name in names}
+
+
+def validate_backup_destination(destination: Path, database_file: Path) -> None:
+    if _WINDOWS_DEVICES.match(destination.name.split(".")[0]):
+        raise BackupError(f"{destination.name} is a reserved Windows device name; choose another file name.")
+    if destination.resolve() in _managed_files(database_file):
+        raise BackupError(
+            f"{destination.name} is managed by ProxyHunter and would be overwritten; "
+            "choose a different file name."
+        )
+
+
+def validate_restore_source(source: Path, database_file: Path) -> None:
+    live = {database_file.resolve()} | {
+        (database_file.parent / (database_file.name + suffix)).resolve()
+        for suffix in ("-wal", "-shm", "-journal", ".restore-staged")
+    }
+    if source.resolve() in live:
+        raise BackupError("That is the database currently in use; choose a backup file instead.")
+
+
+def recover_interrupted_restore(database_file: Path) -> str | None:
+    """Finish or discard a restore that was interrupted (crash, power loss) before the next start.
+
+    A staged file is only created after it passed validation, and the user had confirmed the
+    restore. If the live database is missing, the swap was interrupted after the old database
+    was moved to its safety copy: complete it. If the live database still exists, the swap never
+    started: discard the stale staged file.
+    """
+    staged = database_file.with_name(database_file.name + ".restore-staged")
+    if not staged.exists():
+        return None
+    if not database_file.exists():
+        try:
+            inspect_database_file(staged)
+        except BackupError:
+            safety = database_file.with_name(database_file.name + ".before-restore.bak")
+            if safety.exists():
+                os.replace(safety, database_file)
+                staged.unlink(missing_ok=True)
+                return "rolled-back"
+            return None
+        for suffix in ("-wal", "-shm", "-journal"):
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(str(database_file) + suffix)
+        os.replace(staged, database_file)
+        return "completed"
+    staged.unlink(missing_ok=True)
+    return "discarded"
 
 
 def default_backup_name() -> str:
@@ -98,6 +158,7 @@ def create_backup(database_file: Path, destination: Path) -> BackupInfo:
         raise BackupError("There is no database to back up yet.")
     if destination.resolve() == database_file.resolve():
         raise BackupError("Choose a different file name for the backup.")
+    validate_backup_destination(destination, database_file)
     destination.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary = tempfile.mkstemp(prefix=".proxyhunter-backup-", suffix=".tmp", dir=destination.parent)
     os.close(fd)
@@ -129,6 +190,7 @@ def create_backup(database_file: Path, destination: Path) -> BackupInfo:
 
 def stage_restore(backup_file: Path, database_file: Path) -> tuple[BackupInfo, Path]:
     """Validate ``backup_file`` and copy it next to the database as a staged file."""
+    validate_restore_source(backup_file, database_file)
     info = inspect_database_file(backup_file)
     database_file.parent.mkdir(parents=True, exist_ok=True)
     staged = database_file.with_name(database_file.name + ".restore-staged")
