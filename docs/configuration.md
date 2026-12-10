@@ -5,7 +5,7 @@ Every key can be overridden with an environment variable: `PROXYHUNTER__<SECTION
 `PROXYHUNTER__TESTING__CONCURRENCY=32` or `PROXYHUNTER__API__EXPOSE_CONFIG_URIS=false`. Values are
 validated on start-up; unknown keys are rejected.
 
-The tables below list the code defaults of version 2.0.0rc2 (a test checks that every setting is documented).
+The tables below list the code defaults of version 2.0.0rc3 (a test checks that every setting is documented).
 
 ## `app`
 

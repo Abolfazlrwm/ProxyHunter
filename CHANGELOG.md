@@ -4,7 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [2.0.0-rc.3] - unreleased (prepared; the tag needs maintainer approval)
+
+Third release candidate: findings of the final release audit
+([docs/FINAL_RELEASE_AUDIT.md](docs/FINAL_RELEASE_AUDIT.md)) - reverse-proxy trust, publishing
+recovery, verification depth of published configurations, performance of persistence and
+publishing, observability and release supply chain. No database schema change. Breaking for rc.2
+configurations: `api.trusted_proxy_count` is replaced by `api.trusted_proxies`; working outputs
+need `publishing.min_validation_level` (default `tls`).
 
 ### Security
 
@@ -301,7 +308,7 @@ Initial stable release.
   never caches a database that may contain private-source data.
 - Bounded memory for WebSocket frames (2 MiB) and structured (YAML) documents (8 MiB).
 
-[Unreleased]: https://github.com/Abolfazlrwm/ProxyHunter/compare/v2.0.0-rc.2...develop
+[2.0.0-rc.3]: https://github.com/Abolfazlrwm/ProxyHunter/compare/v2.0.0-rc.2...develop
 [2.0.0-rc.2]: https://github.com/Abolfazlrwm/ProxyHunter/releases/tag/v2.0.0-rc.2
 [2.0.0-rc.1]: https://github.com/Abolfazlrwm/ProxyHunter/releases/tag/v2.0.0-rc.1
 [1.0.1]: https://github.com/Abolfazlrwm/ProxyHunter/releases/tag/v1.0.1
