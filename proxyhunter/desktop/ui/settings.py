@@ -97,6 +97,14 @@ class SettingsPage(QWidget):
         self.max_tests = QSpinBox()
         self.max_tests.setRange(1, 5000)
         self.telegram_dc = QCheckBox("Allow checks against Telegram data centers (MTProto / Telegram SOCKS5)")
+        self.lab_mode = QCheckBox(
+            "Local lab mode: test only proxy servers running on this computer (127.0.0.1 / ::1) "
+            "that you imported from a file - e.g. your own Xray"
+        )
+        self.lab_mode.setToolTip(
+            "Free way to try validation with a server you own. The endpoint list and confirmation "
+            "above are not used in this mode; a test URL is still required."
+        )
         self.honor_insecure = QCheckBox(
             "Honour 'allowInsecure' in share links (skips certificate checks for those configurations)"
         )
@@ -110,6 +118,7 @@ class SettingsPage(QWidget):
         vform.addRow("Maximum tests per run", self.max_tests)
         vform.addRow(self.telegram_dc)
         vform.addRow(self.honor_insecure)
+        vform.addRow(self.lab_mode)
         vform.addRow(self.confirmed)
         layout.addWidget(validation)
 
@@ -177,6 +186,7 @@ class SettingsPage(QWidget):
         self.max_tests.setValue(validation.max_tests_per_run)
         self.telegram_dc.setChecked(validation.allow_telegram_dc_checks)
         self.honor_insecure.setChecked(validation.honor_allow_insecure)
+        self.lab_mode.setChecked(validation.lab_mode)
         self.confirmed.setChecked(validation.authorization_confirmed)
         self.data_dir.setText(preferences.storage.data_dir)
         self.export_dir.setText(preferences.storage.export_dir)
@@ -209,6 +219,7 @@ class SettingsPage(QWidget):
             max_tests_per_run=self.max_tests.value(),
             allow_telegram_dc_checks=self.telegram_dc.isChecked(),
             honor_allow_insecure=self.honor_insecure.isChecked(),
+            lab_mode=self.lab_mode.isChecked(),
             authorization_confirmed=self.confirmed.isChecked(),
         )
         data["storage"].update(

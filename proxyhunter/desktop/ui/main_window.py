@@ -31,7 +31,7 @@ from proxyhunter.desktop.exporter import ExportResult, default_filename
 from proxyhunter.desktop.jobs import Job, JobManager, user_message
 from proxyhunter.desktop.paths import AppPaths, icon_file
 from proxyhunter.desktop.preferences import Preferences, PreferencesStore
-from proxyhunter.desktop.scope import ScopeError, parse_scope
+from proxyhunter.desktop.scope import ScopeError, lab_scope, parse_scope
 from proxyhunter.desktop.service import DesktopService, ProxyFilter, SourceProgress, ValidationPlan
 from proxyhunter.desktop.ui.about import AboutPage
 from proxyhunter.desktop.ui.collect import CollectPage
@@ -466,7 +466,13 @@ class MainWindow(QMainWindow):
             show_error(self, "Settings", user_message(exc))
             return
         validation = preferences.validation
-        if validation.authorization_confirmed:
+        if validation.lab_mode:
+            try:
+                lab_scope(validation.test_url, expected_status=validation.expected_status)
+            except ScopeError as exc:
+                show_error(self, "Local lab mode", str(exc))
+                return
+        elif validation.authorization_confirmed:
             try:
                 parse_scope(
                     validation.authorized_endpoints,

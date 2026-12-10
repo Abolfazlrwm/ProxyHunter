@@ -108,6 +108,19 @@ class ValidationPage(QWidget):
         else:
             scope = plan.scope
             self.scope_label.setObjectName("Success")
+            if scope.lab:
+                self.scope_label.setText(
+                    "Local lab mode: only proxy servers on this computer (127.0.0.1 / ::1) that you imported "
+                    f"from a file are tested; test URL host: {scope.test_url.split('/')[2]}. "
+                    f"{plan.eligible:,} configuration(s) qualify "
+                    f"(up to {len(plan.candidates):,} will be tested now); "
+                    f"{plan.out_of_scope:,} other stored configuration(s) will not be contacted."
+                )
+                self._can_start = bool(plan.candidates)
+                self.scope_label.style().unpolish(self.scope_label)
+                self.scope_label.style().polish(self.scope_label)
+                self.start_button.setEnabled(self._can_start and not self.stop_button.isEnabled())
+                return
             self.scope_label.setText(
                 f"Authorized scope: {len(scope.networks)} address range(s), {len(scope.domains)} domain(s); "
                 f"test URL host: {scope.test_url.split('/')[2]}. "

@@ -125,6 +125,7 @@ class AuthorizedScope:
     domains: tuple[str, ...] = ()
     test_url: str = ""
     expected_status: tuple[int, ...] = field(default=(200, 204))
+    lab: bool = False  # local lab: loopback only, local imports only
 
     @property
     def rules(self) -> list[str]:
@@ -191,4 +192,29 @@ def parse_scope(
         domains=tuple(dict.fromkeys(domains)),
         test_url=validate_test_url(test_url),
         expected_status=statuses,
+    )
+
+
+LAB_NETWORKS: tuple[IPNetwork, ...] = (
+    ipaddress.ip_network("127.0.0.1/32"),
+    ipaddress.ip_network("::1/128"),
+)
+
+
+def lab_scope(test_url: str, *, expected_status: Sequence[int] = (200, 204)) -> AuthorizedScope:
+    """Scope of the local lab mode: proxy servers on this computer only (127.0.0.1 and ::1).
+
+    Only IP literals match (``localhost`` is never resolved). The service additionally limits
+    lab tests to configurations imported from local files, so a public list can never make
+    the application connect to services on the user's own machine.
+    """
+    statuses = tuple(sorted({int(code) for code in expected_status if 100 <= int(code) <= 599}))
+    if not statuses:
+        raise ScopeError("At least one expected HTTP status code (100-599) is required.")
+    return AuthorizedScope(
+        networks=LAB_NETWORKS,
+        domains=(),
+        test_url=validate_test_url(test_url),
+        expected_status=statuses,
+        lab=True,
     )

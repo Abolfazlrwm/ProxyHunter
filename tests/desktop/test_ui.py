@@ -347,3 +347,17 @@ def test_window_fits_the_available_screen(window: MainWindow) -> None:
     assert window.width() <= max(available.width(), window.minimumWidth())
     assert window.height() <= max(available.height(), window.minimumHeight())
     assert window.minimumHeight() <= 560
+
+
+def test_lab_mode_setting_is_validated_and_shown(window: MainWindow, store: Any, dialog_log: Any) -> None:
+    window.settings.lab_mode.setChecked(True)
+    window.settings.test_url.setText("http://not-https.example.net/")
+    window.save_settings()
+    assert dialog_log["error"] and "https" in dialog_log["error"][-1]
+    assert store.load().validation.lab_mode is False
+    window.settings.test_url.setText("https://check.example.net/")
+    window.save_settings()
+    assert store.load().validation.lab_mode is True
+    window.refresh_validation_plan()
+    assert window.validation.scope_label.text().startswith("Local lab mode")
+    assert not window.validation.start_button.isEnabled()  # sample imports are not on this computer

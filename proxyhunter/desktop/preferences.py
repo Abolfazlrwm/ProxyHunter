@@ -40,6 +40,9 @@ class ValidationPreferences(BaseModel):
     test_url: str = ""
     expected_status: list[int] = Field(default_factory=lambda: [200, 204])
     allow_telegram_dc_checks: bool = False
+    # Local lab: test only proxy servers on this computer (loopback) that were imported from a
+    # local file - e.g. your own Xray instance. Independent of authorized_endpoints.
+    lab_mode: bool = False
     # False = verify every TLS certificate, even when a share link sets allowInsecure.
     honor_allow_insecure: bool = False
     authorization_confirmed: bool = False

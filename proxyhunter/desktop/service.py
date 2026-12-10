@@ -45,13 +45,14 @@ from proxyhunter.desktop.exporter import (
 )
 from proxyhunter.desktop.paths import AppPaths, bundled_sources_file
 from proxyhunter.desktop.preferences import Preferences
-from proxyhunter.desktop.scope import AuthorizedScope, ScopeError, parse_scope
+from proxyhunter.desktop.scope import LAB_NETWORKS, AuthorizedScope, ScopeError, lab_scope, parse_scope
 from proxyhunter.protocols.registry import ProtocolRegistry, create_default_registry
 from proxyhunter.sources.collector import Collector, SourceRunResult
 
 log = logging.getLogger("proxyhunter.desktop")
 
 MAX_IMPORT_BYTES = 20 * 1024 * 1024
+IMPORT_PREFIX = "import-"  # source names of local file imports (never used by bundled sources)
 STATUS_FILTERS = ("verified", "reachable", "pending", "offline", "invalid", "expired", "untestable")
 SORT_KEYS = ("score", "latency", "last_checked", "first_seen")
 
@@ -186,7 +187,7 @@ def _checked_import_path(path: Path) -> Path:
 def _import_source_name(path: Path) -> str:
     stem = re.sub(r"[^A-Za-z0-9._-]+", "-", path.stem).strip("-._")[:40] or "file"
     digest = hashlib.sha256(str(path.resolve()).encode("utf-8")).hexdigest()[:8]
-    return f"import-{stem}-{digest}"
+    return f"{IMPORT_PREFIX}{stem}-{digest}"
 
 
 class DesktopService:
@@ -246,6 +247,7 @@ class DesktopService:
         *,
         extra_sources: list[dict[str, Any]] | None = None,
         testing: dict[str, Any] | None = None,
+        lab_loopback: bool = False,
     ) -> Settings:
         """Core settings for the desktop (environment variables and .env are ignored)."""
         disabled = set(preferences.collection.disabled_sources)
@@ -270,6 +272,8 @@ class DesktopService:
             "publishing": {"output_dir": str(data_dir / "results")},
             "sources": sources + list(extra_sources or []),
         }
+        if lab_loopback:  # local lab only: exempt this computer's loopback addresses, nothing else
+            data["security"] = {"allowed_networks": [str(network) for network in LAB_NETWORKS]}
         try:
             return Settings.model_validate(data)
         except Exception as exc:
@@ -413,7 +417,11 @@ class DesktopService:
             "publish": False,
             "trust": "community",
         }
-        settings = self.build_settings(self.preferences, extra_sources=[definition])
+        settings = self.build_settings(
+            self.preferences,
+            extra_sources=[definition],
+            lab_loopback=self.preferences.validation.lab_mode,  # own local servers stay testable
+        )
         pipeline = CollectionPipeline(settings, database=self.database, registry=self.registry)
         summary = await pipeline.collect(only=[name])
         if summary.failed_sources:
@@ -426,6 +434,8 @@ class DesktopService:
     def validation_scope(self) -> AuthorizedScope:
         """The user's authorized scope, or :class:`ScopeError` explaining why testing is disabled."""
         validation = self.preferences.validation
+        if validation.lab_mode:
+            return lab_scope(validation.test_url, expected_status=validation.expected_status)
         return parse_scope(
             validation.authorized_endpoints,
             validation.test_url,
@@ -446,12 +456,22 @@ class DesktopService:
             working_share=testing.working_retest_share,
         )
         in_scope = [candidate for candidate in candidates if scope.allows_host(candidate.host)]
+        if scope.lab:  # never let a public list point the tester at services on this computer
+            in_scope = [candidate for candidate in in_scope if self._only_locally_imported(candidate)]
         limit = self.preferences.validation.max_tests_per_run
         return ValidationPlan(
             scope=scope,
             candidates=in_scope[:limit],
             eligible=len(in_scope),
             out_of_scope=len(candidates) - len(in_scope),
+        )
+
+    def _only_locally_imported(self, candidate: TestCandidate) -> bool:
+        view = self.repository.get(candidate.fingerprint)
+        return bool(
+            view is not None
+            and view.sources
+            and all(source.private and source.name.startswith(IMPORT_PREFIX) for source in view.sources)
         )
 
     def testing_settings(self, scope: AuthorizedScope) -> dict[str, Any]:
@@ -481,7 +501,9 @@ class DesktopService:
         """Actively test ``plan.candidates`` with the scoped core tester."""
         if not plan.candidates:
             raise ScopeError("No stored configuration is inside the authorized scope.")
-        settings = self.build_settings(self.preferences, testing=self.testing_settings(plan.scope))
+        settings = self.build_settings(
+            self.preferences, testing=self.testing_settings(plan.scope), lab_loopback=plan.scope.lab
+        )
         pipeline = Pipeline(settings, database=self.database, registry=self.registry)
         return await pipeline.test(candidates=plan.candidates, on_progress=on_progress)
 
