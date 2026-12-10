@@ -16,6 +16,7 @@ from typing import Any
 from PySide6.QtCore import QObject, QThread, Signal
 
 from proxyhunter.core.redaction import describe_exception
+from proxyhunter.desktop.backup import BackupCancelled
 from proxyhunter.desktop.errors import user_message
 
 log = logging.getLogger("proxyhunter.desktop.jobs")
@@ -25,17 +26,32 @@ JobFactory = Callable[[ProgressCallback], Awaitable[Any]]
 
 
 class Job(QThread):
-    """A cancellable background operation."""
+    """A cancellable background operation.
+
+    ``interruptible`` jobs are cancelled by cancelling their asyncio task (async core
+    operations stop at their next await). Jobs that run blocking code on a worker thread
+    cannot be interrupted safely: for them :meth:`cancel` only sets :attr:`cancel_requested`,
+    which the work checks at its safe points, and the job keeps the task manager busy until
+    the work has really stopped.
+    """
 
     progress = Signal(object)
     succeeded = Signal(object)
     failed = Signal(str)
     cancelled = Signal()
 
-    def __init__(self, title: str, factory: JobFactory, parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        title: str,
+        factory: JobFactory,
+        parent: QObject | None = None,
+        *,
+        interruptible: bool = True,
+    ) -> None:
         super().__init__(parent)
         self.title = title
         self._factory = factory
+        self.interruptible = interruptible
         self._loop: asyncio.AbstractEventLoop | None = None
         self._task: asyncio.Task[Any] | None = None
         self._cancel_requested = False
@@ -43,12 +59,12 @@ class Job(QThread):
 
     @classmethod
     def from_callable(cls, title: str, function: Callable[[], Any], parent: QObject | None = None) -> Job:
-        """Wrap a blocking function (run in the job's thread pool)."""
+        """Wrap a blocking function (run on a worker thread; never interrupted midway)."""
 
         async def runner(_progress: ProgressCallback) -> Any:
             return await asyncio.to_thread(function)
 
-        return cls(title, runner, parent)
+        return cls(title, runner, parent, interruptible=False)
 
     @property
     def cancel_requested(self) -> bool:
@@ -57,6 +73,8 @@ class Job(QThread):
     def cancel(self) -> None:
         """Request cancellation (safe to call from the GUI thread at any time)."""
         self._cancel_requested = True
+        if not self.interruptible:
+            return  # the work stops at its next safe point (see cancel_requested)
         loop, task = self._loop, self._task
         if loop is not None and task is not None and not loop.is_closed():
             loop.call_soon_threadsafe(task.cancel)
@@ -76,7 +94,7 @@ class Job(QThread):
             if self._cancel_requested:
                 self._task.cancel()
             result = loop.run_until_complete(self._task)
-        except asyncio.CancelledError:
+        except (asyncio.CancelledError, BackupCancelled):
             self.outcome = "cancelled"
             log.info("job.cancelled title=%s", self.title)
             self.cancelled.emit()

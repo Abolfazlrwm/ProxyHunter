@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import functools
 import logging
 from collections.abc import Callable
@@ -69,8 +70,10 @@ from proxyhunter.desktop.ui.settings import SettingsPage
 from proxyhunter.desktop.ui.theme import COLORS, apply_theme
 from proxyhunter.desktop.ui.toast import Toast
 from proxyhunter.desktop.ui.validation import ValidationPage
+from proxyhunter.sources.collector import SourceRunResult
 
 log = logging.getLogger("proxyhunter.desktop.ui")
+SILENT = object()  # returned by a job's success handler that reports its result itself
 PAGES = ("Dashboard", "Collect", "Proxies", "Validation", "Export", "Settings", "About")
 NAV_TIPS = {
     "Dashboard": "Live figures from the local database",
@@ -101,10 +104,16 @@ def collection_outcome(summary: CollectSummary) -> tuple[str, str]:
             "Check your internet connection.",
             "error",
         )
+    truncated = (
+        f" {len(summary.truncated)} source(s) exceeded the size limit and were cut short "
+        f"({', '.join(summary.truncated[:3])})."
+        if summary.truncated
+        else ""
+    )
     if summary.failed_sources:
         return (
             f"Collection finished with problems: {summary.discovered:,} configurations; "
-            f"{summary.failed_sources} of {summary.sources} source(s) failed.",
+            f"{summary.failed_sources} of {summary.sources} source(s) failed.{truncated}",
             "warning",
         )
     if summary.truncated:
@@ -117,6 +126,21 @@ def collection_outcome(summary: CollectSummary) -> tuple[str, str]:
     if summary.discovered == 0:
         return "Collection finished, but the sources returned no configurations.", "info"
     return f"Collection finished: {summary.discovered:,} configurations.", "success"
+
+
+def import_truncation_message(name: str, summary: CollectSummary, source: SourceRunResult | None) -> str:
+    """Why an import stopped early: the configuration limit, or the parser's work limit."""
+    stored = f"{summary.discovered:,} configurations from {name} were stored"
+    if source is not None and source.configs >= MAX_IMPORT_CONFIGS:
+        return (
+            f"Import stopped at the limit of {MAX_IMPORT_CONFIGS:,} configurations per file: {stored}. "
+            "Split the file to import the rest."
+        )
+    return (
+        f"Import stopped early: {stored}. The file contains so many invalid, unsupported or repeated "
+        "entries that ProxyHunter stopped reading it (a safety limit on parsing work, not the "
+        f"{MAX_IMPORT_CONFIGS:,}-configuration limit). Remove the invalid lines or split the file."
+    )
 
 
 class MainWindow(QMainWindow):
@@ -487,7 +511,7 @@ class MainWindow(QMainWindow):
     def _run(self, job: Job, on_success: Callable[[Any], Any], label: str) -> None:
         def succeeded(result: Any) -> None:
             outcome = on_success(result)
-            if self._closing:
+            if self._closing or outcome is SILENT:
                 return
             if isinstance(outcome, tuple):  # (message, kind) chosen from the actual result
                 self.notify(str(outcome[0]), str(outcome[1]))
@@ -525,9 +549,13 @@ class MainWindow(QMainWindow):
 
     def cancel_job(self) -> None:
         if self.jobs.busy:
+            job = self.jobs.current
             self.jobs.cancel()
             self.cancel_button.setEnabled(False)
-            self.status_label.setText("Stopping\u2026")
+            if job is not None and not job.interruptible:
+                self.status_label.setText("Stopping at the next safe point\u2026")
+            else:
+                self.status_label.setText("Stopping\u2026")
 
     # -------------------------------------------------------------- collection
 
@@ -588,11 +616,7 @@ class MainWindow(QMainWindow):
             self.collect.finish(f"Imported {file_path.name}.", summary)
             self.status_label.setText(f"Import finished: {summary.discovered:,} configurations.")
             if summary.truncated:
-                return (
-                    f"Imported only the first {summary.discovered:,} configurations of {file_path.name}: "
-                    f"the import limit is {MAX_IMPORT_CONFIGS:,}. Split the file to import the rest.",
-                    "warning",
-                )
+                return import_truncation_message(file_path.name, summary, self.service.last_import), "warning"
             return f"Imported {summary.discovered:,} configurations from {file_path.name}.", "success"
 
         job.cancelled.connect(lambda: self.collect.finish("Import cancelled."))
@@ -847,6 +871,11 @@ class MainWindow(QMainWindow):
         self._run(job, done, "Backup")
 
     def restore_database(self, source: Path | None = None) -> bool:
+        """Check the chosen backup in the background, ask for confirmation, then restore it.
+
+        Returns ``True`` when the check started. Both steps run as background jobs, so the
+        window stays responsive; the restore can be cancelled only until the swap begins.
+        """
         if not self._ensure_idle():
             return False
         if source is None:
@@ -859,12 +888,32 @@ class MainWindow(QMainWindow):
             if not chosen:
                 return False
             source = Path(chosen)
+        backup_file = source
         try:
-            validate_restore_source(source, self.service.database_path)
-            info = inspect_database_file(source)
+            validate_restore_source(backup_file, self.service.database_path)
         except BackupError as exc:
             show_error(self, "Restore from backup", str(exc))
             return False
+        checked: dict[str, BackupInfo] = {}
+        job = Job.from_callable("Check backup", lambda: inspect_database_file(backup_file), self)
+
+        def done(info: BackupInfo) -> object:
+            checked["info"] = info
+            return SILENT
+
+        def finished(finished_job: object) -> None:
+            if finished_job is not job:
+                return
+            self.jobs.job_finished.disconnect(finished)
+            if "info" in checked and not self._closing:
+                self._confirm_restore(backup_file, checked["info"])
+
+        self.jobs.job_finished.connect(finished)
+        self.status_label.setText(f"Checking {backup_file.name}\u2026")
+        self._run(job, done, "Check backup")
+        return True
+
+    def _confirm_restore(self, source: Path, info: BackupInfo) -> None:
         if not confirm(
             self,
             "Restore from backup",
@@ -872,24 +921,33 @@ class MainWindow(QMainWindow):
             f"The backup contains {info.proxies:,} configuration(s); "
             f"last activity: {info.last_run_at or 'none'}.\n"
             "The current database is kept as proxyhunter.db.before-restore.bak "
-            "(replacing an older safety copy).",
+            "(replacing an older safety copy). The restored database is verified before the "
+            "restore is reported as successful.",
             accept="Restore",
         ):
-            return False
-        try:
-            _info, safety = self.service.restore_database(source)
-        except Exception as exc:
-            log.error("ui.restore_failed", exc_info=exc)
-            show_error(self, "Restore from backup", f"The backup could not be restored: {user_message(exc)}")
-            self.refresh_all()
-            return False
-        self.status_label.setText(
-            f"Restored {source.name}." + (f" Previous database kept as {safety.name}." if safety else "")
-        )
-        self.notify(f"Backup restored: {info.proxies:,} configurations.", "success")
-        self.validation.has_result = False
-        self.refresh_all()
-        return True
+            self.status_label.setText("Restore cancelled. Nothing was changed.")
+            return
+
+        def work(progress: Callable[[Any], None]) -> Any:
+            return asyncio.to_thread(
+                self.service.restore_database,
+                source,
+                should_cancel=lambda: job.cancel_requested,
+                progress=progress,
+            )
+
+        job = Job("Restore", work, self, interruptible=False)
+        job.progress.connect(lambda text: self.status_label.setText(str(text)))
+
+        def done(result: tuple[BackupInfo, Path | None]) -> tuple[str, str]:
+            restored, safety = result
+            self.validation.has_result = False
+            self.status_label.setText(
+                f"Restored {source.name}." + (f" Previous database kept as {safety.name}." if safety else "")
+            )
+            return f"Backup restored and verified: {restored.proxies:,} configurations.", "success"
+
+        self._run(job, done, "Restore")
 
     # ------------------------------------------------------------- diagnostics
 

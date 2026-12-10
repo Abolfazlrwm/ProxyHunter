@@ -102,9 +102,10 @@ def test_restore_rolls_back_if_the_restored_database_cannot_be_opened(
         return real(settings)
 
     monkeypatch.setattr(service_module, "Database", flaky)
-    with pytest.raises(RuntimeError, match="simulated"):
+    with pytest.raises(BackupError, match="simulated failure.*previous database was put back"):
         imported.restore_database(backup)
     assert imported.dashboard().total == 0  # the previous database is back in place
+    assert not (imported.database_path.parent / "proxyhunter.db.restore-journal.json").exists()
 
 
 # ----------------------------------------------------------------------- diagnostics
@@ -257,11 +258,18 @@ def test_backup_and_restore_through_the_ui(qtbot: Any, win: MainWindow, tmp_path
     win.service.clear_data()
     win.refresh_all()
     assert win.dashboard.total.value.text() == "0"
-    assert win.restore_database(target) is True
-    assert win.dashboard.total.value.text() == "9"
+    restore_jobs: list[str] = []
+    win.jobs.job_started.connect(lambda job: restore_jobs.append(job.title))
+    with qtbot.waitSignal(win.jobs.job_finished, timeout=20000):  # the check runs in the background
+        assert win.restore_database(target) is True
+    qtbot.waitUntil(lambda: not win.jobs.busy and restore_jobs == ["Check backup", "Restore"], timeout=20000)
+    qtbot.waitUntil(lambda: win.dashboard.total.value.text() == "9", timeout=20000)
+    assert win.toast.kind == "success" and "restored and verified: 9" in win.toast.label.text()
     bogus = tmp_path / "x.db"
     bogus.write_text("x", encoding="utf-8")
-    assert win.restore_database(bogus) is False
+    with qtbot.waitSignal(win.jobs.job_finished, timeout=20000):
+        assert win.restore_database(bogus) is True  # the check job starts, then reports the problem
+    assert win.toast.kind == "error" and win.dashboard.total.value.text() == "9"
 
 
 def test_dashboard_shows_source_health(win: MainWindow) -> None:
