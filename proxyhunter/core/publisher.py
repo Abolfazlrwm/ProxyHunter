@@ -478,14 +478,15 @@ class Publisher:
         """
         output = self.render(now)
         self.validate(output)
-        texts: dict[str, str] = {
-            name: "".join(f"{line}\n" for line in lines) for name, lines in output.lists.items()
+        # Do not retain a second complete textual copy of large JSON documents.
+        contents = {
+            name: ("\n".join(lines) + ("\n" if lines else "")).encode("utf-8")
+            for name, lines in output.lists.items()
         }
         body = "\n".join(output.subscription)
-        texts["subscription.txt"] = b64encode_text(body) + "\n" if body else ""
+        contents["subscription.txt"] = (b64encode_text(body) + "\n").encode("ascii") if body else b""
         for name, document in output.documents.items():
-            texts[name] = self._json(document)
-        contents = {name: text.encode("utf-8") for name, text in texts.items()}  # encoded once
+            contents[name] = self._json(document).encode("utf-8")
         manifest = self._json(self.manifest(contents, output)).encode("utf-8")
         directory = Path(self.policy.output_dir)
         directory = publish_generation(directory, {**contents, MANIFEST_NAME: manifest})

@@ -9,6 +9,9 @@ from proxyhunter.core.exceptions import ParseError, UnsupportedProtocolError
 from proxyhunter.core.models import Protocol, ProxyConfig
 from proxyhunter.protocols.base import ProtocolHandler
 
+# Stateless encoder; preserve the exact legacy fingerprint bytes without allocating a new
+# encoder on every configuration. No identities or credentials are cached.
+_IDENTITY_ENCODER = json.JSONEncoder(ensure_ascii=False)
 _TELEGRAM_LINK_SCHEMES = frozenset({"tg", "http", "https"})
 
 
@@ -88,7 +91,7 @@ class ProtocolRegistry:
     def fingerprint(self, config: ProxyConfig) -> str:
         """Stable SHA-256 fingerprint of the proxy identity (remarks excluded)."""
         identity = self.handler(config.protocol).identity(config)
-        material = json.dumps([config.protocol.value, *[str(item) for item in identity]], ensure_ascii=False)
+        material = _IDENTITY_ENCODER.encode([config.protocol.value, *map(str, identity)])
         return hashlib.sha256(material.encode("utf-8")).hexdigest()
 
 

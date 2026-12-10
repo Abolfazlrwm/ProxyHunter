@@ -14,6 +14,7 @@ from proxyhunter.core.utils import sanitize_text
 
 _TRUE_VALUES = {"1", "true", "yes", "on"}
 _UNSAFE_HEADER_CHARS = re.compile(r"[\r\n\x00]")
+_CANONICAL_UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\Z")
 _ZERO_UUID = uuid.UUID(int=0)
 
 
@@ -60,6 +61,12 @@ def parse_query(query: str) -> dict[str, str]:
     return result
 
 
+def _quote_query_component(value: str) -> str:
+    # Most protocol names, keys and enum values consist entirely of safe ASCII.
+    # Never memoize user input: an unbounded cache could retain credentials.
+    return value if value.isascii() and value.isalnum() else quote(value, safe="")
+
+
 def encode_query(params: Mapping[str, object | None]) -> str:
     """Build a deterministic query string (sorted keys, empty values dropped)."""
     items = []
@@ -67,7 +74,7 @@ def encode_query(params: Mapping[str, object | None]) -> str:
         value = params[key]
         if value is None or value == "":
             continue
-        items.append(f"{quote(str(key), safe='')}={quote(str(value), safe='')}")
+        items.append(f"{_quote_query_component(key)}={_quote_query_component(str(value))}")
     return "&".join(items)
 
 
@@ -112,6 +119,8 @@ def normalize_uuid(value: str) -> str:
         ConfigValidationError: for empty or over-long non-UUID identifiers.
     """
     text = value.strip()
+    if _CANONICAL_UUID.fullmatch(text):
+        return text
     try:
         return str(uuid.UUID(text))
     except ValueError:
