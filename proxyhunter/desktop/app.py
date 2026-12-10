@@ -7,6 +7,11 @@ Command-line options (for support and automated verification, not needed by user
     file, query, export and verify, save and reload preferences, build the main window)
     and write a JSON report to ``REPORT``. Exit code 0 means every check passed. No network
     access is performed.
+
+``--check-data REPORT``
+    Open the user's existing data exactly as a normal start does (restore recovery and
+    schema upgrade included), check the database integrity and write counts and settings
+    to a JSON report. Nothing is created when there is no database. Used to verify upgrades.
 """
 
 from __future__ import annotations
@@ -88,6 +93,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--self-test", metavar="REPORT", help="run the offline self-test and write a JSON report"
     )
+    parser.add_argument(
+        "--check-data", metavar="REPORT", help="check the existing user data and write a JSON report"
+    )
     return parser
 
 
@@ -98,6 +106,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         from proxyhunter.desktop.selftest import run_self_test
 
         return run_self_test(Path(args.self_test))
+    if args.check_data:
+        from proxyhunter.desktop.selftest import run_data_check
+
+        return run_data_check(Path(args.check_data))
     return run_gui()
 
 
@@ -143,12 +155,32 @@ def open_service_with_recovery(paths: AppPaths, preferences: Preferences, splash
     Returns the service, or ``None`` when the user declines or recovery fails.
     """
     from proxyhunter.core.exceptions import StorageError
+    from proxyhunter.desktop.backup import RestoreUnresolvedError, acknowledge_unresolved_restore
     from proxyhunter.desktop.jobs import user_message
     from proxyhunter.desktop.service import DesktopService, database_file_for, quarantine_database
     from proxyhunter.desktop.ui.dialogs import confirm, show_error
 
     try:
         return DesktopService(paths, preferences)
+    except RestoreUnresolvedError as exc:
+        # The previous database cannot be located automatically: never create an empty one
+        # silently. The user decides; every recovery file stays where it is.
+        log.critical("desktop.restore_unresolved", exc_info=exc)
+        if splash is not None:
+            splash.hide()
+        if not confirm(
+            None,
+            APP_NAME,
+            f"{exc}\n\nStart with an empty database now? The recovery files are kept and can be "
+            "restored later (Settings - Restore from backup).",
+            accept="Start with an empty database",
+        ):
+            show_error(
+                None, APP_NAME, f"ProxyHunter Desktop was not started.\n\nLog folder: {paths.logs_dir}"
+            )
+            return None
+        acknowledge_unresolved_restore(database_file_for(paths, preferences))
+        return open_service_with_recovery(paths, preferences, splash)
     except StorageError as exc:
         log.critical("desktop.database_unreadable", exc_info=exc)
         database_file = database_file_for(paths, preferences)
@@ -275,13 +307,12 @@ def run_gui() -> int:
                 apply_appearance(app, window, service.preferences)
 
         hints.colorSchemeChanged.connect(scheme_changed)
-    if service.restore_recovery in ("completed", "rolled-back"):
-        restore_text = (
-            "An interrupted restore was completed."
-            if service.restore_recovery == "completed"
-            else "An interrupted restore could not be completed; the previous database was put back."
-        )
-        QTimer.singleShot(800, lambda: window.notify(restore_text, "warning"))
+    recovery = service.restore_recovery
+    if recovery is not None:
+        if recovery.outcome == "completed":
+            QTimer.singleShot(800, lambda: window.notify(recovery.message, "info"))
+        else:  # rolled back, not applied or unresolved: the user must see what happened to the data
+            QTimer.singleShot(800, lambda: show_info(window, APP_NAME, recovery.message))
     if service.interrupted_runs:
         QTimer.singleShot(
             600,
