@@ -37,14 +37,26 @@ from PySide6.QtWidgets import (
 from proxyhunter.core.pipeline import CollectSummary, TestSummary
 from proxyhunter.database.repository import ProxyView
 from proxyhunter.desktop import APP_NAME
-from proxyhunter.desktop.backup import BackupError, BackupInfo, default_backup_name, inspect_database_file
+from proxyhunter.desktop.backup import (
+    BackupError,
+    BackupInfo,
+    default_backup_name,
+    inspect_database_file,
+    validate_restore_source,
+)
 from proxyhunter.desktop.diagnostics import Diagnostics, collect_diagnostics
 from proxyhunter.desktop.exporter import ExportResult, default_filename
 from proxyhunter.desktop.jobs import Job, JobManager, user_message
 from proxyhunter.desktop.paths import AppPaths, icon_file
 from proxyhunter.desktop.preferences import Preferences, PreferencesStore
 from proxyhunter.desktop.scope import ScopeError, lab_scope, parse_scope
-from proxyhunter.desktop.service import DesktopService, ProxyFilter, SourceProgress, ValidationPlan
+from proxyhunter.desktop.service import (
+    MAX_IMPORT_CONFIGS,
+    DesktopService,
+    ProxyFilter,
+    SourceProgress,
+    ValidationPlan,
+)
 from proxyhunter.desktop.ui.about import AboutPage
 from proxyhunter.desktop.ui.collect import CollectPage
 from proxyhunter.desktop.ui.dashboard import DashboardPage
@@ -93,6 +105,13 @@ def collection_outcome(summary: CollectSummary) -> tuple[str, str]:
         return (
             f"Collection finished with problems: {summary.discovered:,} configurations; "
             f"{summary.failed_sources} of {summary.sources} source(s) failed.",
+            "warning",
+        )
+    if summary.truncated:
+        return (
+            f"Collection finished: {summary.discovered:,} configurations, but "
+            f"{len(summary.truncated)} source(s) exceeded the size limit and were cut short "
+            f"({', '.join(summary.truncated[:3])}).",
             "warning",
         )
     if summary.discovered == 0:
@@ -565,9 +584,16 @@ class MainWindow(QMainWindow):
         self.collect.begin(0, f"Importing {file_path.name}")
         job = Job("Import", lambda _progress: self.service.import_file(file_path), self)
 
-        def done(summary: CollectSummary) -> None:
+        def done(summary: CollectSummary) -> tuple[str, str]:
             self.collect.finish(f"Imported {file_path.name}.", summary)
             self.status_label.setText(f"Import finished: {summary.discovered:,} configurations.")
+            if summary.truncated:
+                return (
+                    f"Imported only the first {summary.discovered:,} configurations of {file_path.name}: "
+                    f"the import limit is {MAX_IMPORT_CONFIGS:,}. Split the file to import the rest.",
+                    "warning",
+                )
+            return f"Imported {summary.discovered:,} configurations from {file_path.name}.", "success"
 
         job.cancelled.connect(lambda: self.collect.finish("Import cancelled."))
         job.failed.connect(lambda message: self.collect.finish(f"Import failed: {message}"))
@@ -834,6 +860,7 @@ class MainWindow(QMainWindow):
                 return False
             source = Path(chosen)
         try:
+            validate_restore_source(source, self.service.database_path)
             info = inspect_database_file(source)
         except BackupError as exc:
             show_error(self, "Restore from backup", str(exc))

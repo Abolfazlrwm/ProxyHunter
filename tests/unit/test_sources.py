@@ -433,3 +433,19 @@ async def test_rejected_categories_reach_source_statistics(
         assert "Q7-super-secret" not in json.dumps(row) and "bad_host" not in json.dumps(row)
     finally:
         database.dispose()
+
+
+async def test_collector_reports_sources_cut_by_the_total_limit(registry: ProtocolRegistry) -> None:
+    """Regression: hitting max_total_configs dropped configurations without telling the caller."""
+    settings = Settings.model_validate(
+        {
+            "collection": {"max_total_configs": 2},
+            "sources": [{"name": "big", "type": "url", "url": "https://example.com/big"}],
+        }
+    )
+    http = FakeHttp(
+        {"https://example.com/big": "socks5://1.1.1.1:1080\nsocks5://1.1.1.2:1080\nsocks5://1.1.1.3:1080"}
+    )
+    report = await Collector(settings, registry, http_client=http).collect()  # type: ignore[arg-type]
+    (result,) = report.sources
+    assert result.truncated and len(report.discovered) == 2

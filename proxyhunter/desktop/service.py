@@ -43,7 +43,14 @@ from proxyhunter.core.utils import utcnow
 from proxyhunter.database.engine import Database
 from proxyhunter.database.models import RunRecord
 from proxyhunter.database.repository import ProxyQuery, ProxyView, TestCandidate
-from proxyhunter.desktop.backup import BackupInfo, create_backup, roll_back, stage_restore, swap_in
+from proxyhunter.desktop.backup import (
+    BackupInfo,
+    create_backup,
+    recover_interrupted_restore,
+    roll_back,
+    stage_restore,
+    swap_in,
+)
 from proxyhunter.desktop.exporter import (
     MAX_EXPORT_ITEMS,
     Exporter,
@@ -60,6 +67,8 @@ from proxyhunter.sources.cooldown import SourceCooldown
 log = logging.getLogger("proxyhunter.desktop")
 
 MAX_IMPORT_BYTES = 20 * 1024 * 1024
+# Local imports are capped by the core's total limit (200,000), not the 20,000 per public source.
+MAX_IMPORT_CONFIGS = 200_000
 IMPORT_PREFIX = "import-"  # source names of local file imports (never used by bundled sources)
 STATUS_FILTERS = ("verified", "reachable", "pending", "offline", "invalid", "expired", "untestable")
 SORT_KEYS = ("score", "latency", "last_checked", "first_seen")
@@ -238,6 +247,7 @@ class DesktopService:
         self.preferences = preferences.model_copy(deep=True)
         self._source_definitions = self._load_source_definitions()
         self.settings = self.build_settings(self.preferences)
+        self.restore_recovery = recover_interrupted_restore(self.database_path)
         self.database = Database(self.settings.database)
         self._open_database_path = self.database_path
         self.pipeline = CollectionPipeline(self.settings, database=self.database, registry=self.registry)
@@ -280,6 +290,7 @@ class DesktopService:
         extra_sources: list[dict[str, Any]] | None = None,
         testing: dict[str, Any] | None = None,
         lab_loopback: bool = False,
+        max_configs_per_source: int | None = None,
     ) -> Settings:
         """Core settings for the desktop (environment variables and .env are ignored)."""
         disabled = set(preferences.collection.disabled_sources)
@@ -301,6 +312,7 @@ class DesktopService:
             "collection": {
                 "concurrency": preferences.collection.concurrency,
                 "source_timeout": preferences.collection.source_timeout,
+                **({"max_configs_per_source": max_configs_per_source} if max_configs_per_source else {}),
             },
             "testing": testing or {"throughput": {"enabled": False}},
             "publishing": {"output_dir": str(data_dir / "results")},
@@ -555,10 +567,12 @@ class DesktopService:
             "private": True,  # local paths are never disclosed; imports are never published
             "publish": False,
             "trust": "community",
+            "max_configs": MAX_IMPORT_CONFIGS,
         }
         settings = self.build_settings(
             self.preferences,
             extra_sources=[definition],
+            max_configs_per_source=MAX_IMPORT_CONFIGS,
             lab_loopback=self.preferences.validation.lab_mode,  # own local servers stay testable
         )
         pipeline = CollectionPipeline(settings, database=self.database, registry=self.registry)
