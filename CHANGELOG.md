@@ -282,6 +282,19 @@ First release candidate of ProxyHunter 2.0. Upgrading from 1.x: see
 - Dashboard: the page declares its Content-Security-Policy in a `<meta>` element as well, so the
   policy (including `connect-src 'self'`) is also enforced on static hosting such as GitHub Pages,
   which cannot send response headers.
+- Regression tests load the dashboard in a headless browser (Chrome / Edge / Chromium): a crafted
+  `?data=` link neither displays third-party data nor makes the visitor's browser contact the third
+  party, and HTML / script payloads in the statistics are rendered as text. Static checks forbid HTML
+  and code sinks (`innerHTML`, `eval`, ...) in the dashboard script. Both fail against the 1.0.0 files.
+  The browser test covers absolute, upper-case, protocol-relative, backslash, user-info, `data:` and
+  `javascript:` URLs, same-origin paths of other projects on the same `<user>.github.io` origin
+  (which the Content-Security-Policy cannot block), near-miss selectors and repeated parameters.
+
+### Changed
+
+- GitHub Pages: the deployment that follows an *Update proxies* run now only starts when that run was
+  on `main`; dry runs on other branches no longer redeploy the site (the deployed content always came
+  from `main`).
 
 ## [1.0.0] - 2026-12-09
 

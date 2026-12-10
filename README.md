@@ -697,3 +697,5 @@ make interop    # optional: tests against Xray-core (PROXYHUNTER_XRAY_BIN)
 ## License
 
 [MIT](LICENSE) © ProxyHunter contributors. See [CHANGELOG.md](CHANGELOG.md) for release history.
+
+Hosted jobs require explicit [endpoint authorization](docs/hosted-authorization.md) and upload only aggregate statistics.

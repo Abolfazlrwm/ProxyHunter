@@ -1,7 +1,30 @@
 {
-  "generated_at": "2026-12-09T17:34:28Z",
-  "count": 277,
+  "generated_at": "2026-12-10T07:43:21Z",
+  "count": 345,
   "proxies": [
+    {
+      "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=178.104.52.9&port=443&secret=dd104462821249bd7ac519130220c25d09",
+      "host": "178.104.52.9",
+      "port": 443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 191.16,
+      "jitter_ms": 0.29,
+      "throughput_kbps": null,
+      "quality_score": 92.99,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:15Z",
+      "last_success_at": "2026-12-10T07:41:15Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "secure"
+    },
     {
       "protocol": "mtproto",
       "uri": "https://t.me/proxy?server=85.133.219.16&port=8443&secret=104462821249bd7ac519130220c25d09",
@@ -24,6 +47,75 @@
         "aliilapro-mtproto"
       ],
       "secret_type": "simple"
+    },
+    {
+      "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=webo.ir.rotinwest.com&port=8770&secret=10400103324995b07c030386e886e7f1",
+      "host": "webo.ir.rotinwest.com",
+      "port": 8770,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 191.04,
+      "jitter_ms": 0.42,
+      "throughput_kbps": null,
+      "quality_score": 92.98,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:19Z",
+      "last_success_at": "2026-12-10T07:41:19Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "simple"
+    },
+    {
+      "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=185.19.40.56&port=4455&secret=dd104462821249bd7ac519130220c25d09",
+      "host": "185.19.40.56",
+      "port": 4455,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 293.8,
+      "jitter_ms": 0.85,
+      "throughput_kbps": null,
+      "quality_score": 92.98,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:22Z",
+      "last_success_at": "2026-12-10T07:41:22Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "secure"
+    },
+    {
+      "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=sop1.foodpatuy.ir&port=443&secret=dd104462821249bd7ac519130220c25d09",
+      "host": "sop1.foodpatuy.ir",
+      "port": 443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 190.87,
+      "jitter_ms": 0.75,
+      "throughput_kbps": null,
+      "quality_score": 92.97,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-09T17:32:14Z",
+      "last_checked_at": "2026-12-10T07:41:25Z",
+      "last_success_at": "2026-12-10T07:41:25Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "secure"
     },
     {
       "protocol": "mtproto",
@@ -73,6 +165,29 @@
     },
     {
       "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=178.83.45.111&port=2096&secret=ddb0b01e0802ecfca5f42b4c9d439ae0d8",
+      "host": "178.83.45.111",
+      "port": 2096,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 197.5,
+      "jitter_ms": 1.3,
+      "throughput_kbps": null,
+      "quality_score": 92.95,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:16Z",
+      "last_success_at": "2026-12-10T07:41:16Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "secure"
+    },
+    {
+      "protocol": "mtproto",
       "uri": "https://t.me/proxy?server=85.133.200.149&port=2053&secret=79e344818749bd7ac519130220c25d09",
       "host": "85.133.200.149",
       "port": 2053,
@@ -112,6 +227,29 @@
       "first_seen_at": "2026-12-09T17:32:14Z",
       "last_checked_at": "2026-12-09T17:33:03Z",
       "last_success_at": "2026-12-09T17:33:03Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "secure"
+    },
+    {
+      "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=lemonmoss45.mywire.org&port=8443&secret=dd70746ef0b2d5c1b9cb71566e646280d2",
+      "host": "lemonmoss45.mywire.org",
+      "port": 8443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 253.35,
+      "jitter_ms": 1.67,
+      "throughput_kbps": null,
+      "quality_score": 92.95,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:18Z",
+      "last_success_at": "2026-12-10T07:41:18Z",
       "sources": [
         "aliilapro-mtproto"
       ],
@@ -351,6 +489,29 @@
     },
     {
       "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=185.126.237.143&port=4455&secret=dd104462821249bd7ac519130220c25d09",
+      "host": "185.126.237.143",
+      "port": 4455,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 281.33,
+      "jitter_ms": 2.28,
+      "throughput_kbps": null,
+      "quality_score": 92.94,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:21Z",
+      "last_success_at": "2026-12-10T07:41:21Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "secure"
+    },
+    {
+      "protocol": "mtproto",
       "uri": "https://t.me/proxy?server=91.107.140.144&port=443&secret=dd79e7010200010007f0030386e24c3add",
       "host": "91.107.140.144",
       "port": 443,
@@ -374,6 +535,29 @@
     },
     {
       "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=167.233.34.63&port=443&secret=dd104462821249bd7ac519130220c25d09",
+      "host": "167.233.34.63",
+      "port": 443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 194.19,
+      "jitter_ms": 1.84,
+      "throughput_kbps": null,
+      "quality_score": 92.92,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:15Z",
+      "last_success_at": "2026-12-10T07:41:15Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "secure"
+    },
+    {
+      "protocol": "mtproto",
       "uri": "https://t.me/proxy?server=85.133.219.30&port=8443&secret=104462821249bd7ac519130220c25d09",
       "host": "85.133.219.30",
       "port": 8443,
@@ -390,6 +574,52 @@
       "first_seen_at": "2026-12-09T17:32:14Z",
       "last_checked_at": "2026-12-09T17:33:22Z",
       "last_success_at": "2026-12-09T17:33:22Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "simple"
+    },
+    {
+      "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=mahsa-khanom.mahastim-57-232.ir&port=2020&secret=00000000000000000000000000000000",
+      "host": "mahsa-khanom.mahastim-57-232.ir",
+      "port": 2020,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 249.81,
+      "jitter_ms": 2.62,
+      "throughput_kbps": null,
+      "quality_score": 92.92,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:19Z",
+      "last_success_at": "2026-12-10T07:41:19Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "simple"
+    },
+    {
+      "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=194-63.aghaee.54-65-43-p.ir&port=2020&secret=00000000000000000000000000000000",
+      "host": "194-63.aghaee.54-65-43-p.ir",
+      "port": 2020,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 252.34,
+      "jitter_ms": 2.66,
+      "throughput_kbps": null,
+      "quality_score": 92.92,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:17Z",
+      "last_success_at": "2026-12-10T07:41:17Z",
       "sources": [
         "aliilapro-mtproto"
       ],
@@ -421,6 +651,52 @@
     },
     {
       "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=89.167.11.95&port=443&secret=79e344818749bd7ac519130220c25d09",
+      "host": "89.167.11.95",
+      "port": 443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 295.58,
+      "jitter_ms": 2.85,
+      "throughput_kbps": null,
+      "quality_score": 92.92,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:18Z",
+      "last_success_at": "2026-12-10T07:41:18Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "simple"
+    },
+    {
+      "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=tassian.goooalir.co.uk&port=8443&secret=dd104462821249bd7ac519130220c25d09",
+      "host": "tassian.goooalir.co.uk",
+      "port": 8443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 215.75,
+      "jitter_ms": 2.37,
+      "throughput_kbps": null,
+      "quality_score": 92.91,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:13Z",
+      "last_success_at": "2026-12-10T07:41:13Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "secure"
+    },
+    {
+      "protocol": "mtproto",
       "uri": "https://t.me/proxy?server=85.133.219.25&port=8443&secret=104462821249bd7ac519130220c25d09",
       "host": "85.133.219.25",
       "port": 8443,
@@ -437,6 +713,29 @@
       "first_seen_at": "2026-12-09T17:32:14Z",
       "last_checked_at": "2026-12-09T17:33:29Z",
       "last_success_at": "2026-12-09T17:33:29Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "simple"
+    },
+    {
+      "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=web.eldoradou.living&port=443&secret=10400103324995b07c030386e886e7f1",
+      "host": "web.eldoradou.living",
+      "port": 443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 271.38,
+      "jitter_ms": 2.98,
+      "throughput_kbps": null,
+      "quality_score": 92.91,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:22Z",
+      "last_success_at": "2026-12-10T07:41:22Z",
       "sources": [
         "aliilapro-mtproto"
       ],
@@ -582,6 +881,29 @@
     },
     {
       "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=puot.mozitop.co.uk&port=8443&secret=79e344818749bd7ac519130220c25d09",
+      "host": "puot.mozitop.co.uk",
+      "port": 8443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 192.75,
+      "jitter_ms": 2.55,
+      "throughput_kbps": null,
+      "quality_score": 92.89,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:21Z",
+      "last_success_at": "2026-12-10T07:41:21Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "simple"
+    },
+    {
+      "protocol": "mtproto",
       "uri": "https://t.me/proxy?server=87.248.149.213&port=8880&secret=dd79e344818749bd7ac519130220c25d09",
       "host": "87.248.149.213",
       "port": 8880,
@@ -694,6 +1016,29 @@
         "aliilapro-mtproto"
       ],
       "secret_type": "simple"
+    },
+    {
+      "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=65.109.54.131&port=8443&secret=dd104462821249bd7ac519130220c25d09",
+      "host": "65.109.54.131",
+      "port": 8443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 265.31,
+      "jitter_ms": 3.48,
+      "throughput_kbps": null,
+      "quality_score": 92.89,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:24Z",
+      "last_success_at": "2026-12-10T07:41:24Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "secure"
     },
     {
       "protocol": "mtproto",
@@ -927,6 +1272,29 @@
     },
     {
       "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=its.fastprx.co.uk&port=2086&secret=d2289d65c760a8245e24ffc2e3a3ba27",
+      "host": "its.fastprx.co.uk",
+      "port": 2086,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 264.57,
+      "jitter_ms": 4.65,
+      "throughput_kbps": null,
+      "quality_score": 92.86,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:21Z",
+      "last_success_at": "2026-12-10T07:41:21Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "simple"
+    },
+    {
+      "protocol": "mtproto",
       "uri": "https://t.me/proxy?server=www.esantion.info&port=443&secret=00000000000000000000000000000000",
       "host": "www.esantion.info",
       "port": 443,
@@ -1043,6 +1411,29 @@
     },
     {
       "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=paydar.goooalir.co.uk&port=8443&secret=dd104462821249bd7ac519130220c25d09",
+      "host": "paydar.goooalir.co.uk",
+      "port": 8443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 271.6,
+      "jitter_ms": 4.97,
+      "throughput_kbps": null,
+      "quality_score": 92.85,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:14Z",
+      "last_success_at": "2026-12-10T07:41:14Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "secure"
+    },
+    {
+      "protocol": "mtproto",
       "uri": "https://t.me/proxy?server=85.133.200.231&port=443&secret=dd79e344818749bd7ac519130220c25d09",
       "host": "85.133.200.231",
       "port": 443,
@@ -1105,6 +1496,29 @@
       "first_seen_at": "2026-12-09T17:32:14Z",
       "last_checked_at": "2026-12-09T17:33:01Z",
       "last_success_at": "2026-12-09T17:33:01Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "secure"
+    },
+    {
+      "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=sefid.goooalir.co.uk&port=8443&secret=dd104462821249bd7ac519130220c25d09",
+      "host": "sefid.goooalir.co.uk",
+      "port": 8443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 198.98,
+      "jitter_ms": 4.13,
+      "throughput_kbps": null,
+      "quality_score": 92.83,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:24Z",
+      "last_success_at": "2026-12-10T07:41:24Z",
       "sources": [
         "aliilapro-mtproto"
       ],
@@ -1227,6 +1641,29 @@
     },
     {
       "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=37.114.37.93&port=443&secret=ee100bf723c989ac93cf96a44e108fe87e6769746875622e636f6d",
+      "host": "37.114.37.93",
+      "port": 443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 279.38,
+      "jitter_ms": 5.87,
+      "throughput_kbps": null,
+      "quality_score": 92.83,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:21Z",
+      "last_success_at": "2026-12-10T07:41:21Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "fake_tls"
+    },
+    {
+      "protocol": "mtproto",
       "uri": "https://t.me/proxy?server=87.248.144.222&port=8880&secret=dd1603010200010001fc030386e24c3add",
       "host": "87.248.144.222",
       "port": 8880,
@@ -1293,6 +1730,29 @@
         "aliilapro-mtproto"
       ],
       "secret_type": "simple"
+    },
+    {
+      "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=for-iran.goooalir.co.uk&port=8443&secret=dd104462821249bd7ac519130220c25d09",
+      "host": "for-iran.goooalir.co.uk",
+      "port": 8443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 271.32,
+      "jitter_ms": 6.11,
+      "throughput_kbps": null,
+      "quality_score": 92.82,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:15Z",
+      "last_success_at": "2026-12-10T07:41:15Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "secure"
     },
     {
       "protocol": "mtproto",
@@ -1480,6 +1940,29 @@
     },
     {
       "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=api.ir.rotinwest.com&port=8770&secret=10400103324995b07c030386e886e7f1",
+      "host": "api.ir.rotinwest.com",
+      "port": 8770,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 191.47,
+      "jitter_ms": 5.27,
+      "throughput_kbps": null,
+      "quality_score": 92.78,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:24Z",
+      "last_success_at": "2026-12-10T07:41:24Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "simple"
+    },
+    {
+      "protocol": "mtproto",
       "uri": "https://t.me/proxy?server=45.43.92.149&port=443&secret=dd91e22862830fa52c8ccba7309574af6b",
       "host": "45.43.92.149",
       "port": 443,
@@ -1549,6 +2032,29 @@
     },
     {
       "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=87.248.144.212&port=8880&secret=dd79e344818749bd7ac519130220c25d09",
+      "host": "87.248.144.212",
+      "port": 8880,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 215.86,
+      "jitter_ms": 6.24,
+      "throughput_kbps": null,
+      "quality_score": 92.77,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:25Z",
+      "last_success_at": "2026-12-10T07:41:25Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "secure"
+    },
+    {
+      "protocol": "mtproto",
       "uri": "https://t.me/proxy?server=54.37.17.251&port=443&secret=ee11985e50ce5ca6ab48a4805eb490f1",
       "host": "54.37.17.251",
       "port": 443,
@@ -1588,6 +2094,29 @@
       "first_seen_at": "2026-12-09T17:32:14Z",
       "last_checked_at": "2026-12-09T17:32:31Z",
       "last_success_at": "2026-12-09T17:32:31Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "secure"
+    },
+    {
+      "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=87.248.144.219&port=8880&secret=dd1603010200010001fc030386e24c3add",
+      "host": "87.248.144.219",
+      "port": 8880,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 215.74,
+      "jitter_ms": 6.41,
+      "throughput_kbps": null,
+      "quality_score": 92.76,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:23Z",
+      "last_success_at": "2026-12-10T07:41:23Z",
       "sources": [
         "aliilapro-mtproto"
       ],
@@ -1823,6 +2352,52 @@
         "aliilapro-mtproto"
       ],
       "secret_type": "secure"
+    },
+    {
+      "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=194.120.230.120&port=443&secret=dd79e7010200010007f0030386e24c3add",
+      "host": "194.120.230.120",
+      "port": 443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 198.0,
+      "jitter_ms": 7.27,
+      "throughput_kbps": null,
+      "quality_score": 92.71,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:19Z",
+      "last_success_at": "2026-12-10T07:41:19Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "secure"
+    },
+    {
+      "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=87.248.144.80&port=2096&secret=79e344818749bd7ac519130220c25d09",
+      "host": "87.248.144.80",
+      "port": 2096,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 214.73,
+      "jitter_ms": 7.82,
+      "throughput_kbps": null,
+      "quality_score": 92.71,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:23Z",
+      "last_success_at": "2026-12-10T07:41:23Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "simple"
     },
     {
       "protocol": "mtproto",
@@ -2333,6 +2908,29 @@
     },
     {
       "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=vasle.goooalir.co.uk&port=8443&secret=dd104462821249bd7ac519130220c25d09",
+      "host": "vasle.goooalir.co.uk",
+      "port": 8443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 284.36,
+      "jitter_ms": 34.26,
+      "throughput_kbps": null,
+      "quality_score": 92.04,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:13Z",
+      "last_success_at": "2026-12-10T07:41:13Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "secure"
+    },
+    {
+      "protocol": "mtproto",
       "uri": "https://t.me/proxy?server=nocloudnew.co.uk&port=8443&secret=79e344818749bd7ac519130220c25d09",
       "host": "nocloudnew.co.uk",
       "port": 8443,
@@ -2606,6 +3204,29 @@
         "aliilapro-mtproto"
       ],
       "secret_type": "secure"
+    },
+    {
+      "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=bimeh.my-moon.co.uk&port=8443&secret=79e344818749bd7ac519130220c25d09",
+      "host": "bimeh.my-moon.co.uk",
+      "port": 8443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 258.19,
+      "jitter_ms": 48.8,
+      "throughput_kbps": null,
+      "quality_score": 91.49,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:12Z",
+      "last_success_at": "2026-12-10T07:41:12Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "simple"
     },
     {
       "protocol": "mtproto",
@@ -2887,6 +3508,29 @@
     },
     {
       "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=185.126.237.124&port=4455&secret=dd104462821249bd7ac519130220c25d09",
+      "host": "185.126.237.124",
+      "port": 4455,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 325.25,
+      "jitter_ms": 63.96,
+      "throughput_kbps": null,
+      "quality_score": 90.71,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:13Z",
+      "last_success_at": "2026-12-10T07:41:13Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "secure"
+    },
+    {
+      "protocol": "mtproto",
       "uri": "https://t.me/proxy?server=65.108.123.76&port=443&secret=dd79e7010200010007f0030386e24c3add",
       "host": "65.108.123.76",
       "port": 443,
@@ -3118,6 +3762,29 @@
     },
     {
       "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=206.1.103.239&port=443&secret=eea29306533e364f32eeb9fe6eaee2247e7777772e636c6f7564666c6172652e636f6d",
+      "host": "206.1.103.239",
+      "port": 443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 448.9,
+      "jitter_ms": 12.64,
+      "throughput_kbps": null,
+      "quality_score": 89.19,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:24Z",
+      "last_success_at": "2026-12-10T07:41:24Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "fake_tls"
+    },
+    {
+      "protocol": "mtproto",
       "uri": "https://t.me/proxy?server=j7nf.ir.meli-n13.info&port=8443&secret=104462821249bd7ac519130220c25d09",
       "host": "j7nf.ir.meli-n13.info",
       "port": 8443,
@@ -3138,6 +3805,29 @@
         "aliilapro-mtproto"
       ],
       "secret_type": "simple"
+    },
+    {
+      "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=canyon.paperteapot.com&port=443&secret=eed09fb30e9ba945e3eb272875413c8c9463616e796f6e2e7061706572746561706f742e636f6d",
+      "host": "canyon.paperteapot.com",
+      "port": 443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 457.39,
+      "jitter_ms": 5.82,
+      "throughput_kbps": null,
+      "quality_score": 89.15,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:21Z",
+      "last_success_at": "2026-12-10T07:41:21Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "fake_tls"
     },
     {
       "protocol": "mtproto",
@@ -3210,6 +3900,52 @@
     },
     {
       "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=hey.mamadkhatar.com&port=2058&secret=eefc799aa05d09d0fc7162bf0ddd880d5c6865792e6d616d61646b68617461722e636f6d",
+      "host": "hey.mamadkhatar.com",
+      "port": 2058,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 415.86,
+      "jitter_ms": 61.71,
+      "throughput_kbps": null,
+      "quality_score": 88.91,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:11Z",
+      "last_success_at": "2026-12-10T07:41:11Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "fake_tls"
+    },
+    {
+      "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=193.23.212.127&port=8443&secret=eee37d2ac00492bf7c77672c84a4a00c43786170692e6f7a6f6e2e7275",
+      "host": "193.23.212.127",
+      "port": 8443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 472.71,
+      "jitter_ms": 3.83,
+      "throughput_kbps": null,
+      "quality_score": 88.89,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:17Z",
+      "last_success_at": "2026-12-10T07:41:17Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "fake_tls"
+    },
+    {
+      "protocol": "mtproto",
       "uri": "https://t.me/proxy?server=87.248.144.40&port=2096&secret=79e344818749bd7ac519130220c25d09",
       "host": "87.248.144.40",
       "port": 2096,
@@ -3230,6 +3966,29 @@
         "aliilapro-mtproto"
       ],
       "secret_type": "simple"
+    },
+    {
+      "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=193.23.212.16&port=8443&secret=eef32039221f9a0a89f18c7388f97f8a39706574726f766963682e7275",
+      "host": "193.23.212.16",
+      "port": 8443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 483.12,
+      "jitter_ms": 12.93,
+      "throughput_kbps": null,
+      "quality_score": 88.55,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:23Z",
+      "last_success_at": "2026-12-10T07:41:23Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "fake_tls"
     },
     {
       "protocol": "mtproto",
@@ -3254,6 +4013,29 @@
         "tg-proxydaemi"
       ],
       "secret_type": "simple"
+    },
+    {
+      "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=193.23.212.107&port=443&secret=ee4de8688eb87423566f7282cf0fa95452617669746f2e7275",
+      "host": "193.23.212.107",
+      "port": 443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 485.04,
+      "jitter_ms": 23.17,
+      "throughput_kbps": null,
+      "quality_score": 88.35,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:17Z",
+      "last_success_at": "2026-12-10T07:41:17Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "fake_tls"
     },
     {
       "protocol": "mtproto",
@@ -3441,6 +4223,29 @@
     },
     {
       "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=a2.callofdutyc.com&port=2083&secret=df9cb1eb497ea0e49d3b1af2cb774e6d",
+      "host": "a2.callofdutyc.com",
+      "port": 2083,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 421.5,
+      "jitter_ms": 111.68,
+      "throughput_kbps": null,
+      "quality_score": 87.86,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:12Z",
+      "last_success_at": "2026-12-10T07:41:12Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "simple"
+    },
+    {
+      "protocol": "mtproto",
       "uri": "https://t.me/proxy?server=85.133.200.154&port=2053&secret=79e344818749bd7ac519130220c25d09",
       "host": "85.133.200.154",
       "port": 2053,
@@ -3484,6 +4289,29 @@
         "aliilapro-mtproto"
       ],
       "secret_type": "fake_tls"
+    },
+    {
+      "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=88.99.211.3&port=8443&secret=104462821249bd7ac519130220c25d09",
+      "host": "88.99.211.3",
+      "port": 8443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 419.72,
+      "jitter_ms": 147.22,
+      "throughput_kbps": null,
+      "quality_score": 87.21,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:11Z",
+      "last_success_at": "2026-12-10T07:41:11Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "simple"
     },
     {
       "protocol": "mtproto",
@@ -3576,6 +4404,29 @@
         "aliilapro-mtproto"
       ],
       "secret_type": "simple"
+    },
+    {
+      "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=ravan-sayeh.ravangroup.xyz&port=443&secret=ee92fd0c5958376269ef294bd3bffa8e5e7777772e636c6f7564666c6172652e636f6d",
+      "host": "ravan-sayeh.ravangroup.xyz",
+      "port": 443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 503.13,
+      "jitter_ms": 103.01,
+      "throughput_kbps": null,
+      "quality_score": 86.77,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:12Z",
+      "last_success_at": "2026-12-10T07:41:12Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "fake_tls"
     },
     {
       "protocol": "mtproto",
@@ -3924,6 +4775,29 @@
     },
     {
       "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=soheil.goooalir.co.uk&port=8443&secret=dd104462821249bd7ac519130220c25d09",
+      "host": "soheil.goooalir.co.uk",
+      "port": 8443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 509.96,
+      "jitter_ms": 141.37,
+      "throughput_kbps": null,
+      "quality_score": 86.07,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:14Z",
+      "last_success_at": "2026-12-10T07:41:14Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "secure"
+    },
+    {
+      "protocol": "mtproto",
       "uri": "https://t.me/proxy?server=46.38.233.231&port=443&secret=ee60255f3756112c304340ab9d7573a8",
       "host": "46.38.233.231",
       "port": 443,
@@ -4013,6 +4887,29 @@
         "aliilapro-mtproto"
       ],
       "secret_type": "simple"
+    },
+    {
+      "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=yakarimabad.online&port=4455&secret=dd104462821249bd7ac519130220c25d09",
+      "host": "yakarimabad.online",
+      "port": 4455,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 272.33,
+      "jitter_ms": 7.31,
+      "throughput_kbps": null,
+      "quality_score": 85.78,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:17Z",
+      "last_success_at": "2026-12-10T07:41:17Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "secure"
     },
     {
       "protocol": "mtproto",
@@ -4108,6 +5005,29 @@
     },
     {
       "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=tg2.x6.homes&port=7443&secret=876b09f14db7c91c7db1989c38661f49",
+      "host": "tg2.x6.homes",
+      "port": 7443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 544.01,
+      "jitter_ms": 159.05,
+      "throughput_kbps": null,
+      "quality_score": 85.37,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:11Z",
+      "last_success_at": "2026-12-10T07:41:11Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "simple"
+    },
+    {
+      "protocol": "mtproto",
       "uri": "https://t.me/proxy?server=pixelreed.heronglade.space&port=8443&secret=ee6fadbef58a18996e50991bf44461d55f786170692e6f7a6f6e2e7275",
       "host": "pixelreed.heronglade.space",
       "port": 8443,
@@ -4128,6 +5048,52 @@
         "aliilapro-mtproto"
       ],
       "secret_type": "fake_tls"
+    },
+    {
+      "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=167.233.165.45&port=8443&secret=1603010200010001fc030386e24c3add",
+      "host": "167.233.165.45",
+      "port": 8443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 660.57,
+      "jitter_ms": 57.51,
+      "throughput_kbps": null,
+      "quality_score": 85.29,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:08Z",
+      "last_success_at": "2026-12-10T07:41:08Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "simple"
+    },
+    {
+      "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=faq.slamawna.info&port=444&secret=dd41b712fe12019c64e281bcb6aeccded7",
+      "host": "faq.slamawna.info",
+      "port": 444,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 578.69,
+      "jitter_ms": 135.91,
+      "throughput_kbps": null,
+      "quality_score": 85.28,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:10Z",
+      "last_success_at": "2026-12-10T07:41:10Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "secure"
     },
     {
       "protocol": "mtproto",
@@ -4197,6 +5163,29 @@
         "aliilapro-mtproto"
       ],
       "secret_type": "fake_tls"
+    },
+    {
+      "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=soh5.goooalir.co.uk&port=8443&secret=dd104462821249bd7ac519130220c25d09",
+      "host": "soh5.goooalir.co.uk",
+      "port": 8443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 216.51,
+      "jitter_ms": 3232.51,
+      "throughput_kbps": null,
+      "quality_score": 85.0,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:21Z",
+      "last_success_at": "2026-12-10T07:41:21Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "secure"
     },
     {
       "protocol": "mtproto",
@@ -4315,6 +5304,29 @@
     },
     {
       "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=samecore.sincevidaokthen.co.uk&port=443&secret=ca2a359591ad2004613c455c1f4d8d90",
+      "host": "samecore.sincevidaokthen.co.uk",
+      "port": 443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 637.44,
+      "jitter_ms": 117.07,
+      "throughput_kbps": null,
+      "quality_score": 84.83,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:10Z",
+      "last_success_at": "2026-12-10T07:41:10Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "simple"
+    },
+    {
+      "protocol": "mtproto",
       "uri": "https://t.me/proxy?server=lemonsolar.ashwren.xyz&port=8443&secret=ee07777dab17a2b6ca34206f724ecf161b617669746f2e7275",
       "host": "lemonsolar.ashwren.xyz",
       "port": 8443,
@@ -4361,6 +5373,29 @@
     },
     {
       "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=jhndoes.co.uk&port=8443&secret=79e344818749bd7ac519130220c25d09",
+      "host": "jhndoes.co.uk",
+      "port": 8443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 735.79,
+      "jitter_ms": 45.79,
+      "throughput_kbps": null,
+      "quality_score": 84.53,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:08Z",
+      "last_success_at": "2026-12-10T07:41:08Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "simple"
+    },
+    {
+      "protocol": "mtproto",
       "uri": "https://t.me/proxy?server=45.144.136.178&port=443&secret=ee4d97a58a163499bf80dc566173f9ae76636c6f7564666c6172652e636f6d",
       "host": "45.144.136.178",
       "port": 443,
@@ -4381,6 +5416,52 @@
         "aliilapro-mtproto"
       ],
       "secret_type": "fake_tls"
+    },
+    {
+      "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=113h1.ir.ir.ir.meli-n12.info&port=8443&secret=dd104462821249bd7ac519130220c25d09",
+      "host": "113h1.ir.ir.ir.meli-n12.info",
+      "port": 8443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 700.33,
+      "jitter_ms": 112.2,
+      "throughput_kbps": null,
+      "quality_score": 84.18,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:09Z",
+      "last_success_at": "2026-12-10T07:41:09Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "secure"
+    },
+    {
+      "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=speed.runserver.co.uk&port=8443&secret=79e344818749bd7ac519130220c25d09",
+      "host": "speed.runserver.co.uk",
+      "port": 8443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 680.02,
+      "jitter_ms": 136.33,
+      "throughput_kbps": null,
+      "quality_score": 84.12,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:10Z",
+      "last_success_at": "2026-12-10T07:41:10Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "simple"
     },
     {
       "protocol": "mtproto",
@@ -4450,6 +5531,29 @@
         "aliilapro-mtproto"
       ],
       "secret_type": "fake_tls"
+    },
+    {
+      "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=995.masi.ir.he6fhd.ru&port=8443&secret=dd104462821249bd7ac519130220c25d09",
+      "host": "995.masi.ir.he6fhd.ru",
+      "port": 8443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 756.03,
+      "jitter_ms": 91.08,
+      "throughput_kbps": null,
+      "quality_score": 83.82,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:09Z",
+      "last_success_at": "2026-12-10T07:41:09Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "secure"
     },
     {
       "protocol": "mtproto",
@@ -4545,6 +5649,29 @@
     },
     {
       "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=22s.ir.meli-n13.info&port=8443&secret=104462821249bd7ac519130220c25d09",
+      "host": "22s.ir.meli-n13.info",
+      "port": 8443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 719.73,
+      "jitter_ms": 168.19,
+      "throughput_kbps": null,
+      "quality_score": 83.35,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:10Z",
+      "last_success_at": "2026-12-10T07:41:10Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "simple"
+    },
+    {
+      "protocol": "mtproto",
       "uri": "https://t.me/proxy?server=proxy.meyntbal.my&port=5888&secret=10400103324995b07c030386e886e7f1",
       "host": "proxy.meyntbal.my",
       "port": 5888,
@@ -4588,6 +5715,29 @@
         "aliilapro-mtproto"
       ],
       "secret_type": "fake_tls"
+    },
+    {
+      "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=5.222.48.88&port=7443&secret=79e344818749bd7ac519130220c25d09",
+      "host": "5.222.48.88",
+      "port": 7443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 861.01,
+      "jitter_ms": 65.68,
+      "throughput_kbps": null,
+      "quality_score": 83.02,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:08Z",
+      "last_success_at": "2026-12-10T07:41:08Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "simple"
     },
     {
       "protocol": "mtproto",
@@ -4657,6 +5807,29 @@
         "aliilapro-mtproto"
       ],
       "secret_type": "simple"
+    },
+    {
+      "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=rudmoain.co.uk&port=443&secret=eef0eeb0bd9adc4fd4a93994ee3b2a216b63646e2e79656b74616e65742e636f6d",
+      "host": "rudmoain.co.uk",
+      "port": 443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 842.22,
+      "jitter_ms": 106.75,
+      "throughput_kbps": null,
+      "quality_score": 82.81,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:10Z",
+      "last_success_at": "2026-12-10T07:41:10Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "fake_tls"
     },
     {
       "protocol": "mtproto",
@@ -5028,6 +6201,52 @@
     },
     {
       "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=cr777.goooalir.co.uk&port=8443&secret=dd104462821249bd7ac519130220c25d09",
+      "host": "cr777.goooalir.co.uk",
+      "port": 8443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 851.28,
+      "jitter_ms": 228.63,
+      "throughput_kbps": null,
+      "quality_score": 81.58,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:06Z",
+      "last_success_at": "2026-12-10T07:41:06Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "secure"
+    },
+    {
+      "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=azadi.goooalir.co.uk&port=8443&secret=dd104462821249bd7ac519130220c25d09",
+      "host": "azadi.goooalir.co.uk",
+      "port": 8443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 532.12,
+      "jitter_ms": 422.06,
+      "throughput_kbps": null,
+      "quality_score": 81.56,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:17Z",
+      "last_success_at": "2026-12-10T07:41:17Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "secure"
+    },
+    {
+      "protocol": "mtproto",
       "uri": "https://t.me/proxy?server=iris.heronglade.space&port=8443&secret=ee6fadbef58a18996e50991bf44461d55f706574726f766963682e7275",
       "host": "iris.heronglade.space",
       "port": 8443,
@@ -5044,6 +6263,29 @@
       "first_seen_at": "2026-12-09T17:32:14Z",
       "last_checked_at": "2026-12-09T17:32:51Z",
       "last_success_at": "2026-12-09T17:32:51Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "fake_tls"
+    },
+    {
+      "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=89.108.71.59&port=443&secret=ee00d85706e58f9b5ead3b6c8a08d984df636c6f75642e6d61696c2e7275",
+      "host": "89.108.71.59",
+      "port": 443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 449.68,
+      "jitter_ms": 662.28,
+      "throughput_kbps": null,
+      "quality_score": 81.4,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:20Z",
+      "last_success_at": "2026-12-10T07:41:20Z",
       "sources": [
         "aliilapro-mtproto"
       ],
@@ -5071,6 +6313,29 @@
         "aliilapro-mtproto"
       ],
       "secret_type": "fake_tls"
+    },
+    {
+      "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=for.you.goooalir.co.uk&port=8443&secret=dd104462821249bd7ac519130220c25d09",
+      "host": "for.you.goooalir.co.uk",
+      "port": 8443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 456.63,
+      "jitter_ms": 575.94,
+      "throughput_kbps": null,
+      "quality_score": 81.27,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:16Z",
+      "last_success_at": "2026-12-10T07:41:16Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "secure"
     },
     {
       "protocol": "mtproto",
@@ -5136,6 +6401,52 @@
       "first_seen_at": "2026-12-09T17:32:14Z",
       "last_checked_at": "2026-12-09T17:33:15Z",
       "last_success_at": "2026-12-09T17:33:15Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "fake_tls"
+    },
+    {
+      "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=napoli.goooalir.co.uk&port=8443&secret=dd104462821249bd7ac519130220c25d09",
+      "host": "napoli.goooalir.co.uk",
+      "port": 8443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 907.62,
+      "jitter_ms": 238.99,
+      "throughput_kbps": null,
+      "quality_score": 81.06,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:06Z",
+      "last_success_at": "2026-12-10T07:41:06Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "secure"
+    },
+    {
+      "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=79.137.196.223&port=12443&secret=eebc63866dd7a052dbd741a691486a82127777772e636c6f7564666c6172652e636f6d",
+      "host": "79.137.196.223",
+      "port": 12443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 934.89,
+      "jitter_ms": 230.85,
+      "throughput_kbps": null,
+      "quality_score": 80.92,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:07Z",
+      "last_success_at": "2026-12-10T07:41:07Z",
       "sources": [
         "aliilapro-mtproto"
       ],
@@ -5212,6 +6523,52 @@
     },
     {
       "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=antenna-mzt.live&port=443&secret=eeb9164a6d41fac22b4c88cc4c47e93000616e74656e6e612d6d7a742e6c697665",
+      "host": "antenna-mzt.live",
+      "port": 443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 1039.21,
+      "jitter_ms": 209.52,
+      "throughput_kbps": null,
+      "quality_score": 80.35,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:07Z",
+      "last_success_at": "2026-12-10T07:41:07Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "fake_tls"
+    },
+    {
+      "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=s47n.ir.ir.ir.meli-n12.info&port=8443&secret=dd104462821249bd7ac519130220c25d09",
+      "host": "s47n.ir.ir.ir.meli-n12.info",
+      "port": 8443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 1091.97,
+      "jitter_ms": 169.47,
+      "throughput_kbps": null,
+      "quality_score": 80.28,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:06Z",
+      "last_success_at": "2026-12-10T07:41:06Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "secure"
+    },
+    {
+      "protocol": "mtproto",
       "uri": "https://t.me/proxy?server=87.248.144.213&port=8880&secret=dd79e344818749bd7ac519130220c25d09",
       "host": "87.248.144.213",
       "port": 8880,
@@ -5235,6 +6592,52 @@
     },
     {
       "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=46.62.172.103&port=443&secret=79e344818749bd7ac519130220c25d09",
+      "host": "46.62.172.103",
+      "port": 443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 915.14,
+      "jitter_ms": 349.38,
+      "throughput_kbps": null,
+      "quality_score": 80.03,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:06Z",
+      "last_success_at": "2026-12-10T07:41:06Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "simple"
+    },
+    {
+      "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=85.133.194.10&port=2020&secret=00000000000000000000000000000000",
+      "host": "85.133.194.10",
+      "port": 2020,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 841.77,
+      "jitter_ms": 401.89,
+      "throughput_kbps": null,
+      "quality_score": 80.01,
+      "quality_category": "excellent",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:06Z",
+      "last_success_at": "2026-12-10T07:41:06Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "simple"
+    },
+    {
+      "protocol": "mtproto",
       "uri": "https://t.me/proxy?server=176.117.107.50&port=443&secret=dd27729feca8dbcd8008c3fa4f12d92793",
       "host": "176.117.107.50",
       "port": 443,
@@ -5251,6 +6654,29 @@
       "first_seen_at": "2026-12-09T17:32:14Z",
       "last_checked_at": "2026-12-09T17:33:00Z",
       "last_success_at": "2026-12-09T17:33:00Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "secure"
+    },
+    {
+      "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=103.161.35.56&port=443&secret=dd79e7010200010007f0030386e24c3add",
+      "host": "103.161.35.56",
+      "port": 443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 828.47,
+      "jitter_ms": 429.2,
+      "throughput_kbps": null,
+      "quality_score": 79.83,
+      "quality_category": "good",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:05Z",
+      "last_success_at": "2026-12-10T07:41:05Z",
       "sources": [
         "aliilapro-mtproto"
       ],
@@ -5488,6 +6914,29 @@
     },
     {
       "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=redflag.yazaebalsyadelatproxy.co.uk&port=443&secret=ee69e899d89ec68e220ca177557322b27f726564666c61672e79617a616562616c73796164656c617470726f78792e6363",
+      "host": "redflag.yazaebalsyadelatproxy.co.uk",
+      "port": 443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 1112.12,
+      "jitter_ms": 263.89,
+      "throughput_kbps": null,
+      "quality_score": 79.46,
+      "quality_category": "good",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:07Z",
+      "last_success_at": "2026-12-10T07:41:07Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "fake_tls"
+    },
+    {
+      "protocol": "mtproto",
       "uri": "https://t.me/proxy?server=behtarin.goooalir.co.uk&port=8443&secret=dd104462821249bd7ac519130220c25d09",
       "host": "behtarin.goooalir.co.uk",
       "port": 8443,
@@ -5511,6 +6960,29 @@
     },
     {
       "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=russia.knox-proxy.world&port=4515&secret=eee9a4f23b1d768c04a8d7f39120ca5b6e626973636f7474692e79656b74616e65742e636f6d",
+      "host": "russia.knox-proxy.world",
+      "port": 4515,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 1166.89,
+      "jitter_ms": 228.5,
+      "throughput_kbps": null,
+      "quality_score": 79.36,
+      "quality_category": "good",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:07Z",
+      "last_success_at": "2026-12-10T07:41:07Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "fake_tls"
+    },
+    {
+      "protocol": "mtproto",
       "uri": "https://t.me/proxy?server=dns.speed-benz.co.uk&port=8443&secret=79e344818749bd7ac519130220c25d09",
       "host": "dns.speed-benz.co.uk",
       "port": 8443,
@@ -5527,6 +6999,29 @@
       "first_seen_at": "2026-12-09T17:32:14Z",
       "last_checked_at": "2026-12-09T17:32:23Z",
       "last_success_at": "2026-12-09T17:32:23Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "simple"
+    },
+    {
+      "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=169.58.220.25&port=443&secret=ee111111111111111111111111111111",
+      "host": "169.58.220.25",
+      "port": 443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 790.76,
+      "jitter_ms": 499.83,
+      "throughput_kbps": null,
+      "quality_score": 79.33,
+      "quality_category": "good",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:05Z",
+      "last_success_at": "2026-12-10T07:41:05Z",
       "sources": [
         "aliilapro-mtproto"
       ],
@@ -5738,6 +7233,29 @@
         "aliilapro-mtproto"
       ],
       "secret_type": "simple"
+    },
+    {
+      "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=79.137.196.223&port=11443&secret=ee8a160975fad14b21992a65e0db4b7cfa7777772e636c6f7564666c6172652e636f6d",
+      "host": "79.137.196.223",
+      "port": 11443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 962.42,
+      "jitter_ms": 468.16,
+      "throughput_kbps": null,
+      "quality_score": 78.75,
+      "quality_category": "good",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:06Z",
+      "last_success_at": "2026-12-10T07:41:06Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "fake_tls"
     },
     {
       "protocol": "mtproto",
@@ -6316,6 +7834,29 @@
     },
     {
       "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=45.12.238.22&port=443&secret=eea339ca5cc76d3f7946a1356a63f0947d6d2e6265626f6f2e7275",
+      "host": "45.12.238.22",
+      "port": 443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 1705.16,
+      "jitter_ms": 655.16,
+      "throughput_kbps": null,
+      "quality_score": 67.49,
+      "quality_category": "good",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:21Z",
+      "last_success_at": "2026-12-10T07:41:21Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "fake_tls"
+    },
+    {
+      "protocol": "mtproto",
       "uri": "https://t.me/proxy?server=freeconnect.lol&port=443&secret=eeec15a78c3842e866c302c8526175a68c7975672d6c696e6b2e7275",
       "host": "freeconnect.lol",
       "port": 443,
@@ -6332,6 +7873,29 @@
       "first_seen_at": "2026-12-09T17:32:14Z",
       "last_checked_at": "2026-12-09T17:33:19Z",
       "last_success_at": "2026-12-09T17:33:19Z",
+      "sources": [
+        "aliilapro-mtproto"
+      ],
+      "secret_type": "fake_tls"
+    },
+    {
+      "protocol": "mtproto",
+      "uri": "https://t.me/proxy?server=teledomen.lol&port=443&secret=ee47865459ee8e60d17b7374b5c7b53d086d6170792e636f6d",
+      "host": "teledomen.lol",
+      "port": 443,
+      "network": "tcp",
+      "security": "none",
+      "telegram": true,
+      "status": "working",
+      "latency_ms": 5395.1,
+      "jitter_ms": 1075.88,
+      "throughput_kbps": null,
+      "quality_score": 66.4,
+      "quality_category": "good",
+      "validation_level": "protocol",
+      "first_seen_at": "2026-12-10T07:40:56Z",
+      "last_checked_at": "2026-12-10T07:41:19Z",
+      "last_success_at": "2026-12-10T07:41:19Z",
       "sources": [
         "aliilapro-mtproto"
       ],
