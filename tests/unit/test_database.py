@@ -472,7 +472,9 @@ def test_saving_results_uses_a_constant_number_of_statements_per_batch(
     """Performance regression guard: 1 200 results = 3 batches x 4 statements, not ~2 per row."""
     from sqlalchemy import event
 
-    found = discover(registry, [(f"socks5://198.51.100.{i % 250 + 1}:{1080 + i // 250}", "s") for i in range(1200)])
+    found = discover(
+        registry, [(f"socks5://198.51.100.{i % 250 + 1}:{1080 + i // 250}", "s") for i in range(1200)]
+    )
     repo.upsert_discovered(found, now=NOW)
     statements: list[str] = []
 
