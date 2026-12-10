@@ -135,6 +135,16 @@ need `publishing.min_validation_level` (default `tls`).
   `require_protocol_verification: true` remains the shortcut for `protocol`. `manifest.json` records
   the level in effect.
 
+### Documentation
+
+- New: `docs/FINAL_RELEASE_AUDIT.md` (release audit), `docs/security.md` (threat model, findings,
+  accepted code-scanning alerts with protocol references, reverse proxies, risks of public proxies,
+  release verification), `docs/protocol-support.md` (what each validation level proves, gRPC, XHTTP,
+  uTLS, MTProto, SOCKS5), `docs/deployment.md` (Docker, reverse proxy, health checks, monitoring),
+  `docs/database-migrations.md` (upgrades, interrupted upgrades, rollback, constraints).
+- Updated README, SECURITY.md, CONTRIBUTING.md (tests, release procedure), API, architecture,
+  configuration, troubleshooting and benchmark documents.
+
 ### Removed (breaking since 2.0.0-rc.2)
 
 - `api.trusted_proxy_count` (introduced in rc.2): replace it with `api.trusted_proxies` - the
