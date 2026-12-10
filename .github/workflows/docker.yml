@@ -1,7 +1,9 @@
 name: Docker
 
-# Builds the image, then validates it with a hardened runtime (read-only root filesystem,
-# no capabilities, non-root user): CLI smoke tests, container health check and HTTP checks.
+# Builds the image, scans it for vulnerabilities (Trivy; fails on fixable CRITICAL findings,
+# reports HIGH ones and keeps an image SBOM), then validates it with a hardened runtime
+# (read-only root filesystem, no capabilities, non-root user): CLI smoke tests, container
+# health check and HTTP checks.
 # Publishing to GitHub Container Registry is OPT-IN: set the repository variable
 # PUBLISH_DOCKER_IMAGE=true; images are then pushed for version tags or manual runs.
 
@@ -56,6 +58,49 @@ jobs:
           tags: proxyhunter:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Install Trivy (checksum-verified release binary)
+        env:
+          TRIVY_VERSION: "0.77.0"
+          # sha256 of trivy_0.77.0_Linux-64bit.tar.gz (release checksums file, verified 2026-12-10)
+          TRIVY_SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+        run: |
+          archive="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl -fsSL --retry 3 -o "${RUNNER_TEMP}/${archive}" \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/${archive}"
+          echo "${TRIVY_SHA256}  ${RUNNER_TEMP}/${archive}" | sha256sum --check --strict
+          mkdir -p "${RUNNER_TEMP}/trivy-bin"
+          tar -xzf "${RUNNER_TEMP}/${archive}" -C "${RUNNER_TEMP}/trivy-bin" trivy
+          echo "${RUNNER_TEMP}/trivy-bin" >> "${GITHUB_PATH}"
+      - name: Scan image (fail on fixable CRITICAL vulnerabilities)
+        env:
+          TRIVY_CACHE_DIR: ${{ runner.temp }}/trivy-cache
+          TRIVY_NO_PROGRESS: "true"
+        run: |
+          for attempt in 1 2 3; do
+            trivy image --download-db-only && break
+            if [ "${attempt}" = 3 ]; then exit 1; fi
+            sleep $((attempt * 20))
+          done
+          scan() { trivy image --skip-db-update --scanners vuln "$@" proxyhunter:ci; }
+          scan --format table --output trivy-report.txt
+          scan --format cyclonedx --output image-sbom.cdx.json
+          {
+            echo "### Container image vulnerabilities (Trivy, HIGH and CRITICAL)"
+            echo '```'
+            scan --format table --severity HIGH,CRITICAL
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY}"
+          scan --severity CRITICAL --ignore-unfixed --exit-code 1
+      - name: Upload scan report and image SBOM
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-scan
+          path: |
+            trivy-report.txt
+            image-sbom.cdx.json
+          retention-days: 30
+          if-no-files-found: warn
       - name: CLI smoke tests
         run: |
           docker run --rm proxyhunter:ci --version

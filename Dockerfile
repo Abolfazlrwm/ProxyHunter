@@ -3,7 +3,15 @@
 # The application runs from /app via `python main.py`, so only the pinned
 # requirements are installed (no build tooling is fetched at build time).
 
-FROM python:3.13-slim AS runtime
+# Base image pinned by digest (python 3.13.18, Debian trixie, multi-arch index; listed in
+# https://github.com/docker-library/repo-info/blob/master/repos/python/remote/3.13-slim.md).
+# Dependabot (docker ecosystem) proposes digest updates; the Docker workflow scans every build.
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS runtime
+
+LABEL org.opencontainers.image.title="ProxyHunter" \
+      org.opencontainers.image.description="Multi-source proxy aggregator, validator and Telegram proxy monitor" \
+      org.opencontainers.image.source="https://github.com/Abolfazlrwm/ProxyHunter" \
+      org.opencontainers.image.licenses="MIT"
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
