@@ -29,7 +29,7 @@ Out of scope: the behaviour of third-party proxies and sources. Public proxies a
 | A failed publish could leave new files next to old ones and an old manifest | Low (integrity) | Fixed: staged, all-or-nothing replacement |
 | A private source written by 1.0.0 after a rollback could be named publicly once unconfigured | Low (privacy) | Fixed |
 | Container image: fixable HIGH vulnerabilities in the base image (libc, OpenSSL, zstd) and in pip's vendored libraries; base image not pinned | Medium | Fixed: digest pin, Debian updates at build time, pip removed, Trivy scan gate |
-| Configurations checked only with a TCP connect were published as *working* | Integrity of claims | Changed: `publishing.min_validation_level` (default `tls`) |
+| Partial checks published as working | Integrity of claims | Working outputs and API require end-to-end protocol verification; reachability is reported separately. |
 | `headerType` on WS / HTTP-upgrade links prevented end-to-end checks of 286 of 1 043 published configurations | Integrity of claims | Fixed |
 | Operational metrics exposure | Mitigated | Opt-in, bearer-authenticated, rate limited and cached for 15 s. Use TLS and restrict network access. |
 

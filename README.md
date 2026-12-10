@@ -110,8 +110,8 @@ through a pipeline:
 
 Every check runs against the **validated IP** of the proxy only. *Protocol* level means a complete
 request travelled through the proxy and the expected answer came back. Configurations are published
-as *working* only when their check reached at least the TLS handshake
-(`publishing.min_validation_level`); the level is recorded in `working-configs.json`. Details,
+as *working* only after end-to-end protocol verification. A separate, metadata-only reachability
+report includes partial checks satisfying `publishing.min_validation_level`; the level is recorded in `working-configs.json`. Details,
 including what gRPC, XHTTP, REALITY and uTLS fingerprints mean for verification:
 [docs/protocol-support.md](docs/protocol-support.md).
 
@@ -656,8 +656,8 @@ Full policy and private reporting: [SECURITY.md](SECURITY.md) - report vulnerabi
 | `blocked by policy: ... not public` | private/loopback targets are blocked by design; for a lab use `security.allowed_networks` or `allow_private_addresses: true`. |
 | GitHub `HTTP 403` for `pattern` sources | API rate limit - set `GITHUB_TOKEN` (automatic in Actions). |
 | `database is locked` | only one writer at a time on SQLite; don't run two pipelines on the same file (the API only reads). |
-| REALITY / Vision / gRPC / XHTTP configs are only "tls" level | by design - the built-in clients verify those transports up to the TLS handshake ([protocol support](docs/protocol-support.md)); set `publishing.min_validation_level: protocol` (or `require_protocol_verification: true`) to publish end-to-end verified configs only. |
-| A config is in `all-configs.txt` but not in `working-configs.txt` | its last successful check stopped before the TLS handshake (for example Shadowsocks 2022, which is checked with a TCP connect only); `publishing.min_validation_level: tcp` publishes such configs as working, too. |
+| REALITY / Vision / gRPC / XHTTP are only TLS-level | These transports are not verified end to end by the built-in clients. They are excluded from working outputs. See [protocol support](docs/protocol-support.md). |
+| A configuration is in inventory but not in the working list | Inventory is not end-to-end verification. Inspect the level in the separate reachability report; transport reachability alone never qualifies as working. |
 | Raw result URLs return 404 | the update workflow has not completed a run yet - start it from the Actions tab. |
 | Want more detail | `--log-level DEBUG`, `--log-format json`. Logs never contain credentials. |
 

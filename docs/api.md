@@ -11,7 +11,7 @@ a scanner.
 ## Data exposure
 
 * Only configurations allowed by the publication policy are listed: working ones verified within
-  `publishing.max_age_hours` whose check reached `publishing.min_validation_level` (default `tls`),
+  `publishing.max_age_hours` whose check reached end-to-end `protocol` verification,
   plus untested ones when `publishing.include_untested_in_all` is on.
   Configurations seen only in excluded, untrusted or private sources are never returned.
 * Share links (`uri`, `link`) embed proxy credentials and are **omitted** unless

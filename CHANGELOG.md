@@ -11,7 +11,7 @@ Third release candidate: findings of the final release audit
 recovery, verification depth of published configurations, performance of persistence and
 publishing, observability and release supply chain. No database schema change. Breaking for rc.2
 configurations: `api.trusted_proxy_count` is replaced by `api.trusted_proxies`; working outputs
-need `publishing.min_validation_level` (default `tls`).
+require end-to-end protocol verification. `publishing.min_validation_level` controls only the separate reachability report.
 
 ### Security
 

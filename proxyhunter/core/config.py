@@ -326,10 +326,8 @@ class PublishingSettings(_Section):
     min_validation_level: ValidationLevel = Field(
         default=ValidationLevel.TLS,
         description=(
-            "weakest verification depth published as working: tls also lists REALITY, gRPC, XHTTP and "
-            "XTLS-Vision configurations, which the built-in clients verify up to the TLS handshake; "
-            "protocol = end-to-end verified only; tcp = also configurations whose transport or cipher "
-            "cannot be checked beyond a TCP connect"
+            "minimum evidence for the separate metadata-only reachability report; working lists "
+            "and API always require end-to-end (protocol) verification"
         ),
     )
     require_protocol_verification: bool = Field(

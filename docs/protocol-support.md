@@ -2,7 +2,10 @@
 
 ProxyHunter never claims more than its checks showed. Every configuration carries the deepest
 **validation level** its last successful check reached, and the published lists only contain
-configurations that reached `publishing.min_validation_level` (default `tls`).
+end-to-end (`protocol`) successes. Partial results appear separately as credential-free metadata in
+`reachability.json` when they meet `publishing.min_validation_level` (default `tls`). This replaces
+the RC.2 behavior of listing TLS-only evidence as working. `all-configs.txt` remains an inventory,
+not a list of verified proxies.
 
 ## What each level proves
 

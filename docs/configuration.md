@@ -152,7 +152,7 @@ The tables below list the code defaults of version 2.0.0rc3 (a test checks that 
 | `publishing.include_untested_in_all` | `true` | `all-configs.txt` also lists validated, untested configurations |
 | `publishing.exclude_untrusted_sources` | `true` | never publish configurations seen only in `untrusted` sources |
 | `publishing.excluded_sources` | `[]` | source names never published |
-| `publishing.min_validation_level` | `tls` | weakest verification depth published as *working* (working lists, subscription, protocol files, API): `tcp`, `tls`, `transport`, `handshake` or `protocol`. `tls` includes REALITY, gRPC, XHTTP and XTLS-Vision configurations, which the built-in clients verify up to the TLS handshake; configurations whose check was only a TCP connect (Shadowsocks 2022 / stream ciphers, plugins, TCP HTTP-header obfuscation, H2 without TLS) stay in `all-configs.txt` only. See [protocol support](protocol-support.md) |
+| `publishing.min_validation_level` | `tls` | minimum level in `reachability.json` (`tcp`, `tls`, `transport`, `handshake`, `protocol`); no credential or endpoint data is included. `protocol` omits all partial checks. The working API, lists and subscriptions always require protocol evidence. |
 | `publishing.require_protocol_verification` | `false` | shortcut for `min_validation_level: protocol` - publish only end-to-end verified configurations |
 | `publishing.rename_remarks` | `true` | replace remarks with `remark_template` |
 | `publishing.remark_template` | `{protocol} | {latency} | {category} | ProxyHunter` | fields: protocol, latency, category, score, index, network, security |

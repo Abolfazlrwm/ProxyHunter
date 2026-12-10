@@ -195,7 +195,7 @@ def snapshot(directory: Path) -> dict[str, bytes]:
     return {path.name: path.read_bytes() for path in sorted(directory.iterdir())}
 
 
-@pytest.mark.parametrize("failing_file", [1, 4, 14])
+@pytest.mark.parametrize("failing_file", range(1, 16))
 def test_a_failed_publish_keeps_the_previous_outputs(
     make_settings: SettingsFactory,
     registry: ProtocolRegistry,
@@ -209,7 +209,7 @@ def test_a_failed_publish_keeps_the_previous_outputs(
     publisher.publish(utcnow() - timedelta(hours=1))
     out = Path(settings.publishing.output_dir)
     before = snapshot(out)
-    assert len(before) == 14  # 13 outputs + manifest.json; the last one staged is the manifest
+    assert len(before) == 15  # includes reachability.json; the last file staged is the manifest
 
     real_fsync = os.fsync
     calls = 0
@@ -484,8 +484,13 @@ def test_working_outputs_require_a_minimum_verification_level(
     Publisher(settings, repo, registry).publish()
     out = Path(settings.publishing.output_dir)
     working = "\n".join(read(out / "working-configs.txt"))
+    partial = json.loads((out / "reachability.json").read_text(encoding="utf-8"))["configs"]
+    assert all(set(row) == {"id", "protocol", "validation_level", "last_checked_at"} for row in partial)
+    assert {row["validation_level"] for row in partial} == {
+        level.value for level in published if level != ValidationLevel.PROTOCOL
+    }
     for level, endpoint in endpoints.items():
-        assert (endpoint in working) is (level in published), level
+        assert (endpoint in working) is (level == ValidationLevel.PROTOCOL), level
     everything = "\n".join(read(out / "all-configs.txt"))
     assert all(endpoint in everything for endpoint in endpoints.values())  # still listed as alive
     manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))

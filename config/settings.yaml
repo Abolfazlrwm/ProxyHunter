@@ -151,9 +151,8 @@ publishing:
   include_untested_in_all: true   # all-configs.txt also lists validated, not-yet-tested configs
   exclude_untrusted_sources: true # never publish configs seen only in "untrusted" sources
   excluded_sources: []
-  # Weakest check depth published as working: tcp | tls | transport | handshake | protocol.
-  # tls also lists REALITY / gRPC / XHTTP / Vision configs (verified up to the TLS handshake);
-  # tcp would add configs whose check was only a TCP connect (they stay in all-configs.txt).
+  # Weakest check for the metadata-only reachability report. Working lists always require
+  # end-to-end protocol evidence. Use protocol here to omit partial checks entirely.
   min_validation_level: tls
   require_protocol_verification: false  # true = only publish end-to-end verified configs (= protocol)
   rename_remarks: true

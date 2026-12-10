@@ -198,7 +198,9 @@ class Publisher:
 
     def is_publishable_working(self, view: ProxyView, now: datetime) -> bool:
         """Policy for the verified-working outputs (working lists, subscription, protocol files)."""
-        return self.is_publishable_alive(view, now) and self.verified_deep_enough(view)
+        return (
+            self.is_publishable_alive(view, now) and view.validation_level == ValidationLevel.PROTOCOL.value
+        )
 
     # -------------------------------------------------------------- rendering
 
@@ -289,7 +291,12 @@ class Publisher:
         ]
         # configurations whose check stopped at a shallower level (e.g. a TCP connect only) are
         # listed in all-configs.txt but never published as working
-        working = [view for view in alive if self.verified_deep_enough(view)]
+        working = [view for view in alive if view.validation_level == ValidationLevel.PROTOCOL.value]
+        partial = [
+            view
+            for view in alive
+            if view.validation_level != ValidationLevel.PROTOCOL.value and self.verified_deep_enough(view)
+        ]
         recommended = [view for view in working if view.quality_score >= self.policy.min_quality_score]
         if self.policy.max_working:
             recommended = recommended[: self.policy.max_working]
@@ -300,7 +307,7 @@ class Publisher:
                 for view in self.repository.list_proxies([ProxyStatus.PENDING])
                 if self.source_allowed(view) and self._not_expired(view, now)
             ]
-        return {"working": recommended, "all": alive + pending}
+        return {"working": recommended, "all": alive + pending, "partial": partial}
 
     def telegram_links(self, view: ProxyView) -> dict[str, str]:
         """``tg://`` and ``https://t.me/`` links for a Telegram proxy (empty if unparsable)."""
@@ -362,6 +369,21 @@ class Publisher:
         output.lists["telegram-proxies.txt"] = telegram_lines
         output.expected_protocols["telegram-proxies.txt"] = {Protocol.MTPROTO, Protocol.SOCKS5}
 
+        partial_entries = [
+            {
+                "id": view.fingerprint[:16],
+                "protocol": view.protocol.value,
+                "validation_level": view.validation_level,
+                "last_checked_at": isoformat(view.last_checked_at),
+            }
+            for view in selection["partial"]
+        ]
+        output.documents["reachability.json"] = {
+            "generated_at": isoformat(now),
+            "count": len(partial_entries),
+            "notice": "These checks did not verify end-to-end proxy functionality.",
+            "configs": partial_entries,
+        }
         working_entries = [self._entry(v, rendered[v.fingerprint]) for v in working_rendered]
         output.documents["working-configs.json"] = {
             "generated_at": isoformat(now),
@@ -381,6 +403,7 @@ class Publisher:
         output.counts["subscription.txt"] = len(output.subscription)
         output.counts["working-configs.json"] = len(working_entries)
         output.counts["telegram-proxies.json"] = len(telegram_entries)
+        output.counts["reachability.json"] = len(partial_entries)
         output.counts["statistics.json"] = 1
 
         statistics = StatisticsService.for_settings(self.repository, self.settings).compute(now)
@@ -433,6 +456,9 @@ class Publisher:
             if document.get("count") != len(entries):
                 problems.append(f"{name}: count does not match the number of entries")
             for entry in entries:
+                if entry.get("validation_level") != ValidationLevel.PROTOCOL.value:
+                    problems.append(f"{name}: missing end-to-end verification")
+                    break
                 hidden = set(entry.get("sources", [])) - disclosed
                 if hidden:
                     problems.append(f"{name}: attribution to a non-public source")
@@ -458,6 +484,7 @@ class Publisher:
                 "exclude_untrusted_sources": policy.exclude_untrusted_sources,
                 "require_protocol_verification": policy.require_protocol_verification,
                 "min_validation_level": policy.required_validation_level.value,
+                "working_validation_level": ValidationLevel.PROTOCOL.value,
                 "include_untested_in_all": policy.include_untested_in_all,
                 "max_working": policy.max_working,
                 "max_per_protocol": policy.max_per_protocol,
