@@ -1,10 +1,17 @@
 name: Desktop (Windows)
 
-# Tests, packages and verifies ProxyHunter Desktop on Windows. Artifacts are uploaded to the
-# workflow run only; nothing is published or released by this workflow.
+# Tests, packages and verifies ProxyHunter Desktop on Windows.
+#
+# Branches and pull requests: artifacts are uploaded to the workflow run only.
+# Tags desktop-vX.Y.Z (must equal proxyhunter.desktop.__version__):
+#   attest  (id-token)  signed SLSA build provenance for every file (Sigstore keyless). Verify with:
+#                         gh attestation verify <file> --repo Abolfazlrwm/ProxyHunter
+#   publish (contents)  creates a DRAFT pre-release with the files; a maintainer reviews and
+#                       publishes it. Existing assets are never replaced.
 
 on:
   push:
+    tags: ["desktop-v*"]
     branches: [main, develop]
     paths:
       - "proxyhunter/**"
@@ -54,6 +61,14 @@ jobs:
         run: |
           python -m pip install --require-hashes -r requirements-desktop.txt
           python -m pip install --no-deps -e .
+      - name: Desktop version must match the tag
+        if: ${{ github.ref_type == 'tag' }}
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          $version = python -c "from proxyhunter.desktop import __version__; print(__version__)"
+          if ("desktop-v$version" -ne $env:TAG) { throw "tag $env:TAG does not match desktop version $version" }
       - name: Desktop tests (coverage gate for proxyhunter.desktop)
         run: >-
           python -m pytest tests/desktop tests/unit/test_pipeline_hooks.py -v
@@ -112,3 +127,52 @@ jobs:
           path: reports/
           retention-days: 14
           if-no-files-found: warn
+
+  attest:
+    name: Signed build provenance
+    needs: desktop
+    if: ${{ github.event_name == 'push' && github.ref_type == 'tag' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # Sigstore keyless signing
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: proxyhunter-desktop-windows
+          path: dist
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: dist/SHA256SUMS-desktop.txt
+
+  publish:
+    name: Draft pre-release
+    needs: [desktop, attest]
+    if: ${{ github.event_name == 'push' && github.ref_type == 'tag' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: proxyhunter-desktop-windows
+          path: dist
+      - name: Create the draft pre-release (or attach to an existing one)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          notes="docs/releases/${TAG}.md"
+          test -f "${notes}" || { echo "missing release notes ${notes}"; exit 1; }
+          if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" > /dev/null 2>&1; then
+            gh release upload "${TAG}" dist/* --repo "${GITHUB_REPOSITORY}"
+          else
+            gh release create "${TAG}" dist/* --repo "${GITHUB_REPOSITORY}" --draft --prerelease \
+              --verify-tag --title "ProxyHunter Desktop ${TAG#desktop-v} (MVP preview)" --notes-file "${notes}"
+          fi
