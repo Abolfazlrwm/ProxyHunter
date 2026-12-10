@@ -168,7 +168,7 @@ The tables below list the code defaults of version 2.0.0rc2 (a test checks that 
 | `api.rate_limit_per_minute` | `120.0` | requests per client per minute |
 | `api.rate_limit_burst` | `30` | burst size |
 | `api.trust_forwarded_headers` | `false` | use X-Forwarded-For (only behind a trusted proxy) |
-| `api.trusted_proxy_count` | `1` | reverse proxies that append to X-Forwarded-For; the client is the entry this many positions from the right (left-most entries can be forged) |
+| `api.trusted_proxies` | `["127.0.0.1", "::1"]` | IP addresses or CIDR networks of your reverse proxies. With `trust_forwarded_headers`, `X-Forwarded-For` / `X-Forwarded-Proto` are only honoured when the connection comes from one of them; the client is the right-most address that is not a trusted proxy. Wildcards are rejected. |
 | `api.cors_origins` | `[]` | allowed CORS origins (GET only) |
 | `api.enable_dashboard` | `true` | serve the dashboard at `/dashboard/` |
 | `api.enable_docs` | `true` | serve the interactive documentation at `/docs`; it loads Swagger UI from a CDN, so set `false` where third-party scripts are not wanted (`/openapi.json` stays available) |

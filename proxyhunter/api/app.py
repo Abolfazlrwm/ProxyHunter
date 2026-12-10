@@ -21,6 +21,7 @@ from fastapi import APIRouter, FastAPI, HTTPException, Path, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from proxyhunter import __version__
 from proxyhunter.api.middleware import RateLimitMiddleware, SecurityHeadersMiddleware
@@ -105,8 +106,6 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
     app.add_middleware(
         RateLimitMiddleware,
         limiter=KeyedRateLimiter(api.rate_limit_per_minute / 60.0, api.rate_limit_burst),
-        trust_forwarded=api.trust_forwarded_headers,
-        trusted_proxies=api.trusted_proxy_count,
     )
     app.add_middleware(SecurityHeadersMiddleware)
     if api.cors_origins:
@@ -117,6 +116,11 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
             allow_headers=["*"],
             max_age=600,
         )
+    if api.trust_forwarded_headers:
+        # Added last = outermost: the client address is resolved before rate limiting. Only
+        # peers listed in api.trusted_proxies may set X-Forwarded-For / X-Forwarded-Proto;
+        # the client is the right-most address that is not a trusted proxy.
+        app.add_middleware(ProxyHeadersMiddleware, trusted_hosts=api.trusted_proxies)
 
     @app.exception_handler(Exception)
     async def unhandled(request: Request, exc: Exception) -> JSONResponse:

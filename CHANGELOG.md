@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- Forwarding headers are only honoured from explicitly trusted reverse proxies. rc.2's
+  `api.trusted_proxy_count` picked an entry from the right of `X-Forwarded-For` but accepted the
+  header from **any** peer, so a client that could reach the API directly still escaped the rate limit
+  by rotating forged values (reproduced: 10 of 10 requests allowed with a burst of 2). The client
+  address is now resolved by uvicorn's `ProxyHeadersMiddleware` from peers listed in
+  `api.trusted_proxies` only (IPs / CIDRs, wildcards rejected); `serve` no longer lets uvicorn trust
+  `127.0.0.1` implicitly.
+- IPv6 clients are rate limited per /64 network, so rotating addresses inside one subscriber block
+  does not create new buckets.
+
+### Removed (breaking since 2.0.0-rc.2)
+
+- `api.trusted_proxy_count` (introduced in rc.2): replace it with `api.trusted_proxies` - the
+  addresses of your proxies. Unknown keys are rejected at start-up, so the old key must be removed.
+
 ### Added
 
 - `examples/local_demo.py`: offline end-to-end demo against local SOCKS5, HTTP, Shadowsocks, Trojan,

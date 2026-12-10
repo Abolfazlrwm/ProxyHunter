@@ -49,8 +49,8 @@ collection:                       # 2.0.0-rc.2
   failure_cooldown_after: 3
   failure_cooldown_hours: 6
   failure_cooldown_max_hours: 48
-api:                              # 2.0.0-rc.2
-  trusted_proxy_count: 1
+api:                              # 2.0.0-rc.3 (replaces rc.2's trusted_proxy_count)
+  trusted_proxies: [127.0.0.1, "::1"]
 testing:
   working_retest_share: 0.25
 scoring:

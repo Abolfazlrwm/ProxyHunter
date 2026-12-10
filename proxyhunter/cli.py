@@ -340,7 +340,9 @@ def cmd_serve(settings: Settings, args: argparse.Namespace) -> int:
         host=host,
         port=port,
         log_level=settings.logging.level.lower(),
-        proxy_headers=settings.api.trust_forwarded_headers,
+        # forwarding headers are evaluated by the application itself, only for
+        # api.trusted_proxies (uvicorn would otherwise trust 127.0.0.1 implicitly)
+        proxy_headers=False,
         server_header=False,
     )
     return EXIT_OK

@@ -14,6 +14,7 @@ be maintained independently of operational settings.
 
 from __future__ import annotations
 
+import ipaddress
 import os
 import re
 from collections.abc import Mapping
@@ -344,14 +345,15 @@ class ApiSettings(_Section):
     port: int = Field(default=8000, ge=1, le=65535)
     rate_limit_per_minute: float = Field(default=120.0, gt=0)
     rate_limit_burst: int = Field(default=30, ge=1)
-    trust_forwarded_headers: bool = False
-    trusted_proxy_count: int = Field(
-        default=1,
-        ge=1,
-        le=10,
+    trust_forwarded_headers: bool = Field(
+        default=False,
+        description="honour X-Forwarded-For / X-Forwarded-Proto, but only from trusted_proxies",
+    )
+    trusted_proxies: list[str] = Field(
+        default_factory=lambda: ["127.0.0.1", "::1"],
         description=(
-            "reverse proxies in front of the API that append to X-Forwarded-For; the client is the "
-            "address this many entries from the right (entries further left can be forged)"
+            "IP addresses or CIDR networks of the reverse proxies in front of the API; forwarding "
+            "headers from any other peer are ignored"
         ),
     )
     cors_origins: list[str] = Field(default_factory=list)
@@ -369,6 +371,18 @@ class ApiSettings(_Section):
             "for public deployments - the same links are available in the published files"
         ),
     )
+
+    @field_validator("trusted_proxies")
+    @classmethod
+    def _explicit_proxy_networks(cls, value: list[str]) -> list[str]:
+        """Only explicit addresses / networks: a wildcard would let every client forge headers."""
+        networks = []
+        for entry in value:
+            try:
+                networks.append(str(ipaddress.ip_network(entry.strip(), strict=False)))
+            except ValueError as exc:
+                raise ValueError(f"api.trusted_proxies: {entry!r} is not an IP address or network") from exc
+        return networks
 
 
 class SourceDefinition(BaseModel):

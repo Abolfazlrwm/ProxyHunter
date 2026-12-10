@@ -164,7 +164,7 @@ api:
   rate_limit_per_minute: 120
   rate_limit_burst: 30
   trust_forwarded_headers: false  # enable only behind a trusted reverse proxy
-  trusted_proxy_count: 1  # reverse proxies that append to X-Forwarded-For (client = Nth entry from the right)
+  trusted_proxies: [127.0.0.1, "::1"]  # proxies (IPs / CIDRs) allowed to set X-Forwarded-For; others are ignored
   cors_origins: []
   enable_dashboard: true
   enable_docs: true               # /docs loads Swagger UI from a CDN; false disables it (/openapi.json stays)
