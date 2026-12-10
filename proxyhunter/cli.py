@@ -20,6 +20,7 @@ import json
 import sys
 import time
 from collections.abc import Callable, Sequence
+from pathlib import Path
 from typing import Any
 
 from proxyhunter import __version__
@@ -71,6 +72,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     publish = sub.add_parser("publish", help="write result files")
     publish.add_argument("--output", help="override publishing.output_dir")
+
+    snapshot = sub.add_parser("snapshot", help="verify and print a pinned publication directory")
+    snapshot.add_argument("--previous", action="store_true", help="select the previous valid generation")
+    snapshot.add_argument("--output", help="override publishing.output_dir")
 
     run = sub.add_parser("run", help="collect, test and publish")
     run.add_argument("--limit", type=int, help="maximum number of configurations to test")
@@ -392,10 +397,18 @@ def cmd_prune(settings: Settings, args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_snapshot(settings: Settings, args: argparse.Namespace) -> int:
+    from proxyhunter.core.generations import current_generation
+
+    print(current_generation(Path(args.output or settings.publishing.output_dir), previous=args.previous))
+    return EXIT_OK
+
+
 COMMANDS: dict[str, Callable[[Settings, argparse.Namespace], int]] = {
     "collect": cmd_collect,
     "test": cmd_test,
     "publish": cmd_publish,
+    "snapshot": cmd_snapshot,
     "run": cmd_run,
     "stats": cmd_stats,
     "sources": cmd_sources,

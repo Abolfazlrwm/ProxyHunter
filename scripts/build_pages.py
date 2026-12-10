@@ -91,9 +91,9 @@ def summary(raw: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def build(root: Path, out: Path) -> None:
+def build(root: Path, out: Path, generation: Path | None = None) -> None:
     static = root / "proxyhunter/dashboard/static"
-    source = root / "results/statistics.json"
+    source = (generation or (root / "results")) / "statistics.json"
     paths = [source, *(static / name for name in ASSETS)]
     if any(p.resolve() != p.absolute() or not p.is_file() or p.stat().st_size > MAX_BYTES for p in paths):
         raise ValueError("missing, linked or oversized Pages input")
@@ -112,4 +112,8 @@ def build(root: Path, out: Path) -> None:
 
 
 if __name__ == "__main__":
-    build(Path.cwd(), Path.cwd() / "site")
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--generation", type=Path, help="verified generation from the snapshot CLI")
+    build(Path.cwd(), Path.cwd() / "site", parser.parse_args().generation)

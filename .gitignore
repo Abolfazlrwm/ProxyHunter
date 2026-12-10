@@ -42,3 +42,6 @@ config/private-*.yaml
 # OS files
 .DS_Store
 Thumbs.db
+
+# Private immutable local output snapshots (never Actions artifacts).
+**/.proxyhunter-generations/

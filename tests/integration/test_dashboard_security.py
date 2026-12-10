@@ -126,7 +126,7 @@ def build_site(
     directory.mkdir(parents=True)
     for name in ("index.html", "app.js", "styles.css", "favicon.svg"):
         shutil.copy(STATIC / name, directory / name)
-    settings = make_settings(publishing={"output_dir": str(directory / "results")})
+    settings = make_settings(publishing={"output_dir": str(directory / "publisher-store")})
     database = Database(settings.database)
     try:
         database.create_schema()
@@ -155,7 +155,8 @@ def build_site(
             successes=3,
         )
         repository.save_test_results([result], QualityScorer(ScoringSettings()), now=now)
-        Publisher(settings, repository, registry).publish(now)
+        generation = Publisher(settings, repository, registry).publish(now).output_dir
+        shutil.copytree(generation, directory / "results")
     finally:
         database.dispose()
     return directory

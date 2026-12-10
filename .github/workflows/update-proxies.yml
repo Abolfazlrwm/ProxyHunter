@@ -111,7 +111,8 @@ jobs:
 
       - name: 6. Stage public aggregates only
         run: |
-          python -I scripts/build_pages.py
+          generation="$(python main.py snapshot)"
+          python -I scripts/build_pages.py --generation "$generation"
           echo 'Only the aggregate statistics document is uploaded.' >> "${GITHUB_STEP_SUMMARY}"
           python main.py prune
 

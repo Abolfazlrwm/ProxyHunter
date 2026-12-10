@@ -28,6 +28,7 @@ from typing import Any
 from proxyhunter import __version__
 from proxyhunter.core.config import Settings
 from proxyhunter.core.exceptions import ProxyHunterError, PublishValidationError
+from proxyhunter.core.generations import publish_generation
 from proxyhunter.core.logging import StructuredLogger, get_logger
 from proxyhunter.core.models import Protocol, ProxyStatus, ValidationLevel
 from proxyhunter.core.redaction import describe_exception
@@ -94,47 +95,16 @@ class PublishReport:
 
 def atomic_write(path: Path, content: str) -> None:
     """Write ``content`` to ``path`` atomically (UTF-8, LF line endings)."""
-    write_files(path.parent, {path.name: content.encode("utf-8")})
-
-
-def write_files(directory: Path, files: dict[str, bytes]) -> None:
-    """Publish a set of files all-or-nothing as far as the file system allows.
-
-    Every file is first written and flushed to disk as a temporary file next to its
-    target. Only when all of them were staged successfully are they moved into place
-    (``os.replace`` is atomic per file), in the given order - callers put
-    ``manifest.json`` last so it never describes files that were not written. If staging
-    fails (disk full, permissions, I/O error) the temporary files are removed and every
-    existing output stays untouched.
-
-    A failure while moving the staged files into place (rare: the renames stay within one
-    directory; on Windows a reader holding a file open can block it) leaves no temporary
-    files behind but can leave a mix of new and previous files. ``manifest.json`` is then
-    still the previous one, so consumers that check the published SHA-256 sums notice the
-    mismatch, and the next successful publish repairs the directory.
-    """
-    directory.mkdir(parents=True, exist_ok=True)
-    staged: list[tuple[str, Path]] = []
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(dir=path.parent)
     try:
-        for name, data in files.items():
-            fd, temp_name = tempfile.mkstemp(prefix=f".{name}.", suffix=".tmp", dir=directory)
-            staged.append((temp_name, directory / name))
-            with os.fdopen(fd, "wb") as handle:
-                handle.write(data)
-                handle.flush()
-                os.fsync(handle.fileno())
-        for temp_name, target in staged:
-            os.replace(temp_name, target)
-    except BaseException:
-        for temp_name, _target in staged:
-            Path(temp_name).unlink(missing_ok=True)  # already renamed ones are gone
-        raise
-    if hasattr(os, "O_DIRECTORY"):  # persist the renames (POSIX)
-        directory_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(directory_fd)
-        finally:
-            os.close(directory_fd)
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(content.encode("utf-8"))
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(name, path)
+    finally:
+        Path(name).unlink(missing_ok=True)
 
 
 class Publisher:
@@ -518,7 +488,7 @@ class Publisher:
         contents = {name: text.encode("utf-8") for name, text in texts.items()}  # encoded once
         manifest = self._json(self.manifest(contents, output)).encode("utf-8")
         directory = Path(self.policy.output_dir)
-        write_files(directory, {**contents, MANIFEST_NAME: manifest})  # manifest replaced last
+        directory = publish_generation(directory, {**contents, MANIFEST_NAME: manifest})
         report = PublishReport(output_dir=directory, generated_at=output.generated_at)
         report.files = {**output.counts, MANIFEST_NAME: len(contents)}
         self.log.info(

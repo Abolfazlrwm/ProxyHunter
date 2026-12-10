@@ -699,3 +699,5 @@ make interop    # optional: tests against Xray-core (PROXYHUNTER_XRAY_BIN)
 [MIT](LICENSE) © ProxyHunter contributors. See [CHANGELOG.md](CHANGELOG.md) for release history.
 
 Hosted jobs require explicit [endpoint authorization](docs/hosted-authorization.md) and upload only aggregate statistics.
+
+After `publish`, use `python main.py snapshot` to locate the verified output directory. Pin it once when reading multiple files; see [snapshot migration](docs/deployment.md#publication-snapshots-v2-migration).

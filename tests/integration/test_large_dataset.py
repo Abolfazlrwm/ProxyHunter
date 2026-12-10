@@ -27,6 +27,7 @@ from sqlalchemy import event
 from proxyhunter.core.config import ScoringSettings, SourceDefinition
 from proxyhunter.core.dedup import Deduplicator
 from proxyhunter.core.extractor import ConfigExtractor
+from proxyhunter.core.generations import current_generation
 from proxyhunter.core.models import CheckResult, FailureKind, ProxyStatus, TestStage, ValidationLevel
 from proxyhunter.core.publisher import Publisher
 from proxyhunter.core.scoring import QualityScorer
@@ -162,7 +163,7 @@ def test_a_large_collection_is_stored_and_published_completely(
     finally:
         database.dispose()
 
-    out = Path(settings.publishing.output_dir)
+    out = current_generation(Path(settings.publishing.output_dir))
     working = (out / "working-configs.txt").read_text(encoding="utf-8").splitlines()
     assert len(working) == len(set(working)) == UNIQUE - UNIQUE // 3
     published = {registry.fingerprint(registry.parse(line)) for line in working}

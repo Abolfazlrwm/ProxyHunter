@@ -12,6 +12,7 @@ import pytest
 
 from proxyhunter.core.config import ScoringSettings, SourceDefinition
 from proxyhunter.core.dedup import Deduplicator
+from proxyhunter.core.generations import current_generation
 from proxyhunter.core.models import CheckResult, ProxyStatus, TestStage, Trust, ValidationLevel
 from proxyhunter.core.publisher import Publisher, atomic_write
 from proxyhunter.core.scoring import QualityScorer
@@ -110,7 +111,7 @@ def test_publish_respects_policy(
 ) -> None:
     settings, repo, found = seed(make_settings, registry, tmp_path)
     report = Publisher(settings, repo, registry).publish()
-    out = Path(settings.publishing.output_dir)
+    out = current_generation(Path(settings.publishing.output_dir))
     expected_files = {
         "all-configs.txt",
         "working-configs.txt",
@@ -175,7 +176,7 @@ def test_publish_thresholds_and_toggles(
         telegram_link_style="tg",
     )
     Publisher(settings, repo, registry).publish()
-    out = Path(settings.publishing.output_dir)
+    out = current_generation(Path(settings.publishing.output_dir))
     assert read(out / "working-configs.txt") == []
     assert read(out / "telegram-proxies.txt") == []
     everything = read(out / "all-configs.txt")
@@ -207,7 +208,7 @@ def test_a_failed_publish_keeps_the_previous_outputs(
     settings, repo, _found = seed(make_settings, registry, tmp_path)
     publisher = Publisher(settings, repo, registry)
     publisher.publish(utcnow() - timedelta(hours=1))
-    out = Path(settings.publishing.output_dir)
+    out = current_generation(Path(settings.publishing.output_dir))
     before = snapshot(out)
     assert len(before) == 15  # includes reachability.json; the last file staged is the manifest
 
@@ -224,11 +225,12 @@ def test_a_failed_publish_keeps_the_previous_outputs(
     monkeypatch.setattr(os, "fsync", failing_fsync)
     with pytest.raises(OSError, match="No space left"):
         publisher.publish()
+    assert snapshot(current_generation(Path(settings.publishing.output_dir))) == before
     assert snapshot(out) == before
 
     monkeypatch.setattr(os, "fsync", real_fsync)
     publisher.publish()  # the next run succeeds and replaces everything
-    after = snapshot(out)
+    after = snapshot(current_generation(Path(settings.publishing.output_dir)))
     assert after.keys() == before.keys() and after != before
 
 
@@ -238,11 +240,11 @@ def test_an_interrupted_replacement_is_detectable_and_repaired(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A rename failing half-way leaves no temporary files and the previous manifest."""
+    """A failed directory seal cannot expose a partially updated publication."""
     settings, repo, found = seed(make_settings, registry, tmp_path)
     publisher = Publisher(settings, repo, registry)
     publisher.publish(utcnow() - timedelta(hours=1))
-    out = Path(settings.publishing.output_dir)
+    out = current_generation(Path(settings.publishing.output_dir))
     before = snapshot(out)
     offline = CheckResult(  # the next publish has different content
         fingerprint=found["trojan"].fingerprint,
@@ -256,33 +258,20 @@ def test_an_interrupted_replacement_is_detectable_and_repaired(
     )
     repo.save_test_results([offline], QualityScorer(ScoringSettings()))
 
-    real_replace = os.replace
-    calls = 0
+    real_rename = Path.rename
 
-    def failing_replace(source: str, target: Path) -> None:
-        nonlocal calls
-        calls += 1
-        if calls == 5:
-            raise PermissionError(13, "The process cannot access the file")
-        real_replace(source, target)
+    def failing_rename(self: Path, target: Path) -> Path:
+        raise PermissionError("cannot seal generation")
 
-    monkeypatch.setattr(os, "replace", failing_replace)
+    monkeypatch.setattr(Path, "rename", failing_rename)
     with pytest.raises(PermissionError):
         publisher.publish()
-    current = snapshot(out)
-    assert current.keys() == before.keys()  # no temporary files left behind
-    assert current["manifest.json"] == before["manifest.json"]  # manifest is replaced last
-    manifest = json.loads(current["manifest.json"])
-    stale = [
-        name
-        for name, meta in manifest["files"].items()
-        if hashlib.sha256(current[name]).hexdigest() != meta["sha256"]
-    ]
-    assert stale  # consumers checking the manifest see the inconsistency
-
-    monkeypatch.setattr(os, "replace", real_replace)
+    assert snapshot(current_generation(Path(settings.publishing.output_dir))) == before
+    monkeypatch.setattr(Path, "rename", real_rename)
     publisher.publish()
-    repaired = snapshot(out)
+    assert snapshot(out) == before  # old pinned reader remains valid
+    repaired = snapshot(current_generation(Path(settings.publishing.output_dir)))
+    assert repaired != before
     manifest = json.loads(repaired["manifest.json"])
     for name, meta in manifest["files"].items():
         assert hashlib.sha256(repaired[name]).hexdigest() == meta["sha256"], name
@@ -330,7 +319,7 @@ def test_private_sources_are_never_named_or_published_by_default(
         now=now,
     )
     Publisher(settings, repo, registry).publish(now)
-    output = tmp_path / "private-out"
+    output = current_generation(tmp_path / "private-out")
     working = (output / "working-configs.txt").read_text(encoding="utf-8")
     assert "sharedpw" in working  # also listed by a public source
     assert "privatepw" not in working  # only in a private source: not published by default
@@ -366,7 +355,7 @@ def test_telegram_outputs_require_a_data_center_check(
         now=later,
     )
     Publisher(settings, repo, registry).publish(later)
-    out = Path(settings.publishing.output_dir)
+    out = current_generation(Path(settings.publishing.output_dir))
     telegram = read(out / "telegram-proxies.txt")
     assert [link.split("?")[0] for link in telegram] == ["https://t.me/proxy"]  # MTProto only
     document = json.loads((out / "telegram-proxies.json").read_text(encoding="utf-8"))
@@ -387,7 +376,7 @@ def test_manifest_and_validation(
     settings, repo, _found = seed(make_settings, registry, tmp_path)
     publisher = Publisher(settings, repo, registry)
     publisher.publish()
-    out = Path(settings.publishing.output_dir)
+    out = current_generation(Path(settings.publishing.output_dir))
     manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["manifest_version"] == 1 and "untrusted" in manifest["notice"]
     assert manifest["sources"] == ["trusted-src"]
@@ -482,7 +471,7 @@ def test_working_outputs_require_a_minimum_verification_level(
 ) -> None:
     settings, repo, endpoints = seed_levels(make_settings, registry, tmp_path, **publishing)
     Publisher(settings, repo, registry).publish()
-    out = Path(settings.publishing.output_dir)
+    out = current_generation(Path(settings.publishing.output_dir))
     working = "\n".join(read(out / "working-configs.txt"))
     partial = json.loads((out / "reachability.json").read_text(encoding="utf-8"))["configs"]
     assert all(set(row) == {"id", "protocol", "validation_level", "last_checked_at"} for row in partial)

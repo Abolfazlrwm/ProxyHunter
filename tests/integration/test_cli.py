@@ -9,6 +9,7 @@ import pytest
 import yaml
 
 from proxyhunter.cli import main
+from proxyhunter.core.generations import current_generation
 from proxyhunter.database.migrations import LATEST_VERSION
 from tests.helpers.servers import HttpTargetServer, Socks5Server
 
@@ -70,7 +71,7 @@ async def test_cli_workflow(
         assert "1 working" in capsys.readouterr().out
         assert await run_cli("--config", config, "publish") == 0
         assert "working-configs.txt" in capsys.readouterr().out
-        assert (tmp_path / "results" / "socks5.txt").read_text().count("socks5://") == 1
+        assert (current_generation(tmp_path / "results") / "socks5.txt").read_text().count("socks5://") == 1
 
         assert await run_cli("--config", config, "stats", "--json") == 0
         stats = json.loads(capsys.readouterr().out)

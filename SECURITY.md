@@ -107,3 +107,5 @@ code-scanning alerts are documented in [docs/security.md](docs/security.md).
 
 ProxyHunter is meant for legitimate testing, research and education with public data. Do not use it
 to access private resources, bypass access controls or overload third-party infrastructure.
+
+**Publication boundary:** the output store is private and must be writable only by the service operator. Readers pin one verified generation. Local manifests detect accidental corruption, not tampering by someone with write access. Only projected aggregate statistics belong in public hosted artifacts.

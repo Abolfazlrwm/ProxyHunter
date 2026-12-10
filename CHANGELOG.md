@@ -13,6 +13,10 @@ publishing, observability and release supply chain. No database schema change. B
 configurations: `api.trusted_proxy_count` is replaced by `api.trusted_proxies`; working outputs
 require end-to-end protocol verification. `publishing.min_validation_level` controls only the separate reachability report.
 
+### Publication compatibility
+
+- Result sets now activate transactionally. Obtain the immutable directory using `snapshot`; existing flat files are not refreshed. See the deployment guide before migrating readers.
+
 ### Security
 
 - Forwarding headers are only honoured from explicitly trusted reverse proxies. rc.2's
