@@ -1,8 +1,8 @@
 ; Inno Setup script for ProxyHunter Desktop (per-user install, no administrator rights).
-; Build after scripts/build_desktop.py:  iscc /DAppVersion=0.1.1 packaging\windows\ProxyHunterDesktop.iss
+; Build after scripts/build_desktop.py:  iscc /DAppVersion=0.2.0 packaging\windows\ProxyHunterDesktop.iss
 
 #ifndef AppVersion
-  #define AppVersion "0.1.1"
+  #define AppVersion "0.2.0"
 #endif
 
 [Setup]
@@ -30,6 +30,11 @@ WizardStyle=modern
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
+
+[InstallDelete]
+; Upgrades: remove the previous build's bundled libraries so no stale files remain.
+; User data lives in %LOCALAPPDATA%\ProxyHunter Desktop and is never touched by the installer.
+Type: filesandordirs; Name: "{app}\_internal"
 
 [Files]
 Source: "..\..\dist\ProxyHunterDesktop\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion

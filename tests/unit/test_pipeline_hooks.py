@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
+
+import pytest
 
 from proxyhunter.core.models import CheckResult, ProxyStatus, TestStage, ValidationLevel
 from proxyhunter.core.pipeline import Pipeline
@@ -12,6 +15,21 @@ from proxyhunter.core.utils import utcnow
 from proxyhunter.sources.collector import Collector, SourceRunResult
 
 LINKS = [f"trojan://pw{index}@h{index}.example.net:443?security=tls#x" for index in range(4)]
+
+
+@pytest.fixture
+def open_pipeline() -> Iterator[Callable[[Any], Pipeline]]:
+    """Create pipelines that are closed after the test (no leaked SQLite connections)."""
+    created: list[Pipeline] = []
+
+    def factory(settings: Any) -> Pipeline:
+        pipeline = Pipeline(settings)
+        created.append(pipeline)
+        return pipeline
+
+    yield factory
+    for pipeline in created:
+        pipeline.close()
 
 
 def _settings(make_settings: Any, tmp_path: Path) -> Any:
@@ -28,10 +46,12 @@ def _settings(make_settings: Any, tmp_path: Path) -> Any:
     )
 
 
-async def test_collector_reports_each_finished_source(make_settings: Any, tmp_path: Path) -> None:
+async def test_collector_reports_each_finished_source(
+    make_settings: Any, tmp_path: Path, open_pipeline: Callable[[Any], Pipeline]
+) -> None:
     settings = _settings(make_settings, tmp_path)
     finished: list[SourceRunResult] = []
-    pipeline = Pipeline(settings)
+    pipeline = open_pipeline(settings)
     collector = Collector(settings, pipeline.registry, on_source_finished=finished.append)
     summary = await pipeline.collect(collector)
     assert summary.discovered == 4 and summary.failed_sources == 1
@@ -62,9 +82,11 @@ class _SlowTester:
         return []
 
 
-async def test_explicit_candidates_progress_and_cancellation(make_settings: Any, tmp_path: Path) -> None:
+async def test_explicit_candidates_progress_and_cancellation(
+    make_settings: Any, tmp_path: Path, open_pipeline: Callable[[Any], Pipeline]
+) -> None:
     settings = _settings(make_settings, tmp_path)
-    pipeline = Pipeline(settings)
+    pipeline = open_pipeline(settings)
     await pipeline.collect()
     candidates = pipeline.repository.select_for_testing(
         limit=10,
@@ -99,9 +121,11 @@ async def test_explicit_candidates_progress_and_cancellation(make_settings: Any,
     assert len(history) == 1  # the measured result was stored despite the cancellation
 
 
-async def test_cancelled_collection_is_recorded(make_settings: Any, tmp_path: Path) -> None:
+async def test_cancelled_collection_is_recorded(
+    make_settings: Any, tmp_path: Path, open_pipeline: Callable[[Any], Pipeline]
+) -> None:
     settings = _settings(make_settings, tmp_path)
-    pipeline = Pipeline(settings)
+    pipeline = open_pipeline(settings)
 
     class Blocking(Collector):
         async def collect(self, definitions: Any = None) -> Any:

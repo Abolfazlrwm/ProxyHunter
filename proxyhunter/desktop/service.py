@@ -30,11 +30,11 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import update
+from sqlalchemy import event, update
 
 from proxyhunter import __version__ as CORE_VERSION
 from proxyhunter.core.config import Settings, load_sources_file
-from proxyhunter.core.exceptions import ConfigurationError
+from proxyhunter.core.exceptions import ConfigurationError, StorageError
 from proxyhunter.core.models import Protocol, ProxyStatus, ValidationLevel
 from proxyhunter.core.pipeline import CollectSummary, Pipeline, TestSummary
 from proxyhunter.core.redaction import describe_exception
@@ -43,6 +43,20 @@ from proxyhunter.core.utils import utcnow
 from proxyhunter.database.engine import Database
 from proxyhunter.database.models import RunRecord
 from proxyhunter.database.repository import ProxyQuery, ProxyView, TestCandidate
+from proxyhunter.desktop.backup import (
+    BackupCancelled,
+    BackupError,
+    BackupInfo,
+    RestoreRecovery,
+    RestoreUnresolvedError,
+    create_backup,
+    discard_staged,
+    finish_restore,
+    install_staged,
+    recover_interrupted_restore,
+    roll_back_installed,
+    stage_restore,
+)
 from proxyhunter.desktop.exporter import (
     MAX_EXPORT_ITEMS,
     Exporter,
@@ -59,9 +73,16 @@ from proxyhunter.sources.cooldown import SourceCooldown
 log = logging.getLogger("proxyhunter.desktop")
 
 MAX_IMPORT_BYTES = 20 * 1024 * 1024
+# Local imports are capped by the core's total limit (200,000), not the 20,000 per public source.
+MAX_IMPORT_CONFIGS = 200_000
 IMPORT_PREFIX = "import-"  # source names of local file imports (never used by bundled sources)
 STATUS_FILTERS = ("verified", "reachable", "pending", "offline", "invalid", "expired", "untestable")
 SORT_KEYS = ("score", "latency", "last_checked", "first_seen")
+
+
+@dataclass(slots=True)
+class _ConnectionGuard:
+    file_created: bool = False
 
 
 class CollectionPipeline(Pipeline):
@@ -139,6 +160,11 @@ class DashboardData:
     last_collection_at: str | None = None
     last_test_at: str | None = None
     recent_runs: list[dict[str, Any]] = field(default_factory=list)
+    sources_enabled: int = 0
+    sources_ok: int = 0
+    sources_never_fetched: int = 0
+    sources_paused: int = 0
+    failing_sources: list[tuple[str, int, str]] = field(default_factory=list)  # name, failures, last error
 
 
 @dataclass(slots=True)
@@ -232,12 +258,66 @@ class DesktopService:
         self.preferences = preferences.model_copy(deep=True)
         self._source_definitions = self._load_source_definitions()
         self.settings = self.build_settings(self.preferences)
-        self.database = Database(self.settings.database)
-        self._open_database_path = self.database_path
-        self.pipeline = CollectionPipeline(self.settings, database=self.database, registry=self.registry)
-        self.pipeline.sync_sources()
-        self.interrupted_runs = self.mark_interrupted_runs()
+        self._maintenance = False  # True while a restore replaces the database file
+        self.last_import: SourceRunResult | None = None
+        self.restore_recovery = self._recover_restore(self.database_path)
+        self.interrupted_runs = self._open_database()
         self.exporter = Exporter(self.registry)
+
+    @staticmethod
+    def _recover_restore(database_file: Path) -> RestoreRecovery | None:
+        recovery = recover_interrupted_restore(database_file)  # RestoreUnresolvedError stops the start
+        if recovery is not None:
+            log.warning(
+                "desktop.restore_recovery outcome=%s kept=%s message=%s",
+                recovery.outcome,
+                ",".join(recovery.kept) or "-",
+                recovery.message,
+            )
+        return recovery
+
+    def _open_database(self) -> int:
+        """Open (and migrate) the database at :attr:`database_path`; returns the interrupted runs.
+
+        The file handle is released again if opening fails, so a damaged file can be moved aside.
+        """
+        database = Database(self.settings.database)
+        # Guarded before anything (including the service) can use it: if a later step fails, a
+        # restore rolls back while this engine is still reachable and must not recreate the file.
+        guard = self._guard_connections(database, self.database_path)
+        try:
+            pipeline = CollectionPipeline(self.settings, database=database, registry=self.registry)
+            guard.file_created = True  # the schema step created or opened the file
+            self.database, self.pipeline = database, pipeline
+            pipeline.sync_sources()
+            interrupted = self.mark_interrupted_runs()
+        except BaseException:
+            database.dispose()
+            raise
+        self._open_database_path = self.database_path
+        return interrupted
+
+    def _guard_connections(self, database: Database, database_file: Path) -> _ConnectionGuard:
+        """Never let SQLite silently create a new, empty database file in place of the user's.
+
+        A missing file during a restore (or after an unresolved one) must surface as an error;
+        otherwise the next query would create an empty ``proxyhunter.db`` and hide the user's data.
+        Until the schema step has created or opened the file (``file_created``), the only refusal
+        is the maintenance one, so a first start can still create its database.
+        """
+        guard = _ConnectionGuard()
+
+        def refuse(*_args: Any) -> None:
+            if self._maintenance:
+                raise StorageError("The database is being restored. Try again when the restore has finished.")
+            if guard.file_created and not database_file.exists():
+                raise StorageError(
+                    "The database file is missing. Close ProxyHunter Desktop and start it again "
+                    "to recover it."
+                )
+
+        event.listen(database.engine, "do_connect", refuse)
+        return guard
 
     # ---------------------------------------------------------------- settings
 
@@ -274,6 +354,7 @@ class DesktopService:
         extra_sources: list[dict[str, Any]] | None = None,
         testing: dict[str, Any] | None = None,
         lab_loopback: bool = False,
+        max_configs_per_source: int | None = None,
     ) -> Settings:
         """Core settings for the desktop (environment variables and .env are ignored)."""
         disabled = set(preferences.collection.disabled_sources)
@@ -290,9 +371,12 @@ class DesktopService:
             "app": {"name": "ProxyHunter Desktop", "data_dir": str(data_dir)},
             "logging": {"level": preferences.logging.level, "format": "console"},
             "database": {"url": _sqlite_url(data_dir / "proxyhunter.db")},
+            # One limit for local imports and downloaded lists (the core default is 10 MiB).
+            "http": {"max_response_bytes": MAX_IMPORT_BYTES},
             "collection": {
                 "concurrency": preferences.collection.concurrency,
                 "source_timeout": preferences.collection.source_timeout,
+                **({"max_configs_per_source": max_configs_per_source} if max_configs_per_source else {}),
             },
             "testing": testing or {"throughput": {"enabled": False}},
             "publishing": {"output_dir": str(data_dir / "results")},
@@ -311,13 +395,103 @@ class DesktopService:
         self.settings = self.build_settings(self.preferences)
         if self.database_path != self._open_database_path:
             self.database.dispose()
-            self.database = Database(self.settings.database)
-            self._open_database_path = self.database_path
+            self.restore_recovery = self._recover_restore(self.database_path)
+            self._open_database()
+            return
         self.pipeline = CollectionPipeline(self.settings, database=self.database, registry=self.registry)
         self.pipeline.sync_sources()
 
     def close(self) -> None:
         self.database.dispose()
+
+    # ------------------------------------------------------------ backup/restore
+
+    def _checkpoint(self) -> None:
+        with contextlib.suppress(Exception), self.database.engine.connect() as connection:
+            connection.exec_driver_sql("PRAGMA wal_checkpoint(TRUNCATE)")
+
+    def backup_database(self, destination: Path) -> BackupInfo:
+        """Write a verified copy of the database to ``destination``."""
+        self._checkpoint()
+        return create_backup(self.database_path, Path(destination))
+
+    def restore_database(
+        self,
+        backup_file: Path,
+        *,
+        should_cancel: Callable[[], bool] | None = None,
+        progress: Callable[[str], None] | None = None,
+    ) -> tuple[BackupInfo, Path | None]:
+        """Replace the database with a verified backup. Returns (info, safety copy of the old one).
+
+        Steps (see :mod:`proxyhunter.desktop.backup`): stage and verify a standalone copy, swap it
+        in under a journal, reopen and verify the record count, then drop the journal. Every
+        failure puts the previous database back and raises :class:`BackupError`; cancellation is
+        honoured only before the swap. :class:`RestoreUnresolvedError` means the files were kept
+        for the recovery that runs at the next start.
+        """
+        report = progress or (lambda _text: None)
+        database_file = self.database_path
+        report("Checking and copying the backup\u2026")
+        staged = stage_restore(Path(backup_file), database_file, should_cancel)
+        if should_cancel is not None and should_cancel():  # last safe point: nothing replaced yet
+            discard_staged(staged)
+            raise BackupCancelled()
+        report("Replacing the database\u2026")
+        self._checkpoint()
+        self._maintenance = True
+        self.database.dispose()
+        try:
+            safety = install_staged(staged, database_file)
+        except RestoreUnresolvedError:
+            self._maintenance = False  # the guard still refuses to recreate the missing file
+            raise
+        except BackupError:
+            self._maintenance = False
+            self._open_database()  # the previous database is in place
+            raise
+        journal = {
+            "staged_sha256": staged.sha256,
+            "staged_size": staged.size_bytes,
+            "expected_proxies": staged.info.proxies,
+            "schema_version": staged.info.schema_version,
+            "live_existed": safety is not None,
+            "source_name": staged.info.path.name,
+        }
+        self._maintenance = False
+        report("Verifying the restored database\u2026")
+        try:
+            self._open_database()  # migrates an older schema forward
+            restored = self._count_proxies()
+            if restored != staged.info.proxies:
+                raise BackupError(
+                    f"the restored database contains {restored:,} configurations, "
+                    f"{staged.info.proxies:,} were expected"
+                )
+        except Exception as exc:
+            log.error("desktop.restore_verification_failed", exc_info=exc)
+            with contextlib.suppress(Exception):
+                self.database.dispose()
+            self._maintenance = True
+            kept = roll_back_installed(database_file, safety, journal)  # may raise RestoreUnresolvedError
+            self._maintenance = False
+            self._open_database()
+            reason = str(exc) if isinstance(exc, BackupError) else describe_exception(exc)
+            raise BackupError(
+                f"The restored database could not be opened or verified ({reason}). Your previous "
+                f"database was put back; the restored copy was kept as {kept.name}."
+            ) from None
+        finish_restore(database_file)
+        log.info(
+            "desktop.restore_completed proxies=%s safety=%s",
+            staged.info.proxies,
+            safety.name if safety else "-",
+        )
+        return staged.info, safety
+
+    def _count_proxies(self) -> int:
+        with self.database.engine.connect() as connection:
+            return int(connection.exec_driver_sql("SELECT count(*) FROM proxies").scalar_one())
 
     def mark_interrupted_runs(self) -> int:
         """Close runs left ``running`` by a crash or forced exit (only one instance runs at a time)."""
@@ -345,9 +519,7 @@ class DesktopService:
             kept = backup
         for suffix in ("-wal", "-shm", "-journal"):
             Path(str(database_file) + suffix).unlink(missing_ok=True)
-        self.database = Database(self.settings.database)
-        self.pipeline = CollectionPipeline(self.settings, database=self.database, registry=self.registry)
-        self.pipeline.sync_sources()
+        self._open_database()
         return kept
 
     # ------------------------------------------------------------------- reads
@@ -377,7 +549,28 @@ class DesktopService:
             last_collection_at=stats.get("last_collection_at"),
             last_test_at=stats.get("last_test_at"),
             recent_runs=self.repository.recent_runs(["collect", "test", "run"], limit=10),
+            **self._source_health(),
         )
+
+    def _source_health(self) -> dict[str, Any]:
+        enabled = [source for source in self.sources() if source.enabled]
+        _fetch, paused = self.collection_plan()
+        failing = sorted(
+            (
+                (source.name, source.consecutive_failures, source.last_error or "unknown error")
+                for source in enabled
+                if source.consecutive_failures
+            ),
+            key=lambda item: -item[1],
+        )
+        never = sum(1 for source in enabled if source.last_fetch_at is None)
+        return {
+            "sources_enabled": len(enabled),
+            "sources_ok": len(enabled) - len(failing) - never,
+            "sources_never_fetched": never,
+            "sources_paused": len(paused),
+            "failing_sources": failing,
+        }
 
     def query(self, proxy_filter: ProxyFilter) -> tuple[list[ProxyView], int]:
         views, total = self.repository.query(proxy_filter.to_query())
@@ -494,17 +687,27 @@ class DesktopService:
             "private": True,  # local paths are never disclosed; imports are never published
             "publish": False,
             "trust": "community",
+            "max_configs": MAX_IMPORT_CONFIGS,
         }
         settings = self.build_settings(
             self.preferences,
             extra_sources=[definition],
+            max_configs_per_source=MAX_IMPORT_CONFIGS,
             lab_loopback=self.preferences.validation.lab_mode,  # own local servers stay testable
         )
         pipeline = CollectionPipeline(settings, database=self.database, registry=self.registry)
-        summary = await pipeline.collect(only=[name])
+        finished: list[SourceRunResult] = []
+        collector = Collector(settings, self.registry, on_source_finished=finished.append)
+        summary = await pipeline.collect(collector, only=[name])
+        self.last_import = finished[0] if finished else None
         if summary.failed_sources:
-            error = next(iter(summary.errors.values()), "") or "the file could not be read"
-            raise ConfigurationError(f"Import failed: {error}")
+            # Imports are "private" sources, so the core hides error details; the file is the
+            # user's own, so explain the likely causes instead of an opaque error class.
+            raise ConfigurationError(
+                f"{file_path.name} could not be read. Check that the file still exists, is not locked "
+                "by another program, is readable by your account and is at most "
+                f"{MAX_IMPORT_BYTES // (1024 * 1024)} MiB."
+            )
         if summary.discovered == 0:
             raise ConfigurationError(
                 f"No supported share links were found in {file_path.name}. Supported: vmess, vless, "
@@ -608,6 +811,23 @@ class DesktopService:
             destination,
             include_credentials=include_credentials,
             description=proxy_filter.describe(),
+        )
+
+    def export_views(
+        self,
+        views: list[ProxyView],
+        fmt: ExportFormat,
+        destination: Path,
+        *,
+        include_credentials: bool = False,
+    ) -> ExportResult:
+        """Export exactly ``views`` (e.g. the rows selected in the table)."""
+        return self.exporter.export(
+            views,
+            fmt,
+            destination,
+            include_credentials=include_credentials,
+            description=f"{len(views)} selected configuration(s)",
         )
 
     @staticmethod

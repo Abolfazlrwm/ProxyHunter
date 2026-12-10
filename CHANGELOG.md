@@ -4,7 +4,74 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased] - ProxyHunter Desktop 0.1.1 (prepared, not released)
+## [Unreleased] - ProxyHunter Desktop 0.2.0 (prepared, not released)
+
+Release notes: [docs/releases/desktop-v0.2.0.md](docs/releases/desktop-v0.2.0.md).
+
+### Added
+
+- Database **backup and restore** (`proxyhunter.desktop.backup`):
+  - consistent online backups that are integrity-checked and self-contained;
+  - restores accept only validated files and refuse newer schemas;
+  - the replaced database is kept as a safety copy, and a failed reopen is rolled back automatically.
+- **Diagnostics** (`proxyhunter.desktop.diagnostics`, Help → Diagnostics…, Ctrl+Shift+D):
+  - real health checks of versions, storage, database integrity and schema, sources, validation mode and logs;
+  - a sanitized report (redacted, home folder shown as `~`, no endpoints or share links).
+- Dashboard **source health** (OK, failing, paused and never-fetched counts, with the latest errors).
+- Multi-select in the proxy table and **Export selected rows**.
+- Single-instance activation: a second launch brings the running window to the front (local named pipe, one fixed message).
+- Accessible names and descriptions for navigation, filters, tables and charts.
+- Regression tests for data safety (`tests/desktop/test_data_safety.py`, `tests/desktop/test_ui_data_safety.py`),
+  restore fault injection at every rename and crash point (`tests/desktop/test_restore_transaction.py`)
+  and error classification with real SQLite failures (`tests/desktop/test_error_classification.py`).
+- `ProxyHunterDesktop.exe --check-data REPORT`: opens the existing user data like a normal start and
+  reports integrity, counts and settings (used by the CI upgrade test).
+- CI upgrade test with a **real database written by the previous release's code**, verified after the
+  upgrade by the upgraded application and independently with sqlite3 (same records, settings kept),
+  and again after uninstalling.
+
+### Changed
+
+- **Network:** downloads from public sources accept up to 20 MiB (the core default is 10 MiB), the
+  same limit as local imports. Authorization rules, verification levels and contacted hosts are unchanged.
+- CI: uninstall keeps user data; in-place upgrade from the newest published desktop release, with stale-file detection.
+
+### Fixed
+
+- Desktop imports between 10 and 20 MiB failed because the core's 10 MiB default contradicted the
+  documented 20 MiB limit. Import failures of local files now give an actionable message.
+- Backups inherited WAL mode and could depend on side files; they are now single self-contained files.
+- Installer upgrades could leave stale bundled libraries; `[InstallDelete]` now clears `{app}\_internal`.
+- Local imports were silently cut at 20,000 configurations (the per-source cap for public sources). Imports
+  now allow 200,000 (`MAX_IMPORT_CONFIGS`, equal to the core's total limit). The core reports sources cut
+  by a size limit in `CollectSummary.truncated`, also when `max_total_configs` is reached, and the desktop
+  shows truncated imports and collections as warnings.
+- SQLite "database or disk is full", "locked", "readonly" and "malformed" errors (also when wrapped by
+  SQLAlchemy) now map to actionable messages instead of "Unexpected error (OperationalError)". The
+  classifier (`proxyhunter.desktop.errors`, Qt-free) follows only *explicit* causes (`raise ... from`,
+  SQLAlchemy's `orig`), never suppressed or implicit context, never treats network errors as storage
+  errors, and keeps the message of user-facing errors (backup, restore, settings). Backup and restore
+  failures say which drive is affected (backup destination or data folder).
+- **Restore is a journaled transaction** (`proxyhunter.db.restore-journal.json`): the backup is staged
+  with SQLite's backup API (committed data still in a `-wal` file is included) and its record count
+  verified; the swap is recorded before every step; any failed rename or reopen is undone at once; the
+  restored database is reopened and its record count verified before success is reported. A crash at
+  any step is completed or undone at the next start (idempotent, rename-only, never deleting the only
+  copy; leftovers are kept as `…restore-unapplied/-failed/-damaged-<date>`). When recovery cannot prove
+  where the user's data is, the app does not start with an empty database silently. A connection guard
+  stops SQLite from recreating an empty `proxyhunter.db` while the file is missing or being replaced.
+- Restore checks and the restore itself run as background jobs; cancellation is honoured only before
+  the swap. Jobs that run blocking code are no longer reported as cancelled while their worker thread
+  is still running.
+- Restoring from the live database (also via a hard link, a `\\?\` path, or its `-wal`/`-shm` files) is refused.
+- Backup destinations that are Windows device names (also `CONIN$`, `CONOUT$`, `COM¹`…, names with
+  trailing spaces) or files managed by ProxyHunter are refused.
+- An import that stops early because of the parser's work limit is no longer described as hitting the
+  200,000-configuration limit; collection failures no longer hide size-limit warnings.
+- A failed start (for example a damaged database) now releases the database file immediately.
+- The user guide no longer claims Windows 10 support that has not been tested.
+
+## [desktop-v0.1.1] - ProxyHunter Desktop 0.1.1
 
 Quality and reliability update from a full QA audit of the 0.1.0 preview. Release notes:
 [docs/releases/desktop-v0.1.1.md](docs/releases/desktop-v0.1.1.md).

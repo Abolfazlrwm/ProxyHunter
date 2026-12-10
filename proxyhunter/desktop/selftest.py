@@ -23,6 +23,11 @@ from typing import Any
 from proxyhunter.desktop import __version__
 
 SAMPLE_COUNT = 6
+COUNT_QUERIES = {  # fixed statements, no user input
+    "proxies": "SELECT count(*) FROM proxies",
+    "sources": "SELECT count(*) FROM sources",
+    "runs": "SELECT count(*) FROM runs",
+}
 
 
 def _sample_lines() -> list[str]:
@@ -188,3 +193,56 @@ def _run_checks(home: Path, check: Callable[[str, Callable[[], Any]], Any]) -> N
         check("main window", main_window)
     finally:
         service.close()
+
+
+def run_data_check(report_path: Path) -> int:
+    """Open the user's existing data like a normal start and report what is there (JSON).
+
+    Restore recovery and schema upgrades run exactly as on a normal start. When there is no
+    database nothing is created and the check fails. Share links and paths are not reported.
+    """
+    import sqlite3
+
+    from proxyhunter.desktop.paths import AppPaths, default_home
+    from proxyhunter.desktop.preferences import PreferencesStore
+    from proxyhunter.desktop.service import DesktopService, database_file_for
+
+    paths = AppPaths(default_home())
+    store = PreferencesStore(paths.preferences_file)
+    preferences = store.load()
+    database_file = database_file_for(paths, preferences)
+    report: dict[str, Any] = {
+        "version": __version__,
+        "frozen": bool(getattr(sys, "frozen", False)),
+        "preferences": {
+            "theme": preferences.appearance.theme,
+            "recovered_from_error": store.recovered_from_error,
+        },
+        "database": {"exists": database_file.is_file()},
+    }
+    ok = False
+    if database_file.is_file():
+        try:
+            service = DesktopService(paths, preferences)
+            try:
+                with service.database.engine.connect() as connection:
+                    integrity = connection.exec_driver_sql("PRAGMA integrity_check").scalar_one()
+                    counts = {
+                        name: int(connection.exec_driver_sql(query).scalar_one())
+                        for name, query in COUNT_QUERIES.items()
+                    }
+                report["database"].update(
+                    integrity=integrity,
+                    schema_version=service.pipeline.db.schema_version(),
+                    counts=counts,
+                    restore_recovery=service.restore_recovery.outcome if service.restore_recovery else None,
+                )
+                ok = integrity == "ok"
+            finally:
+                service.close()
+        except (Exception, sqlite3.Error) as exc:
+            report["database"]["error"] = f"{type(exc).__name__}: {exc}"[:300]
+    report["ok"] = ok
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text(json.dumps(report, indent=2, default=str) + "\n", encoding="utf-8")
+    return 0 if ok else 1

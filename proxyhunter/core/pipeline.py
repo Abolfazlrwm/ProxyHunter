@@ -50,6 +50,7 @@ class CollectSummary:
     expired: int = 0
     errors: dict[str, str] = field(default_factory=dict)
     cooling_down: dict[str, str] = field(default_factory=dict)  # paused source -> pause end (UTC)
+    truncated: list[str] = field(default_factory=list)  # sources whose configurations hit a size limit
 
 
 @dataclass(slots=True)
@@ -176,6 +177,7 @@ class Pipeline:
             expired=upsert.expired,
             errors={result.name: result.error or "" for result in report.sources if not result.ok},
             cooling_down=cooling_down,
+            truncated=sorted(result.name for result in report.sources if result.truncated),
         )
         self.log.info("pipeline.collect", **{k: v for k, v in asdict(summary).items() if k != "errors"})
         return summary, report

@@ -150,6 +150,7 @@ class Collector:
             for config, expires_at in configs:
                 if len(dedup) >= limit:
                     self.log.warning("collect.total_limit_reached", limit=limit)
+                    result.truncated = True  # reported to callers instead of dropping silently
                     break
                 try:
                     dedup.add(config, result.name, seen_at, expires_at)
