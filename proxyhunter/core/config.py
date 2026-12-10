@@ -362,6 +362,13 @@ class ApiSettings(_Section):
         default=True,
         description="serve the interactive API documentation at /docs (it loads Swagger UI from a CDN)",
     )
+    enable_metrics: bool = Field(
+        default=False,
+        description=(
+            "serve Prometheus metrics at /metrics (aggregates only, no links, hosts, credentials or "
+            "private source names; not rate limited - expose it to your monitoring network only)"
+        ),
+    )
     default_page_size: int = Field(default=50, ge=1, le=1000)
     max_page_size: int = Field(default=500, ge=1, le=5000)
     expose_config_uris: bool = Field(

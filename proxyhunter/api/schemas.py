@@ -109,6 +109,16 @@ class HealthOut(BaseModel):
     last_test_at: str | None
 
 
+class ReadyOut(BaseModel):
+    """Readiness: database reachable and its schema at the version this code expects."""
+
+    status: str  # "ready" | "not_ready"
+    database: bool
+    schema_version: int | None
+    expected_schema_version: int
+    reason: str | None = None
+
+
 class ScoreComponentOut(BaseModel):
     """One score component: value in 0..1, normalised weight and contributed points."""
 

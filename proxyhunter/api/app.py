@@ -19,11 +19,21 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, FastAPI, HTTPException, Path, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from proxyhunter import __version__
+from proxyhunter.api.metrics import (
+    CONTENT_TYPE,
+    RUN_KINDS,
+    MetricsMiddleware,
+    ProcessMetrics,
+    render,
+    run_families,
+    service_families,
+    statistics_families,
+)
 from proxyhunter.api.middleware import RateLimitMiddleware, SecurityHeadersMiddleware
 from proxyhunter.api.schemas import (
     ConfigOut,
@@ -32,6 +42,7 @@ from proxyhunter.api.schemas import (
     HistoryPointOut,
     ListedStatus,
     ProxyDetailOut,
+    ReadyOut,
     RunStatusOut,
     ScoreExplanationOut,
     SortField,
@@ -49,6 +60,7 @@ from proxyhunter.core.scoring import DISCLAIMER
 from proxyhunter.core.stats import StatisticsService
 from proxyhunter.core.utils import utcnow
 from proxyhunter.database.engine import Database
+from proxyhunter.database.migrations import LATEST_VERSION
 from proxyhunter.database.repository import ProxyQuery, ProxyRepository, ProxyView, SourcePolicy
 from proxyhunter.protocols.registry import create_default_registry
 
@@ -108,6 +120,10 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
         limiter=KeyedRateLimiter(api.rate_limit_per_minute / 60.0, api.rate_limit_burst),
     )
     app.add_middleware(SecurityHeadersMiddleware)
+    process_metrics = ProcessMetrics()
+    if api.enable_metrics:
+        process_metrics.instrument(db.engine)
+        app.add_middleware(MetricsMiddleware, metrics=process_metrics)  # sees 429s and errors too
     if api.cors_origins:
         app.add_middleware(
             CORSMiddleware,
@@ -219,7 +235,7 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
 
     @router.get("/health", response_model=HealthOut, tags=["system"])
     def health() -> HealthOut:
-        """Service and database health."""
+        """Liveness and database health (always 200 while the process serves requests)."""
         database_ok = db.ping()
         last_collect = repository.last_run(["collect", "run"]) if database_ok else None
         last_test = repository.last_run(["test", "run"]) if database_ok else None
@@ -235,6 +251,37 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
             if last_test and last_test["finished_at"]
             else None,
         )
+
+    @router.get(
+        "/ready",
+        response_model=ReadyOut,
+        tags=["system"],
+        responses={503: {"model": ReadyOut, "description": "not ready"}},
+    )
+    def ready() -> JSONResponse:
+        """Readiness: 200 when the database answers and its schema is current, else 503."""
+        database_ok = db.ping()
+        version: int | None = None
+        if database_ok:
+            try:
+                version = db.schema_version()
+            except Exception:  # the database went away between the two queries
+                database_ok = False
+        ok = database_ok and version == LATEST_VERSION
+        if ok:
+            reason = None
+        elif not database_ok:
+            reason = "database unavailable"
+        else:
+            reason = f"schema version {version}, expected {LATEST_VERSION} (run init-db)"
+        body = ReadyOut(
+            status="ready" if ok else "not_ready",
+            database=database_ok,
+            schema_version=version,
+            expected_schema_version=LATEST_VERSION,
+            reason=reason,
+        )
+        return JSONResponse(status_code=200 if ok else 503, content=body.model_dump())
 
     @router.get("/stats", tags=["statistics"])
     def stats() -> dict[str, Any]:
@@ -517,6 +564,36 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
         )
 
     app.include_router(router)
+
+    if api.enable_metrics:
+
+        @app.get("/metrics", include_in_schema=False)
+        def metrics() -> PlainTextResponse:
+            """Prometheus metrics; database-derived values are cached like /api/v1/stats."""
+            snapshot = cache.get("metrics")
+            if snapshot is None:
+                try:
+                    families = statistics_families(stats())
+                    families += run_families(
+                        {kind: repository.last_run([kind], successful_only=False) for kind in RUN_KINDS}
+                    )
+                    database_up, version = True, db.schema_version()
+                except Exception as exc:  # report the outage instead of failing the scrape
+                    log.warning("metrics.database_unavailable", error=type(exc).__name__)
+                    families, database_up, version = [], False, None
+                families = [
+                    *service_families(
+                        version=__version__,
+                        database_up=database_up,
+                        schema_version=version,
+                        latest=LATEST_VERSION,
+                    ),
+                    *families,
+                ]
+                snapshot = render(families)
+                cache.set("metrics", snapshot)
+            body = snapshot + render(process_metrics.families())
+            return PlainTextResponse(body, media_type=CONTENT_TYPE)
 
     if api.enable_dashboard and DASHBOARD_DIR.is_dir():
         app.mount("/dashboard", StaticFiles(directory=DASHBOARD_DIR, html=True), name="dashboard")

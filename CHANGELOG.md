@@ -71,6 +71,18 @@ All notable changes to this project are documented here. The format follows
   private when they are no longer configured; previously such a source - for example one added while
   the application was rolled back to 1.0.0 - could be named in public attributions.
 
+### Observability
+
+- `GET /api/v1/ready`: readiness probe - `200` when the database answers and its schema is the
+  version this code expects, `503` with a reason otherwise (`/api/v1/health` stays the liveness
+  check and answers `200` while the process serves requests).
+- Optional Prometheus endpoint `/metrics` (`api.enable_metrics`, default off): proxies per status and
+  protocol, failure kinds, quality, Telegram proxies, latency, health of every public source (private
+  sources only as a count), time / duration / status of the latest collect, test, publish and run,
+  per-protocol results of the latest test, plus this process's HTTP requests, request durations and
+  database statement durations. Derived from the public statistics document and run counts only;
+  tests assert that no link, host, credential, source URL, error text or private source name appears.
+
 ### Supply chain
 
 - The Docker base image is pinned by digest (`python:3.13-slim`, Python 3.13.18 on Debian trixie;
