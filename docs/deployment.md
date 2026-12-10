@@ -131,10 +131,8 @@ Structured JSON logs (`logging.format: json`) carry the same events with duratio
 
 ## GitHub Actions and Pages
 
-* `update-proxies.yml` runs the pipeline every six hours (validation-only runs in between) and
-  commits `results/` when they changed; a manual run with `publish: false` is a dry run that only
-  uploads the results as an artifact.
-* `pages.yml` deploys the dashboard and the latest results to GitHub Pages - only from `main`.
+* `update-proxies.yml` requires explicit scope and commits only projected aggregate statistics from eligible main runs. A non-publishing dry run uses disposable storage. See [hosted authorization](hosted-authorization.md).
+* `pages.yml` deploys only fixed dashboard assets and projected statistics from main. The aggregate view does not request sibling-project fallbacks or raw proxy lists.
 * `release.yml` builds release artifacts for version tags: reproducibility check, CycloneDX SBOM,
   `SHA256SUMS`, signed build provenance, and upload to the release (a draft is created when none
   exists). See [security.md](security.md#verifying-release-artifacts) for verification.
@@ -146,3 +144,5 @@ Structured JSON logs (`logging.format: json`) carry the same events with duratio
 Use `python main.py snapshot` once per read session. This prints the verified generation directory. Resolve **all** files for that session relative to the returned path, not by resolving the pointer separately for each file. `python main.py snapshot --previous` verifies and returns the previous active generation for recovery. Pass `--output` to either `publish` or `snapshot` when using a non-default root. Legacy flat files in an existing checkout are preserved, not updated. Migrate any old file consumers before switching writers. Never serve the entire output root over HTTP.
 
 A writer obtains a SQLite `BEGIN IMMEDIATE` lock, writes and flushes a reserved staging directory, checks the file set, sizes and SHA-256 digests, seals the directory, then commits the new pointer. Process death before commit leaves the old generation readable; death after commit leaves the complete new generation readable. Restarting publication repairs the reserved staging slot. Immutable directories, including sealed but unactivated ones, are never automatically removed: old readers may still be pinned. Monitor free disk space; for offline retention, first stop writers and readers, back up the complete store, and preserve the active and previous generations. Staging failure is not success. Use a local, operator-owned filesystem supporting SQLite locking and atomic rename, not independent network mounts. Directory fsync is used where the OS supports it. Process-kill tests are not a claim of certification for sudden hardware power loss or malicious local modification.
+
+The v2 runtime uses digest-pinned CPython on Alpine. See the [runtime finding inventory](container-findings.md) for all 47 previous HIGH findings, package dispositions and coverage limits.

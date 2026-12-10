@@ -109,3 +109,5 @@ ProxyHunter is meant for legitimate testing, research and education with public 
 to access private resources, bypass access controls or overload third-party infrastructure.
 
 **Publication boundary:** the output store is private and must be writable only by the service operator. Readers pin one verified generation. Local manifests detect accidental corruption, not tampering by someone with write access. Only projected aggregate statistics belong in public hosted artifacts.
+
+The v2 runtime uses digest-pinned CPython on Alpine. See the [runtime finding inventory](docs/container-findings.md) for all 47 previous HIGH findings, package dispositions and coverage limits.
