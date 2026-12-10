@@ -71,6 +71,21 @@ All notable changes to this project are documented here. The format follows
   private when they are no longer configured; previously such a source - for example one added while
   the application was rolled back to 1.0.0 - could be named in public attributions.
 
+### Supply chain
+
+- The Docker base image is pinned by digest (`python:3.13-slim`, Python 3.13.18 on Debian trixie;
+  Dependabot proposes updates) and carries OCI labels. Every image build is scanned with Trivy 0.77.0
+  (release binary verified against a pinned SHA-256): fixable CRITICAL vulnerabilities fail the
+  build, HIGH and CRITICAL findings are listed in the job summary, the full report and an image SBOM
+  are kept as artifacts.
+- New `release.yml` (tags and manual dry runs only, separate from pull-request workflows): wheel and
+  sdist built twice from clean trees with the hash-pinned build backend (`requirements-release.txt`)
+  and compared - the wheel must be bit-for-bit identical, the sdist must contain the same files and
+  contents; a CycloneDX 1.6 SBOM of the runtime dependencies; `SHA256SUMS`; a smoke test of the wheel;
+  signed SLSA build provenance (Sigstore, `gh attestation verify`); and, for pushed tags only, upload
+  to the existing release or a new **draft** release (assets are never replaced).
+- `pip-audit` also checks the release tool lock file.
+
 ### Removed (breaking since 2.0.0-rc.2)
 
 - `api.trusted_proxy_count` (introduced in rc.2): replace it with `api.trusted_proxies` - the

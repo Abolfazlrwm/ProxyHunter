@@ -1,0 +1,6 @@
+# Release tooling: build backend, build frontend and the SBOM generator (hash-pinned in
+# requirements-release.txt; regenerate with the command at the top of that file).
+build
+cyclonedx-bom
+setuptools
+wheel
