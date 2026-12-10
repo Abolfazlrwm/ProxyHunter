@@ -15,13 +15,13 @@ ProxyHunter Desktop یک برنامهٔ رایگان ویندوزی است. کا
 
 ### نسخهٔ قابل‌حمل (zip)
 
-۱. فایل `ProxyHunterDesktop-0.1.0-win64-portable.zip` را دانلود کنید.
+۱. آخرین فایل `ProxyHunterDesktop-<نسخه>-win64-portable.zip` را از صفحهٔ Releases دانلود کنید.
 ۲. (پیشنهادی) درستی فایل را بررسی کنید. در PowerShell بنویسید:
 
 </div>
 
 ```powershell
-Get-FileHash .\ProxyHunterDesktop-0.1.0-win64-portable.zip -Algorithm SHA256
+Get-FileHash .\ProxyHunterDesktop-<version>-win64-portable.zip -Algorithm SHA256
 ```
 
 <div dir="rtl">
@@ -33,7 +33,7 @@ Get-FileHash .\ProxyHunterDesktop-0.1.0-win64-portable.zip -Algorithm SHA256
 
 ### نسخهٔ نصبی (setup)
 
-فایل `ProxyHunterDesktop-0.1.0-win64-setup.exe` را اجرا کنید. نصب فقط برای کاربر فعلی انجام می‌شود، دسترسی مدیر (Administrator) نمی‌خواهد و میان‌بُری در منوی Start می‌سازد.
+فایل `ProxyHunterDesktop-<نسخه>-win64-setup.exe` را اجرا کنید. نصب فقط برای کاربر فعلی انجام می‌شود، دسترسی مدیر (Administrator) نمی‌خواهد و میان‌بُری در منوی Start می‌سازد.
 
 ### پیام «Windows protected your PC»
 
@@ -171,6 +171,9 @@ vless://11111111-2222-4333-8444-555555555555@127.0.0.1:10086?encryption=none&typ
 | همهٔ منابع خطا می‌دهند | اینترنت یا دسترسی به `raw.githubusercontent.com` را بررسی کنید |
 | دکمهٔ Start validation خاموش است | متن قرمز یا سبز صفحهٔ Validation را بخوانید: یا تنظیمات کامل نیست، یا هیچ کانفیگی در محدوده نیست |
 | تنظیمات خوانده نشد | فایل تنظیمات خراب بوده و با نام `preferences.json.invalid` کنار گذاشته شده؛ تنظیمات پیش‌فرض استفاده می‌شود |
+| «The local database could not be opened» | فایل پایگاه داده خراب شده است، مثلاً بعد از قطع برق. گزینهٔ **Move aside and start fresh** فایل خراب را با نام `proxyhunter.db.corrupt-تاریخ` کنار می‌گذارد (پاک نمی‌شود) و یک پایگاه دادهٔ خالی می‌سازد |
+| همه‌چیز را اشتباهی پاک کردم | دکمهٔ **Delete all stored configurations** نسخهٔ قبلی را با نام `proxyhunter.db.before-clear.bak` نگه می‌دارد. برای برگرداندن، برنامه را ببندید و آن فایل را به `proxyhunter.db` تغییر نام دهید |
+| «Every enabled source is paused» | منابعی که چند بار پشت‌سرهم خطا داده‌اند مدتی متوقف شده‌اند. اینترنت را بررسی کنید یا منابع دیگری را فعال کنید |
 | بررسی سلامت برنامه | `ProxyHunterDesktop.exe --self-test report.json`؛ بدون اینترنت اجرا می‌شود و کد خروج 0 یعنی همه‌چیز سالم است |
 
 ## ۸. محدودیت‌های نسخهٔ اول

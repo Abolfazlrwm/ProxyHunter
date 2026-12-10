@@ -48,8 +48,8 @@ Outputs:
 ### Installer
 
 ```powershell
-iscc /DAppVersion=0.1.0 packaging\windows\ProxyHunterDesktop.iss
-# -> dist\ProxyHunterDesktop-0.1.0-win64-setup.exe
+iscc /DAppVersion=0.1.1 packaging\windows\ProxyHunterDesktop.iss
+# -> dist\ProxyHunterDesktop-0.1.1-win64-setup.exe
 ```
 
 The installer installs per user to `%LOCALAPPDATA%\Programs\ProxyHunter Desktop` and needs no

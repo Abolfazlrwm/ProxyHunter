@@ -15,6 +15,6 @@ from __future__ import annotations
 APP_NAME = "ProxyHunter Desktop"
 APP_ID = "ProxyHunterDesktop"
 ORGANIZATION = "ProxyHunter"
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 __all__ = ["APP_ID", "APP_NAME", "ORGANIZATION", "__version__"]

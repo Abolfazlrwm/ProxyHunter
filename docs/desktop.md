@@ -5,7 +5,7 @@ configurations, stores them in a local SQLite database, searches and filters the
 them within a scope you authorize, and exports verified local files. It runs entirely on your
 computer: there are no accounts, no telemetry and no automatic uploads.
 
-> **Status:** first version (0.1.0), built on the unreleased ProxyHunter 2.0 core
+> **Status:** MVP preview (0.1.x), built on the unreleased ProxyHunter 2.0 core
 > (`2.0.0rc3`). See [MVP limitations](#mvp-limitations).
 
 - [Install](#install)
@@ -29,7 +29,7 @@ computer: there are no accounts, no telemetry and no automatic uploads.
 1. Download `ProxyHunterDesktop-<version>-win64-portable.zip`.
 2. Verify its checksum against `SHA256SUMS-desktop.txt` (optional but recommended):
    ```powershell
-   Get-FileHash .\ProxyHunterDesktop-0.1.0-win64-portable.zip -Algorithm SHA256
+   Get-FileHash .\ProxyHunterDesktop-<version>-win64-portable.zip -Algorithm SHA256
    ```
 3. Extract it, for example to `%LOCALAPPDATA%\Programs`.
 4. Double-click `ProxyHunterDesktop\ProxyHunterDesktop.exe`. To pin it, right-click the
@@ -256,6 +256,10 @@ Environment variables and `.env` files used by the CLI do **not** affect the des
 | Every source fails | Check your internet connection, or a proxy or firewall that blocks `raw.githubusercontent.com`. A source that keeps failing is paused automatically, with an exponential cooldown |
 | "Your settings file could not be read" | `preferences.json` was corrupted. It was renamed to `preferences.json.invalid` and defaults are used |
 | Database errors | Close the app, then rename `data\proxyhunter.db` to start fresh. Logs are in `%LOCALAPPDATA%\ProxyHunter Desktop\logs` |
+| "The local database could not be opened" | The database file is damaged, for example after a power loss. Choose **Move aside and start fresh**: the file is renamed to `proxyhunter.db.corrupt-<date>` and kept, and an empty database is created. Choose **Cancel** to change nothing |
+| Deleted all configurations by mistake | **Delete all stored configurations** keeps the previous database as `data\proxyhunter.db.before-clear.bak`. Close the app and rename the backup to `proxyhunter.db` to restore it. Only the most recent backup is kept |
+| "Every enabled source is paused" | Sources that fail repeatedly are paused, with the pause doubling each time (6 h up to 48 h). The Collect page shows the last error for each source. Check your connection or enable other sources |
+| "Task(s) from the previous session did not finish" | The app was closed forcibly or crashed during a task. The task is marked *interrupted* in Recent activity, and results stored before that point are kept |
 | Verify an installation | Run `ProxyHunterDesktop.exe --self-test report.json`. This runs offline, and exit code 0 means all checks passed |
 
 ## MVP limitations
