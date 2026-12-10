@@ -39,6 +39,14 @@ All notable changes to this project are documented here. The format follows
 - Rollback compatibility: the released 1.0.0 code reads and writes a database upgraded to schema 3,
   and 2.0 continues with that data afterwards (CI fetches the `v1.0.0` tag for these tests).
 
+- `tests/fixtures/protocol_links.json`: valid and invalid gRPC, XHTTP, uTLS-fingerprint, MTProto and
+  SOCKS5 links with the expected outcome - parse error (with category), parsed but structurally
+  invalid, or valid with the deepest level a check can reach and the fields a published link must
+  keep; plus endpoints the default policy refuses.
+- Xray-core interop: gRPC and XHTTP inbounds (VLESS and Trojan over TLS) - the check reaches exactly
+  the TLS level, a wrong UUID is indistinguishable there (documented limitation), a port without TLS
+  fails; serviceName, mode and `fp` survive the round trip.
+
 ### Performance
 
 - Persisting test results uses four batched statements per 500 results (state, history, one
@@ -101,6 +109,12 @@ All notable changes to this project are documented here. The format follows
   of the pinned base image (the newest official `python:3.13-slim`) found 0 CRITICAL and 56 HIGH
   Debian findings - fixes available for libc, OpenSSL and zstd - plus fixable HIGH findings in pip's
   vendored urllib3 and msgpack. For version tags the scan also fails on fixable HIGH findings.
+
+- VMess / VLESS / Trojan over WebSocket or HTTP-upgrade are checked end to end again when the link
+  carries a `headerType` (v2rayN `"type"`), which only applies to raw TCP and which clients ignore for
+  these transports. Links with `"type": "auto"` were verified at TCP / TLS level only: in the rc.2
+  dry run (Update proxies run 48436409086) 286 of 1 043 published "working" configurations - all
+  VMess over WS - were affected. Reproduced and verified against Xray-core.
 
 ### Removed (breaking since 2.0.0-rc.2)
 

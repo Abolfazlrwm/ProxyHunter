@@ -128,6 +128,40 @@ def build_config(ports: dict[str, int], certs: CertBundle) -> dict[str, Any]:
             ),
             inbound("socks", "socks", {"auth": "password", "accounts": [{"user": "u", "pass": "p"}]}),
             inbound("http", "http", {"accounts": [{"user": "u", "pass": "p"}]}),
+            # transports without a built-in client: verified up to the TLS handshake only
+            inbound(
+                "vless-grpc-tls",
+                "vless",
+                {"clients": [{"id": UUID}], "decryption": "none"},
+                {
+                    "network": "grpc",
+                    "security": "tls",
+                    "tlsSettings": tls(certs),
+                    "grpcSettings": {"serviceName": "grpcsvc"},
+                },
+            ),
+            inbound(
+                "vless-xhttp-tls",
+                "vless",
+                {"clients": [{"id": UUID}], "decryption": "none"},
+                {
+                    "network": "xhttp",
+                    "security": "tls",
+                    "tlsSettings": tls(certs),
+                    "xhttpSettings": {"path": "/xh"},
+                },
+            ),
+            inbound(
+                "trojan-grpc-tls",
+                "trojan",
+                {"clients": [{"password": "trojan-pw"}]},
+                {
+                    "network": "grpc",
+                    "security": "tls",
+                    "tlsSettings": tls(certs),
+                    "grpcSettings": {"serviceName": "tjgrpc"},
+                },
+            ),
         ],
         # Xray >= 26 blackholes private destinations by default ("finalRules"); the test
         # target listens on loopback, so allow exactly that address.
@@ -169,6 +203,9 @@ async def xray(tmp_path: Path, certs: CertBundle) -> AsyncIterator[dict[str, int
         "ss-chacha",
         "socks",
         "http",
+        "vless-grpc-tls",
+        "vless-xhttp-tls",
+        "trojan-grpc-tls",
     ]
     ports = {tag: free_port() for tag in tags}
     config_path = tmp_path / "xray.json"
@@ -231,6 +268,10 @@ async def test_clients_against_xray(
     working = {
         "vmess-tcp": vmess(xray["vmess-tcp"]),
         "vmess-ws": vmess(xray["vmess-ws"], net="ws", path="/vmws", host="ws.example"),
+        # headerType is meaningless for ws; v2rayN links often carry "auto" (was verified at TCP level only)
+        "vmess-ws-header-auto": vmess(
+            xray["vmess-ws"], net="ws", path="/vmws", host="ws.example", type="auto"
+        ),
         "vless-tcp": f"vless://{UUID}@127.0.0.1:{xray['vless-tcp']}?encryption=none&type=tcp",
         "vless-ws-tls": f"vless://{UUID}@127.0.0.1:{xray['vless-ws-tls']}?encryption=none&type=ws&path=%2Fvlws&{tls_params}",
         "vless-httpupgrade": f"vless://{UUID}@127.0.0.1:{xray['vless-httpupgrade']}?encryption=none&type=httpupgrade&path=%2Fhu",
@@ -263,3 +304,43 @@ async def test_wrong_credentials_rejected_by_xray(
     for name, uri in rejected.items():
         result = await run_check(settings, registry, uri)
         assert result.status is ProxyStatus.OFFLINE, (name, result)
+
+
+async def test_grpc_and_xhttp_are_verified_up_to_tls_only(
+    xray: dict[str, int], make_settings: SettingsFactory, registry: ProtocolRegistry, test_url: str
+) -> None:
+    """gRPC and XHTTP have no built-in client: the check ends after the TLS handshake.
+
+    Documents the limit of that level: a wrong UUID is indistinguishable from a valid one,
+    a port without TLS is not. Links keep serviceName, mode and the uTLS fingerprint (fp),
+    which the checker itself does not emulate (Python's TLS stack sends its own ClientHello).
+    """
+    settings = make_settings(testing={"test_url": test_url})
+    tls_params = "security=tls&sni=localhost&allowInsecure=1"
+    reached_tls = {
+        "vless-grpc": f"vless://{UUID}@127.0.0.1:{xray['vless-grpc-tls']}?encryption=none&type=grpc"
+        f"&serviceName=grpcsvc&mode=gun&fp=chrome&{tls_params}",
+        "vless-xhttp": f"vless://{UUID}@127.0.0.1:{xray['vless-xhttp-tls']}?encryption=none&type=xhttp"
+        f"&path=%2Fxh&mode=auto&fp=firefox&{tls_params}",
+        "trojan-grpc": f"trojan://trojan-pw@127.0.0.1:{xray['trojan-grpc-tls']}?type=grpc&serviceName=tjgrpc"
+        f"&{tls_params}",
+        "vless-grpc-wrong-uuid": f"vless://{WRONG_UUID}@127.0.0.1:{xray['vless-grpc-tls']}?encryption=none"
+        f"&type=grpc&serviceName=grpcsvc&{tls_params}",
+    }
+    for name, uri in reached_tls.items():
+        config = registry.parse(uri)
+        again = registry.parse(registry.to_uri(config))
+        assert (again.service_name, again.extra, again.fingerprint) == (
+            config.service_name,
+            config.extra,
+            config.fingerprint,
+        ), name
+        result = await run_check(settings, registry, uri)
+        assert result.status is ProxyStatus.WORKING, (name, result)
+        assert result.level is ValidationLevel.TLS, (name, result)  # never claimed as protocol level
+
+    plain_port = (
+        f"vless://{UUID}@127.0.0.1:{xray['vless-tcp']}?encryption=none&type=grpc&serviceName=x&{tls_params}"
+    )
+    result = await run_check(settings, registry, plain_port)
+    assert result.status is ProxyStatus.OFFLINE and result.level is not ValidationLevel.TLS

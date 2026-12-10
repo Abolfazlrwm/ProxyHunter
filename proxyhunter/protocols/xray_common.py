@@ -176,7 +176,9 @@ def streaming_capability(config: ProxyConfig, *, label: str) -> CapabilityInfo:
     if config.security == "reality":
         return CapabilityInfo(Capability.TLS, "REALITY is verified up to the TLS handshake")
     supported_network = config.network in {"tcp", "ws", "httpupgrade"}
-    supported_header = config.header_type in (None, "", "none")
+    # headerType (HTTP obfuscation) only applies to raw TCP; clients ignore it for ws and
+    # httpupgrade, where generators often leave values such as "auto" in v2rayN links.
+    supported_header = config.network != "tcp" or config.header_type in (None, "", "none")
     if supported_network and supported_header and config.security in {"tls", "none"}:
         return CapabilityInfo(Capability.FULL)
     reason = f"{label} over {config.network} is verified up to the transport layer"
