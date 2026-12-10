@@ -16,12 +16,20 @@
 [![Release](https://img.shields.io/github/v/release/Abolfazlrwm/ProxyHunter?sort=semver)](https://github.com/Abolfazlrwm/ProxyHunter/releases)
 [![Ruff](https://img.shields.io/badge/lint-ruff-261230)](https://docs.astral.sh/ruff/)
 [![mypy](https://img.shields.io/badge/types-mypy-2a6db2)](https://mypy-lang.org/)
+[![Desktop](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/desktop.yml/badge.svg)](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/desktop.yml)
+[![Windows](https://img.shields.io/badge/desktop-Windows%2010%20%7C%2011-0078D4?logo=windows&logoColor=white)](docs/desktop.md)
 
 [Live dashboard](https://abolfazlrwm.github.io/ProxyHunter/) · [Subscription](https://raw.githubusercontent.com/Abolfazlrwm/ProxyHunter/main/results/subscription.txt) ·
 [Telegram proxies](https://raw.githubusercontent.com/Abolfazlrwm/ProxyHunter/main/results/telegram-proxies.txt) · [Quick start](#quick-start) · [API](#rest-api) ·
-[Security](#security-and-privacy)
+[Security](#security-and-privacy) · **[Desktop app](#desktop-application-windows)**
 
 </div>
+
+> [!TIP]
+> **New: ProxyHunter Desktop 0.1.0 (MVP preview) for Windows.** Collect, browse, validate and
+> export configurations in a native app. No Python is needed.
+> **[Download from Releases](https://github.com/Abolfazlrwm/ProxyHunter/releases?q=desktop&expanded=true)** ·
+> [User guide](docs/desktop.md) · [راهنمای فارسی](docs/fa/desktop.md)
 
 ProxyHunter discovers publicly shared proxy and VPN configurations, **proves** that they work with
 real protocol handshakes, scores their quality over time and publishes only verified results as plain
@@ -297,17 +305,41 @@ Tested 9/9 configs in 2.05s: 8 working, 1 offline, 0 invalid, 0 untestable
 
 ## Desktop application (Windows)
 
-**ProxyHunter Desktop** is a native Windows app (PySide6) for the same core. It covers collection,
-local import, a searchable proxy table, scoped validation and verified local exports, with no
-command line. It ships as a self-contained build, so no Python installation is needed.
+<p align="center">
+  <img src="docs/images/desktop-dashboard-light.png" width="860" alt="ProxyHunter Desktop dashboard (light theme)">
+</p>
 
-- User guide, installation and limitations: [docs/desktop.md](docs/desktop.md)
-- Build instructions: [docs/desktop-build.md](docs/desktop-build.md)
-- راهنمای فارسی: [docs/fa/desktop.md](docs/fa/desktop.md)
-- From source: `pip install -e ".[desktop]"`, then `proxyhunter-desktop`
+**ProxyHunter Desktop** is a native Windows app (PySide6) built on the same core: collection,
+local import, a searchable proxy table, honest validation and verified local exports, with no
+command line and no Python installation. Everything runs on your computer. There are no accounts,
+no telemetry and no uploads.
 
-Active validation in the desktop app is **disabled until you authorize a scope** of endpoints
-and an HTTPS test URL. Only end-to-end protocol evidence is shown as *verified*.
+| | |
+|---|---|
+| **Dashboard** | Live totals, protocol donut chart, status breakdown, recent activity, one-click actions |
+| **Collect** | Bundled public sources with per-source progress and cancellation, or import your own file (text, Base64, Clash, sing-box, JSON) |
+| **Proxies** | Paged, searchable and sortable table; verification level, latency, score breakdown and history. Credentials are never shown |
+| **Validation** | Only end-to-end evidence counts as *Verified*. Fail-closed authorized scope, plus a free **local lab mode** for your own servers |
+| **Export** | Credential-free JSON, CSV and TXT metadata; share links and subscriptions only with explicit consent. Every file is re-read and verified |
+| **Quality of life** | Light and dark themes, menus and shortcuts (F1, F5, Ctrl+F, Ctrl+1 to Ctrl+7), toasts, welcome screen, redacted logs, offline `--self-test` |
+
+<p align="center">
+  <img src="docs/images/desktop-proxies-dark.png" width="425" alt="Proxy table (dark theme)">
+  <img src="docs/images/desktop-export-light.png" width="425" alt="Verified exports">
+</p>
+
+<sub>The screenshots show real data: 22,227 configurations collected from the bundled public
+sources. The three *verified* entries are local SOCKS5 test servers checked with the local lab mode.</sub>
+
+**Get it:**
+[Releases](https://github.com/Abolfazlrwm/ProxyHunter/releases?q=desktop&expanded=true) (installer or portable zip,
+with SHA-256 checksums and signed build provenance) ·
+[User guide](docs/desktop.md) ·
+[راهنمای فارسی](docs/fa/desktop.md) ·
+[Build from source](docs/desktop-build.md) ·
+[Roadmap](docs/desktop-roadmap.md)
+
+From source: `pip install -e ".[desktop]"`, then `proxyhunter-desktop`.
 
 ## CLI reference
 

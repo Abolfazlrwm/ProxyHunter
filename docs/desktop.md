@@ -15,7 +15,10 @@ computer: there are no accounts, no telemetry and no automatic uploads.
 - [Troubleshooting](#troubleshooting)
 - [MVP limitations](#mvp-limitations)
 - [Building from source](desktop-build.md)
+- [Roadmap](desktop-roadmap.md)
 - [راهنمای فارسی (Persian guide)](fa/desktop.md)
+
+![Dashboard](images/desktop-dashboard-light.png)
 
 ## Install
 
@@ -182,6 +185,24 @@ Exports go to a local folder. The default is `Documents\ProxyHunter Exports`.
 Every file is written atomically and then **re-read and verified**: record counts and structure are
 checked, every share link must still parse, and metadata exports must not contain share links. Only
 then does the app report success. Nothing is uploaded.
+
+### Menus and shortcuts
+
+| Shortcut | Action |
+|----------|--------|
+| Ctrl+1 to Ctrl+7 | Go to Dashboard, Collect, Proxies, Validation, Export, Settings or About |
+| Ctrl+F | Search configurations |
+| F5 | Refresh |
+| Ctrl+I | Import a file |
+| Ctrl+E | Export |
+| Ctrl+R / Ctrl+T | Start collection / start validation |
+| Ctrl+. | Cancel the running task |
+| F1 | Open this guide |
+| Ctrl+Q | Quit |
+
+The **Help** menu links to the guides, the issue tracker ("Report a problem"), the releases page
+("Check for updates") and the security policy. These open in your browser; the app itself never
+contacts these sites.
 
 ### Settings
 

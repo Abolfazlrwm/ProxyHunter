@@ -19,6 +19,13 @@ All notable changes to this project are documented here. The format follows
   loopback literals `127.0.0.1` and `::1` are tested, and only configurations imported from local
   files qualify. Public collection never gets the loopback exemption.
 - Persian user guide: [docs/fa/desktop.md](docs/fa/desktop.md).
+- Desktop polish:
+  - gradient dashboard header with quick actions, a protocol donut chart and a status breakdown bar;
+  - line icons in the navigation, menus and keyboard shortcuts;
+  - non-blocking toast notifications, a first-run welcome screen, and a database size indicator in the status bar.
+- Desktop release pipeline: a `desktop-vX.Y.Z` tag builds and self-tests the Windows packages,
+  records signed build provenance, and creates a draft pre-release. Also added: a desktop issue
+  template, a [roadmap](docs/desktop-roadmap.md) and real product screenshots.
 - Windows packaging: PyInstaller spec, Inno Setup script, `scripts/build_desktop.py` (build, frozen
   self-test, zip, checksums), hash-pinned `requirements-desktop.txt`, and the
   `.github/workflows/desktop.yml` CI job (tests, coverage gate, package, installer, installed self-test).

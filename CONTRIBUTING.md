@@ -42,6 +42,24 @@ pytest
 Property-based tests (Hypothesis) run 100 examples per property; `HYPOTHESIS_PROFILE=thorough pytest
 tests/unit/test_properties.py` runs 2,000.
 
+### Desktop app (Windows)
+
+```powershell
+py -3.13 -m venv .venv-desktop
+.\.venv-desktop\Scripts\Activate.ps1
+python -m pip install --require-hashes -r requirements-desktop.txt
+python -m pip install --no-deps -e .
+proxyhunter-desktop                                  # run from source
+python -m pytest tests/desktop                       # Qt tests run offscreen
+python scripts/build_desktop.py                      # package + frozen self-test
+```
+
+Keep Qt out of `proxyhunter/desktop/service.py`, `scope.py`, `exporter.py` and `preferences.py`,
+so they stay testable without PySide6. Long operations must run through `jobs.Job`, never on the
+GUI thread. Always render untrusted text as plain text. See [docs/desktop-build.md](docs/desktop-build.md).
+Desktop releases use `desktop-vX.Y.Z` tags, which must match `proxyhunter.desktop.__version__`, plus
+release notes in `docs/releases/desktop-vX.Y.Z.md`.
+
 ## Project layout
 
 | Package | Responsibility |
