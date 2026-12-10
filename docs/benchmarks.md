@@ -92,3 +92,33 @@ PostgreSQL 16 and 17 in CI).
   dry run took 136 s for 3 000 configurations
   ([48436409086](https://github.com/Abolfazlrwm/ProxyHunter/actions/runs/48436409086)).
 * Validation against the local proxy measures the engine only; it says nothing about real proxies.
+
+## Operational readiness measurements (2026-12-10)
+
+Repeated the original deterministic workload on Windows 11 build 26300, Intel i5-1235U (12 logical CPUs), CPython 3.13.5 and SQLite 3.49.1. Each pair used identical inputs, 20,000 configurations, 400 loopback checks at concurrency 64, fresh processes with warm-up and five alternating rounds. Values are medians; other machine activity was not controlled. They are not internet throughput or sustained-production measurements.
+
+### Reproduction of the earlier comparison
+
+| Stage | `v1.0.0` | `94b79d7` | Change |
+| --- | ---: | ---: | ---: |
+| extract 20000 links | 2.604 s | 2.046 s | -21 % |
+| de-duplicate | 0.848 s | 0.948 s | +12 % |
+| store (insert) | 11.218 s | 8.443 s | -25 % |
+| store (update) | 5.212 s | 5.656 s | +9 % |
+| persist test results + scoring | 10.342 s | 6.708 s | -35 % |
+| publish all files | 7.040 s | 9.104 s | +29 % |
+| validate 400 configs (local SOCKS5, concurrency 64) | 2.564 s | 2.636 s | +3 % |
+
+### Paired generation-store and encoding change
+
+| Stage | `94b79d7` | `7f4a943` | Change |
+| --- | ---: | ---: | ---: |
+| extract 20000 links | 1.572 s | 0.842 s | -46 % |
+| de-duplicate | 0.665 s | 0.316 s | -53 % |
+| store (insert) | 5.400 s | 5.449 s | +1 % |
+| store (update) | 3.397 s | 3.496 s | +3 % |
+| persist test results + scoring | 4.689 s | 3.962 s | -16 % |
+| publish all files | 5.869 s | 5.611 s | -4 % |
+| validate 400 configs (local SOCKS5, concurrency 64) | 1.866 s | 1.885 s | +1 % |
+
+The signs of the original regressions reproduced, not the exact percentages. In the direct v2 comparison, deduplication fell from 0.665 to 0.316 s; publishing, including on-disk verification, from 5.869 to 5.611 s. The small publishing delta is within plausible machine variation; do not claim that all publishing overhead has been eliminated. Persistence is not newly optimized in this patch. Source-level work removed repeated JSON encoder creation, redundant canonical UUID parsing and a duplicate textual copy of every publication. Regression tests check fingerprint and query-string byte compatibility.
