@@ -26,7 +26,7 @@ sequenceDiagram
     CLI->>PUB: publish()
     DB-->>PUB: publishable configs (policy, public attribution only)
     PUB->>PUB: render all files in memory → validate the whole set
-    PUB->>PUB: atomic writes to results/ + manifest.json (SHA-256)
+    PUB->>PUB: stage every file (fsync) → replace all, manifest.json (SHA-256) last
 ```
 
 ## Deployment
@@ -134,6 +134,33 @@ databases are copied to `<db>.schema-vN.bak` first. Upgrades are tested against
 v1.0.0 and v2.0.0-rc.1 code (`scripts/generate_schema_fixture.py`), and - in the PostgreSQL CI jobs -
 against a database created by v1.0.0 on PostgreSQL; the tests also check that an upgraded database
 has exactly the schema of a fresh installation.
+
+Details, recovery and rollback: [database-migrations.md](database-migrations.md).
+
+## Publishing
+
+`core/publisher.py` renders every output in memory from one database snapshot, validates the whole
+set (each link re-parsed, protocol per file, duplicates, attribution, counts, no private source)
+and only then writes. Writing is all-or-nothing as far as the file system allows: every file is
+written and `fsync`ed as a temporary file next to its target; only when all are staged are they
+renamed into place (`os.replace`, atomic per file), `manifest.json` last. A failure while staging
+removes the temporary files and leaves every previous output intact. Working outputs contain only
+configurations whose last check reached `publishing.min_validation_level`
+([protocol support](protocol-support.md)).
+
+## Observability
+
+`/api/v1/health` (liveness), `/api/v1/ready` (database reachable and schema current) and the
+optional Prometheus endpoint `/metrics` (`api/metrics.py`, no client library). Metrics are derived
+from the public statistics document, the `runs` table and per-process counters, so they cannot
+expose more than the published statistics; see [deployment.md](deployment.md#monitoring).
+
+## Performance
+
+Persisting results uses four batched statements per 500 results, new proxies are inserted in
+batches (insert sentinel), and listings build views from two Core queries.
+`tests/integration/test_large_dataset.py` fails if the number of SQL statements grows with the
+number of proxies; timings are in [benchmarks.md](benchmarks.md).
 
 ## Concurrency and limits
 

@@ -60,3 +60,10 @@ on the dashboard). Categories contain no input data:
 | published lists are empty after a long backlog | ensure `testing.working_retest_share` > 0 so working configurations keep being re-verified |
 | "Results freshness" workflow fails | the scheduled `Update proxies` workflow did not run recently; run it manually from the Actions tab |
 | `database is locked` with SQLite | only one writer at a time: do not run several pipelines against the same file |
+| a configuration is in `all-configs.txt` but not in the working lists | its last check stopped below `publishing.min_validation_level` (default `tls`) - for example Shadowsocks 2022 or a plugin, which are only checked with a TCP connect; see [protocol support](protocol-support.md) |
+| `validation_level: "tls"` for REALITY / gRPC / XHTTP / Vision configurations | expected: there is no built-in client for these, the check ends after the TLS handshake; `publishing.min_validation_level: protocol` publishes end-to-end verified configurations only |
+| `/api/v1/ready` answers `503` | `reason` says why: the database is unreachable, or its schema is older than the code (`python main.py migrate`) |
+| publishing failed with an I/O error | the previous result files are unchanged (all files are staged before any is replaced); fix the cause (disk space, permissions) and publish again |
+| `manifest.json` checksums do not match a file | a publish was interrupted while the files were being moved into place (rare); the next successful publish repairs the directory |
+| `/metrics` answers `404` | metrics are off by default: `api.enable_metrics: true` |
+| `api.trusted_proxy_count` rejected at start-up | replaced in rc.3 by `api.trusted_proxies` (the addresses of your reverse proxies); see [deployment](deployment.md#behind-a-reverse-proxy) |
