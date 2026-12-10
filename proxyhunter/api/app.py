@@ -559,6 +559,7 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
         """Latest collection, validation and publication runs."""
         counts = repository.count_by_status()
         totals = {state.value: int(counts.get(state.value, 0)) for state in ProxyStatus}
+        totals["reachable"] = int(counts.get("reachable", 0))
         totals["discovered"] = sum(totals.values())
         return StatusOut(
             version=__version__,

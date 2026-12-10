@@ -110,3 +110,5 @@ the subscription and the API:
 Configurations below the minimum stay in `all-configs.txt`. Of the 1 043 configurations the rc.2
 dry run published as working, the current checks can verify 791 end to end, 219 up to TLS and 33
 only with a TCP connect.
+
+Hosted runs use a narrower profile than controlled local interoperability tests: MTProto data-center probes and throughput tests are disabled. Generic SOCKS5 is not marked Telegram-verified. Public aggregate `working` requires the protocol level; `reachable` counts successful partial checks. Historical run-success ratios describe checks of their recorded depth, not anonymity or end-to-end certification.

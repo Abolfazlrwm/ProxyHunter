@@ -371,7 +371,7 @@ class ProxyRepository:
                 select(
                     ProxySourceLink.source_id,
                     func.count(ProxySourceLink.proxy_id),
-                    func.sum(case((ProxyRecord.status == ProxyStatus.WORKING.value, 1), else_=0)),
+                    func.sum(case((self._verified_working(), 1), else_=0)),
                 )
                 .join(ProxyRecord, ProxyRecord.id == ProxySourceLink.proxy_id)
                 .group_by(ProxySourceLink.source_id)
@@ -1061,22 +1061,51 @@ class ProxyRepository:
             ).all()
             return self._view(records[0]) if len(records) == 1 else None
 
+    @staticmethod
+    def _verified_working(*, telegram: bool = False) -> ColumnElement[bool]:
+        full = and_(
+            ProxyRecord.status == ProxyStatus.WORKING.value,
+            ProxyRecord.validation_level == ValidationLevel.PROTOCOL.value,
+        )
+        if telegram:
+            return and_(
+                full,
+                or_(
+                    ProxyRecord.protocol == Protocol.MTPROTO.value,
+                    ProxyRecord.telegram_verified_at >= ProxyRecord.last_success_at,
+                ),
+            )
+        return full
+
     def count_by_status(self) -> dict[str, int]:
-        """Number of proxies per status."""
+        """Public totals: a shallow successful check is reachable, not verified working."""
+        status = case(
+            (
+                and_(
+                    ProxyRecord.status == ProxyStatus.WORKING.value,
+                    or_(
+                        ProxyRecord.validation_level.is_(None),
+                        ProxyRecord.validation_level != ValidationLevel.PROTOCOL.value,
+                    ),
+                ),
+                "reachable",
+            ),
+            else_=ProxyRecord.status,
+        )
         with self.db.session() as session:
             rows = session.execute(
-                select(ProxyRecord.status, func.count()).group_by(ProxyRecord.status)
+                select(status.label("public_status"), func.count()).group_by("public_status")
             ).all()
-        return {str(status): int(count) for status, count in rows}
+        return {str(key): int(count) for key, count in rows}
 
     def protocol_breakdown(self, *, telegram_only: bool = False) -> list[dict[str, Any]]:
         """Totals, working counts and average latency per protocol."""
-        working = ProxyStatus.WORKING.value
+        working = self._verified_working(telegram=telegram_only)
         stmt = select(
             ProxyRecord.protocol,
             func.count(),
-            func.sum(case((ProxyRecord.status == working, 1), else_=0)),
-            func.avg(case((ProxyRecord.status == working, ProxyRecord.latency_ms), else_=None)),
+            func.sum(case((working, 1), else_=0)),
+            func.avg(case((working, ProxyRecord.latency_ms), else_=None)),
         ).group_by(ProxyRecord.protocol)
         if telegram_only:
             stmt = stmt.where(ProxyRecord.is_telegram.is_(True))
@@ -1097,7 +1126,7 @@ class ProxyRepository:
         with self.db.session() as session:
             rows = session.execute(
                 select(ProxyRecord.quality_category, func.count())
-                .where(ProxyRecord.status == ProxyStatus.WORKING.value)
+                .where(self._verified_working())
                 .group_by(ProxyRecord.quality_category)
             ).all()
         return {str(category): int(count) for category, count in rows}
@@ -1105,7 +1134,7 @@ class ProxyRepository:
     def working_latencies(self, *, telegram_only: bool = False) -> list[float]:
         """Latencies of all working proxies."""
         stmt = select(ProxyRecord.latency_ms).where(
-            ProxyRecord.status == ProxyStatus.WORKING.value, ProxyRecord.latency_ms.is_not(None)
+            self._verified_working(telegram=telegram_only), ProxyRecord.latency_ms.is_not(None)
         )
         if telegram_only:
             stmt = stmt.where(ProxyRecord.is_telegram.is_(True))

@@ -473,6 +473,9 @@ def test_working_outputs_require_a_minimum_verification_level(
     Publisher(settings, repo, registry).publish()
     out = current_generation(Path(settings.publishing.output_dir))
     working = "\n".join(read(out / "working-configs.txt"))
+    stats = json.loads((out / "statistics.json").read_text(encoding="utf-8"))
+    assert stats["totals"]["working"] == 1 and stats["totals"]["reachable"] == 2
+    assert sum(row["working"] for row in stats["protocols"]) == 1
     partial = json.loads((out / "reachability.json").read_text(encoding="utf-8"))["configs"]
     assert all(set(row) == {"id", "protocol", "validation_level", "last_checked_at"} for row in partial)
     assert {row["validation_level"] for row in partial} == {
