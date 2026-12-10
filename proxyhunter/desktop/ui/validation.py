@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -99,6 +101,26 @@ class ValidationPage(QWidget):
         self.stop_button.clicked.connect(self.stop_requested)
         self.settings_button.clicked.connect(self.open_settings_requested)
         self._can_start = False
+        self.has_result = False
+
+    def show_last(self, details: dict[str, Any] | None) -> None:
+        """Show the stored summary of the most recent finished validation (after a restart)."""
+        if not details or "tested" not in details:
+            return
+        summary = TestSummary(
+            selected=int(details.get("selected", 0)),
+            tested=int(details.get("tested", 0)),
+            working=int(details.get("working", 0)),
+            reachable=int(details.get("reachable", 0)),
+            verification_levels=dict(details.get("verification_levels") or {}),
+            offline=int(details.get("offline", 0)),
+            invalid=int(details.get("invalid", 0)),
+            untestable=int(details.get("untestable", 0)),
+            duration_s=float(details.get("duration_s", 0.0)),
+            failures=dict(details.get("failures") or {}),
+        )
+        self.finish("Last validation:", summary)
+        self.progress.setFormat("Idle")
 
     def set_scope_state(self, plan: ValidationPlan | None, error: str | None) -> None:
         if error is not None or plan is None:
@@ -151,6 +173,8 @@ class ValidationPage(QWidget):
         self.progress.setValue(finished)
 
     def finish(self, message: str, summary: TestSummary | None = None) -> None:
+        if summary is not None:
+            self.has_result = True
         self.progress.setFormat("Done" if summary is not None else "Idle")
         if summary is None:
             self.result.setText(message)

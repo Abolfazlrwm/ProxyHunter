@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QPushButton,
+    QScrollArea,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -28,6 +29,7 @@ STATUS_COLORS = {
     "offline": "#dc2626",
     "invalid": "#9333ea",
     "expired": "#a16207",
+    "untestable": "#0e7490",
 }
 
 
@@ -49,7 +51,16 @@ class DashboardPage(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        layout = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        self.scroll_area = QScrollArea()
+        self.scroll_area.setWidgetResizable(True)
+        self.scroll_area.setFrameShape(QFrame.Shape.NoFrame)
+        content = QWidget()
+        self.scroll_area.setWidget(content)
+        outer.addWidget(self.scroll_area)
+        # Below the minimum size the page scrolls instead of clipping numbers and charts.
+        layout = QVBoxLayout(content)
         layout.setContentsMargins(24, 20, 24, 16)
         layout.setSpacing(12)
 
@@ -63,6 +74,7 @@ class DashboardPage(QWidget):
         self.hero_sub = QLabel("Live figures from the local ProxyHunter database on this computer.")
         self.hero_sub.setObjectName("HeroSub")
         self.hero_sub.setTextFormat(Qt.TextFormat.PlainText)
+        self.hero_sub.setWordWrap(True)
         text.addWidget(title)
         text.addWidget(self.hero_sub)
         hero_layout.addLayout(text, 1)
@@ -70,6 +82,10 @@ class DashboardPage(QWidget):
         self.import_button = QPushButton("Import file\u2026")
         self.export_button = QPushButton("Export verified")
         self.refresh_button = QPushButton("Refresh")
+        self.collect_button.setToolTip("Fetch the enabled public sources now (Ctrl+R)")
+        self.import_button.setToolTip("Import share links from a local file (Ctrl+I)")
+        self.export_button.setToolTip("Export configurations verified end-to-end (Ctrl+E)")
+        self.refresh_button.setToolTip("Reload figures from the local database (F5)")
         for button in (self.collect_button, self.import_button, self.export_button, self.refresh_button):
             button.setObjectName("HeroButton")
             button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -93,6 +109,7 @@ class DashboardPage(QWidget):
         for index, card in enumerate(
             (self.total, self.verified, self.reachable, self.pending, self.failed, self.latency)
         ):
+            card.setMinimumHeight(98)
             grid.addWidget(card, index // 3, index % 3)
         layout.addLayout(grid)
 
@@ -139,6 +156,9 @@ class DashboardPage(QWidget):
         runs_layout.addWidget(self.runs)
         right.addWidget(status_card)
         right.addWidget(runs_card, 1)
+        protocols_card.setMinimumHeight(260)
+        status_card.setMinimumHeight(118)
+        runs_card.setMinimumHeight(170)
         lower.addWidget(protocols_card, 3)
         lower.addLayout(right, 2)
         layout.addLayout(lower, 1)
@@ -200,6 +220,7 @@ class DashboardPage(QWidget):
                 Slice("Offline", data.offline, STATUS_COLORS["offline"]),
                 Slice("Invalid", data.invalid, STATUS_COLORS["invalid"]),
                 Slice("Expired", data.expired, STATUS_COLORS["expired"]),
+                Slice("Untestable", data.untestable, STATUS_COLORS["untestable"]),
             ]
         )
 
