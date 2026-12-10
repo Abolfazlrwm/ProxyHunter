@@ -109,7 +109,11 @@ through a pipeline:
 ## Supported protocols and verification depth
 
 Every check runs against the **validated IP** of the proxy only. *Protocol* level means a complete
-request travelled through the proxy and the expected answer came back.
+request travelled through the proxy and the expected answer came back. Configurations are published
+as *working* only when their check reached at least the TLS handshake
+(`publishing.min_validation_level`); the level is recorded in `working-configs.json`. Details,
+including what gRPC, XHTTP, REALITY and uTLS fingerprints mean for verification:
+[docs/protocol-support.md](docs/protocol-support.md).
 
 | Protocol | Accepted formats | Verified at protocol level | Verified partially |
 | --- | --- | --- | --- |
@@ -428,12 +432,14 @@ sources:
 
 | Workflow | Trigger | What it does |
 | --- | --- | --- |
-| [CI](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/ci.yml) | push (`main`, `develop`) / pull request | Ruff lint + format check, mypy, actionlint, `pip-audit` on both lock files, dependency review (PRs), pytest on Linux (3.12, 3.13) and Windows (3.13) with a coverage gate and JUnit/coverage reports, the database tests on PostgreSQL 16 and 17 (including an upgrade of a v1.0.0 database), Xray-core interoperability tests |
+| [CI](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/ci.yml) | push (`main`, `develop`) / pull request | Ruff lint + format check, mypy, actionlint, `pip-audit` on the runtime, development and release lock files, dependency review (PRs), pytest on Linux (3.12, 3.13) and Windows (3.13) with a coverage gate, headless-browser dashboard tests and JUnit/coverage reports, the database tests on PostgreSQL 16 and 17 (including upgrades of and rollback to the released v1.0.0 code), Xray-core interoperability tests |
 | [CodeQL](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/codeql.yml) | push / pull request / weekly | static analysis of Python, the dashboard JavaScript and the workflows |
 | [Update proxies](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/update-proxies.yml) | every 6 hours (full), every 6 hours offset by 3 h (validation only), manual | migrate → collect → validate/test → deduplicate/score → publish → statistics → commit `results/` when changed; manual runs can be dry runs (`publish: false`) |
 | [Results freshness](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/freshness.yml) | twice a day, manual | fails (and notifies) when the published results are older than `PROXYHUNTER_MAX_RESULTS_AGE_HOURS` (18) |
-| [Docker](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/docker.yml) | Docker-related changes, tags, manual | build, CLI smoke tests, hardened container start, health check, API probes; optional GHCR publish |
+| [Docker](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/docker.yml) | Docker-related changes, tags, manual | build, Trivy vulnerability scan (fails on fixable critical findings; high too for tags) with image SBOM, CLI smoke tests, hardened container start, health check, API probes; optional GHCR publish |
+| [Release artifacts](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/release.yml) | version tags, manual dry run, PRs changing release tooling (build only) | wheel + sdist built twice and compared (reproducibility), CycloneDX SBOM, `SHA256SUMS`, wheel smoke test, signed build provenance; for tags: upload to the release or create a **draft** |
 | [Pages](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/pages.yml) | after each update on `main`, dashboard changes, manual | deploys the dashboard and public results to <https://abolfazlrwm.github.io/ProxyHunter/> |
+| [Benchmarks](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/benchmarks.yml) | changes on `develop`, manual | CPU-bound stages against a baseline version on the same runner ([results](docs/benchmarks.md)) |
 
 Security design of the workflows:
 
@@ -471,7 +477,8 @@ policy and never name private sources. **Share links are omitted by default**
 
 | Method & path | Description |
 | --- | --- |
-| `GET /api/v1/health` | service + database status, last collection/test timestamps |
+| `GET /api/v1/health` | liveness: service + database status, last collection/test timestamps |
+| `GET /api/v1/ready` | readiness: `200` when the database answers and its schema is current, else `503` |
 | `GET /api/v1/status` | schema version, totals, latest collection / validation / publication runs |
 | `GET /api/v1/stats` | full statistics document (same as `results/statistics.json`, incl. failure kinds) |
 | `GET /api/v1/configs` | published configurations (working, plus untested when allowed) |
@@ -482,6 +489,9 @@ policy and never name private sources. **Share links are omitted by default**
 | `GET /api/v1/proxies/{id}/history` | recent tests of one configuration |
 | `GET /api/v1/sources` | source reliability statistics (public sources), pauses of failing sources and rejected links per category |
 | `GET /api/v1/history?days=30` | daily test aggregates |
+
+Prometheus metrics (aggregates only, no links or secrets) are available at `/metrics` with
+`api.enable_metrics: true` - see [monitoring](docs/deployment.md#monitoring).
 
 Common query parameters: `page` (1-based), `page_size` (≤ `api.max_page_size`), `protocol`
 (repeatable), `category` (`excellent|good|average|poor`), `min_score`, `max_latency_ms`, `source`,
@@ -627,7 +637,13 @@ Full policy and private reporting: [SECURITY.md](SECURITY.md) - report vulnerabi
 * **Data minimisation** - no raw source documents, HTTP headers, tokens or resolved addresses are stored;
   `.env`, databases and private source files are git-ignored.
 * **Supply chain** - hash-pinned lock files, SHA-pinned actions, Dependabot, `pip-audit` in CI, secret
-  scanning with push protection, plugins disabled by default.
+  scanning with push protection, plugins disabled by default; digest-pinned container base image
+  scanned with Trivy; release artifacts with a reproducibility check, CycloneDX SBOM, `SHA256SUMS`
+  and signed build provenance ([verification](docs/security.md#verifying-release-artifacts)).
+* **Reverse proxies** - `X-Forwarded-For` is honoured only from the addresses in
+  `api.trusted_proxies` ([deployment](docs/deployment.md#behind-a-reverse-proxy)).
+* **Public proxies are untrusted** - a working status is not evidence of privacy or safety; their
+  operators can read and modify unencrypted traffic ([risks](docs/security.md#risks-of-public-proxies)).
 
 ## Troubleshooting
 
@@ -653,7 +669,12 @@ Full policy and private reporting: [SECURITY.md](SECURITY.md) - report vulnerabi
 | Command line | [docs/cli.md](docs/cli.md) |
 | REST API | [docs/api.md](docs/api.md) |
 | Configuration reference | [docs/configuration.md](docs/configuration.md) |
-| Architecture, migrations, scoring | [docs/architecture.md](docs/architecture.md) |
+| Architecture, publishing, scoring | [docs/architecture.md](docs/architecture.md) |
+| Protocol support and verification depth | [docs/protocol-support.md](docs/protocol-support.md) |
+| Deployment, reverse proxy, health checks, monitoring | [docs/deployment.md](docs/deployment.md) |
+| Database migrations, backups and rollback | [docs/database-migrations.md](docs/database-migrations.md) |
+| Security model, audit findings, accepted alerts | [docs/security.md](docs/security.md) |
+| Final release audit (2.0) | [docs/FINAL_RELEASE_AUDIT.md](docs/FINAL_RELEASE_AUDIT.md) |
 | Source plugins | [docs/plugins.md](docs/plugins.md) |
 | Troubleshooting and failure kinds | [docs/troubleshooting.md](docs/troubleshooting.md) |
 | Upgrading from 1.x | [docs/MIGRATION_v2.md](docs/MIGRATION_v2.md) |

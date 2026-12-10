@@ -5,7 +5,7 @@
 | Version | Supported |
 | --- | --- |
 | 2.0 release candidates (`develop`) | :white_check_mark: (pre-release, fixes land here first) |
-| 1.0.x | :white_check_mark: |
+| 1.0.x | :white_check_mark: security fixes (1.0.1 fixes the dashboard `?data=` issue) |
 | < 1.0 | :x: |
 
 ## Reporting a vulnerability
@@ -32,6 +32,9 @@ supply-chain issues in the build or workflows.
 Out of scope: the content or behaviour of third-party proxies and public sources, issues requiring a
 malicious operator configuration (for example enabling plugins from untrusted code), and rate-limit
 tuning of public deployments.
+
+The threat model, the findings of the 2.0 release audit and the rationale for accepted
+code-scanning alerts are documented in [docs/security.md](docs/security.md).
 
 ## Security design
 
@@ -82,9 +85,20 @@ tuning of public deployments.
   metadata, test history. Not stored: raw source documents, HTTP headers, tokens, resolved addresses.
 * **Plugins** - executing plugin code requires `security.allow_plugins: true`; modules can be
   restricted with `security.allowed_plugin_modules`.
+* **Reverse proxies** - `X-Forwarded-For` / `X-Forwarded-Proto` are honoured only from the addresses
+  listed in `api.trusted_proxies` (and only with `api.trust_forwarded_headers: true`), so clients
+  cannot pick their own rate-limit bucket.
+* **Observability without secrets** - `/metrics` (opt-in) is derived from the public statistics and
+  run counts; it never contains links, hosts, credentials, source URLs, error texts or private source
+  names. Expose it to the monitoring network only.
 * **Supply chain** - pinned dependencies with hashes, Dependabot updates for pip, Docker and Actions,
   `pip-audit` and dependency review in CI, CodeQL (Python, JavaScript, workflows), every action pinned
-  to a full commit SHA, non-root read-only container with all capabilities dropped.
+  to a full commit SHA, non-root read-only container with all capabilities dropped, digest-pinned
+  base image without pip, Trivy scan of every image build.
+* **Release integrity** - release artifacts are built by a dedicated workflow from hash-pinned build
+  tools, checked for reproducibility, and published with a CycloneDX SBOM, `SHA256SUMS` and a
+  Sigstore-signed build provenance attestation:
+  `gh attestation verify <file> --repo Abolfazlrwm/ProxyHunter`.
 * **Not a privacy tool** - a working status and a high score only mean that a test request was
   relayed. Public proxies are untrusted; their operators can monitor or modify traffic that is not
   end-to-end encrypted.
