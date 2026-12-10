@@ -24,6 +24,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
+from yarl import URL
+
 from proxyhunter.core.config import SecuritySettings, TestingPolicy
 from proxyhunter.core.exceptions import BlockedAddressError, SecurityPolicyError
 
@@ -285,7 +287,31 @@ class UrlPolicy:
                 f"host {host!r} is not in security.source_allowlist; add it to the allowlist "
                 "or disable security.enforce_source_allowlist"
             )
+        _require_same_target(url, host, effective_port)
         return ValidatedURL(url=url, scheme=scheme, host=host, port=effective_port)
+
+
+def _require_same_target(url: str, host: str, port: int) -> None:
+    """Reject URLs that the HTTP client (aiohttp / yarl) would parse differently.
+
+    The policy is evaluated on ``urllib.parse`` results while requests are made by yarl;
+    any disagreement about host or port (or a URL yarl refuses) is treated as an attack
+    on the parser rather than guessed at.
+    """
+    try:
+        target = URL(url)
+        raw_host = target.raw_host
+        target_port = target.port
+    except (ValueError, TypeError) as exc:
+        raise SecurityPolicyError("URL is not accepted by the HTTP client") from exc
+    if not raw_host:
+        raise SecurityPolicyError("URL has no host for the HTTP client")
+    try:
+        client_host = normalize_hostname(raw_host)
+    except SecurityPolicyError as exc:
+        raise SecurityPolicyError("URL host is ambiguous between parsers") from exc
+    if client_host != host or target_port != port:
+        raise SecurityPolicyError("URL host or port is ambiguous between parsers")
 
 
 async def resolve_host(

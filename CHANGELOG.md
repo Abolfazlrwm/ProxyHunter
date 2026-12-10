@@ -17,6 +17,11 @@ All notable changes to this project are documented here. The format follows
   `127.0.0.1` implicitly.
 - IPv6 clients are rate limited per /64 network, so rotating addresses inside one subscriber block
   does not create new buckets.
+- Source URLs are rejected when `urllib.parse` (used by the policy) and yarl (used by aiohttp for the
+  request) disagree about host or port, or when yarl refuses the URL. Zero-width and soft-hyphen
+  characters, for example, were silently dropped by IDNA during validation while the request failed;
+  no bypass of the allowlist or of private-address blocking was found (resolved addresses are
+  validated again at connect time).
 
 ### Removed (breaking since 2.0.0-rc.2)
 
