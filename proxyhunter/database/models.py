@@ -97,7 +97,9 @@ class ProxyRecord(Base):
     __tablename__ = "proxies"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    fingerprint: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    # insert_sentinel: the unique, client-generated fingerprint lets SQLAlchemy batch the
+    # INSERTs of new proxies (INSERT .. RETURNING id) on SQLite instead of one per row.
+    fingerprint: Mapped[str] = mapped_column(String(64), unique=True, index=True, insert_sentinel=True)
     protocol: Mapped[str] = mapped_column(String(16), index=True)
     host: Mapped[str] = mapped_column(String(255))
     port: Mapped[int] = mapped_column(Integer)

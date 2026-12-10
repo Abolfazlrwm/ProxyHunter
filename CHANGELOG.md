@@ -23,6 +23,21 @@ All notable changes to this project are documented here. The format follows
   no bypass of the allowlist or of private-address blocking was found (resolved addresses are
   validated again at connect time).
 
+### Performance
+
+- Persisting test results uses four batched statements per 500 results (state, history, one
+  multi-row history INSERT, one executemany UPDATE) instead of ORM objects with two UPDATEs per
+  proxy: 1 200 results went from 1 203 UPDATE statements to 3. Scores are computed in memory from
+  the stored history plus the new results; a test recomputes them from the database.
+- New proxies are inserted in batches: the unique fingerprint is declared an insert sentinel, so
+  SQLAlchemy no longer falls back to one `INSERT .. RETURNING` per row on SQLite (6 000 new proxies:
+  6 012 INSERT statements before, 24 after).
+- Publishing and the API listing load proxies and their source attribution with two Core queries
+  instead of ORM objects with eagerly loaded relationships.
+- `tests/integration/test_large_dataset.py` runs 6 000 configurations (plus duplicates) through
+  extraction, de-duplication, storage, scoring and publishing on SQLite and PostgreSQL and fails if
+  the number of SQL statements grows with the number of proxies.
+
 ### Removed (breaking since 2.0.0-rc.2)
 
 - `api.trusted_proxy_count` (introduced in rc.2): replace it with `api.trusted_proxies` - the

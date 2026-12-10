@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy import select
 
 from proxyhunter.core.config import DatabaseSettings, ScoringSettings, SourceDefinition
 from proxyhunter.core.dedup import Deduplicator
@@ -19,7 +20,7 @@ from proxyhunter.core.models import (
 from proxyhunter.core.scoring import QualityScorer
 from proxyhunter.core.validator import PolicyVerdict
 from proxyhunter.database.engine import Database
-from proxyhunter.database.models import SCHEMA_VERSION
+from proxyhunter.database.models import SCHEMA_VERSION, ProxyRecord
 from proxyhunter.database.repository import ProxyQuery, ProxyRepository, SourcePolicy
 from proxyhunter.protocols.registry import ProtocolRegistry
 from proxyhunter.sources.collector import SourceRunResult
@@ -412,3 +413,77 @@ def test_offline_backoff_finds_due_configurations_behind_long_dead_ones(
         now=NOW,
     )
     assert len(capped) == 66
+
+
+def _mixed_results(found: list, when: datetime, round_index: int) -> list[CheckResult]:
+    results = []
+    for index, item in enumerate(found):
+        kind = (index + round_index) % 5
+        if kind == 4:
+            results.append(
+                CheckResult(
+                    fingerprint=item.fingerprint,
+                    status=ProxyStatus.UNTESTABLE,
+                    success=False,
+                    stage=TestStage.POLICY,
+                    level=ValidationLevel.SYNTAX,
+                    tested_at=when,
+                    error="udp transport",
+                    failure=FailureKind.UNSUPPORTED,
+                )
+            )
+        else:
+            results.append(result(item.fingerprint, kind != 0, when, latency=100.0 + 37 * index))
+    return results
+
+
+def test_saved_scores_match_the_stored_history(repo: ProxyRepository, registry: ProtocolRegistry) -> None:
+    """Scores computed in memory during the batched write equal a recomputation from the database."""
+    found = discover(registry, [(f"socks5://198.51.100.{i}:1080", "s") for i in range(1, 31)])
+    repo.upsert_discovered(found, now=NOW)
+    scorer = QualityScorer(ScoringSettings())
+    # rounds out of chronological order: the newest stored samples must win the history window
+    for round_index, hours_ago in enumerate((5, 1, 3, 0)):
+        repo.save_test_results(
+            _mixed_results(found, NOW - timedelta(hours=hours_ago), round_index), scorer, now=NOW
+        )
+    window = scorer.settings.history_window
+    since = NOW - timedelta(days=repo.history_days)
+    with repo.db.session() as session:
+        records = session.scalars(select(ProxyRecord).order_by(ProxyRecord.id)).all()
+        history = repo._recent_samples(session, [record.id for record in records], since, window)
+        for record in records:
+            expected = scorer.score(
+                history.get(record.id, []),
+                now=NOW,
+                working=record.status == ProxyStatus.WORKING.value,
+                lifetime=(record.success_count or 0, record.check_count or 0),
+                expires_at=record.expires_at,
+            )
+            assert record.quality_score == expected.score, record.host
+            assert record.quality_category == expected.category.value
+            assert record.score_details == expected.explain(computed_at=NOW)
+            assert record.check_count == sum(1 for sample in history.get(record.id, []))
+
+
+def test_saving_results_uses_a_constant_number_of_statements_per_batch(
+    repo: ProxyRepository, registry: ProtocolRegistry
+) -> None:
+    """Performance regression guard: 1 200 results = 3 batches x 4 statements, not ~2 per row."""
+    from sqlalchemy import event
+
+    found = discover(registry, [(f"socks5://198.51.100.{i % 250 + 1}:{1080 + i // 250}", "s") for i in range(1200)])
+    repo.upsert_discovered(found, now=NOW)
+    statements: list[str] = []
+
+    def count(conn, cursor, statement, parameters, context, executemany):  # type: ignore[no-untyped-def]
+        statements.append(statement.split(None, 1)[0].upper())
+
+    event.listen(repo.db.engine, "before_cursor_execute", count)
+    try:
+        repo.save_test_results(_mixed_results(found, NOW, 0), QualityScorer(ScoringSettings()), now=NOW)
+    finally:
+        event.remove(repo.db.engine, "before_cursor_execute", count)
+    data_statements = [name for name in statements if name in {"SELECT", "INSERT", "UPDATE"}]
+    assert data_statements.count("UPDATE") == 3 and data_statements.count("SELECT") == 6
+    assert len(data_statements) <= 3 * 4 + 6  # INSERT batches may be split by the driver
