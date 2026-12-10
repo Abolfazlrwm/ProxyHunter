@@ -1,0 +1,4 @@
+# Desktop build/test tooling for the Windows desktop CI job (hash-pinned in
+# requirements-desktop.txt; regenerate with the command at the top of that file).
+pytest-qt
+pyinstaller
