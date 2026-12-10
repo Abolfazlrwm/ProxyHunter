@@ -4,7 +4,156 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [2.0.0-rc.3] - unreleased (prepared; the tag needs maintainer approval)
+
+Third release candidate: findings of the final release audit
+([docs/FINAL_RELEASE_AUDIT.md](docs/FINAL_RELEASE_AUDIT.md)) - reverse-proxy trust, publishing
+recovery, verification depth of published configurations, performance of persistence and
+publishing, observability and release supply chain. No database schema change. Breaking for rc.2
+configurations: `api.trusted_proxy_count` is replaced by `api.trusted_proxies`; working outputs
+require end-to-end protocol verification. `publishing.min_validation_level` controls only the separate reachability report.
+
+### Publication compatibility
+
+- Result sets now activate transactionally. Obtain the immutable directory using `snapshot`; existing flat files are not refreshed. See the deployment guide before migrating readers.
+
+### Security
+
+- Forwarding headers are only honoured from explicitly trusted reverse proxies. rc.2's
+  `api.trusted_proxy_count` picked an entry from the right of `X-Forwarded-For` but accepted the
+  header from **any** peer, so a client that could reach the API directly still escaped the rate limit
+  by rotating forged values (reproduced: 10 of 10 requests allowed with a burst of 2). The client
+  address is now resolved by uvicorn's `ProxyHeadersMiddleware` from peers listed in
+  `api.trusted_proxies` only (IPs / CIDRs, wildcards rejected); `serve` no longer lets uvicorn trust
+  `127.0.0.1` implicitly.
+- IPv6 clients are rate limited per /64 network, so rotating addresses inside one subscriber block
+  does not create new buckets.
+- Source URLs are rejected when `urllib.parse` (used by the policy) and yarl (used by aiohttp for the
+  request) disagree about host or port, or when yarl refuses the URL. Zero-width and soft-hyphen
+  characters, for example, were silently dropped by IDNA during validation while the request failed;
+  no bypass of the allowlist or of private-address blocking was found (resolved addresses are
+  validated again at connect time).
+
+### Tests
+
+- Dashboard regression tests in a real headless browser (Chrome / Edge / Chromium; required on CI):
+  `?data=` cannot load third-party statistics - neither cross-origin URLs nor same-origin paths of
+  another project on the same `<user>.github.io` origin, which the Content-Security-Policy cannot
+  block - and tampered `statistics.json` / `working-configs.json` values are rendered as text without
+  executing or loading anything. Static checks forbid HTML sinks and require the CSP. Verified by
+  mutation: re-introducing a `?data=` URL or `innerHTML` rendering fails the tests.
+
+- Migration recovery on SQLite and PostgreSQL 16/17: a crash inside a migration or after its DDL
+  but before the version is recorded leaves the completed steps recorded and all data intact; the next
+  start finishes the upgrade, repeated runs change nothing. Unique constraints (fingerprint, source
+  name, proxy-source link, meta key) and every model index are verified on the migrated schema.
+- Rollback compatibility: the released 1.0.0 code reads and writes a database upgraded to schema 3,
+  and 2.0 continues with that data afterwards (CI fetches the `v1.0.0` tag for these tests).
+
+- `tests/fixtures/protocol_links.json`: valid and invalid gRPC, XHTTP, uTLS-fingerprint, MTProto and
+  SOCKS5 links with the expected outcome - parse error (with category), parsed but structurally
+  invalid, or valid with the deepest level a check can reach and the fields a published link must
+  keep; plus endpoints the default policy refuses.
+- Xray-core interop: gRPC and XHTTP inbounds (VLESS and Trojan over TLS) - the check reaches exactly
+  the TLS level, a wrong UUID is indistinguishable there (documented limitation), a port without TLS
+  fails; serviceName, mode and `fp` survive the round trip.
+
+### Performance
+
+- Persisting test results uses four batched statements per 500 results (state, history, one
+  multi-row history INSERT, one executemany UPDATE) instead of ORM objects with two UPDATEs per
+  proxy: 1 200 results went from 1 203 UPDATE statements to 3. Scores are computed in memory from
+  the stored history plus the new results; a test recomputes them from the database.
+- New proxies are inserted in batches: the unique fingerprint is declared an insert sentinel, so
+  SQLAlchemy no longer falls back to one `INSERT .. RETURNING` per row on SQLite (6 000 new proxies:
+  6 012 INSERT statements before, 24 after).
+- Publishing and the API listing load proxies and their source attribution with two Core queries
+  instead of ORM objects with eagerly loaded relationships.
+- Parsing skips the URL-splitting Telegram check for every scheme other than `tg`, `http` and
+  `https` (it ran for each of the 2 x 20 000 links parsed while publishing the benchmark data set,
+  and for every extracted link).
+- `tests/integration/test_large_dataset.py` runs 6 000 configurations (plus duplicates) through
+  extraction, de-duplication, storage, scoring and publishing on SQLite and PostgreSQL and fails if
+  the number of SQL statements grows with the number of proxies.
+
+### Fixed
+
+- A failed publish no longer leaves a mix of new and previous result files. Every file is first
+  written and `fsync`ed as a temporary file; only when all were staged are they moved into place
+  (`os.replace`), `manifest.json` last. A write error (disk full, permissions) removes the temporary
+  files and keeps every previous output byte for byte (reproduced: before, an error on the 12th file
+  left `working-configs.json` from the new run next to the previous `statistics.json` and
+  `manifest.json`). If a rename itself fails half-way, the previous manifest stays in place, so
+  consumers that check its SHA-256 sums detect the mismatch; the next publish repairs it.
+
+- Sources that 1.0.0 recorded as private (it marked them only by the location `private`) stay
+  private when they are no longer configured; previously such a source - for example one added while
+  the application was rolled back to 1.0.0 - could be named in public attributions.
+
+### Observability
+
+- `GET /api/v1/ready`: readiness probe - `200` when the database answers and its schema is the
+  version this code expects, `503` with a reason otherwise (`/api/v1/health` stays the liveness
+  check and answers `200` while the process serves requests).
+- Enabling metrics now requires `PROXYHUNTER_METRICS_TOKEN` and bearer authentication; the API rate limit also applies. See the monitoring guide before upgrading.
+- Optional Prometheus endpoint `/metrics` (`api.enable_metrics`, default off): proxies per status and
+  protocol, failure kinds, quality, Telegram proxies, latency, health of every public source (private
+  sources only as a count), time / duration / status of the latest collect, test, publish and run,
+  per-protocol results of the latest test, plus this process's HTTP requests, request durations and
+  database statement durations. Derived from the public statistics document and run counts only;
+  tests assert that no link, host, credential, source URL, error text or private source name appears.
+
+### Supply chain
+
+- The Docker base image is pinned by digest (`python:3.13-slim`, Python 3.13.18 on Debian trixie;
+  Dependabot proposes updates) and carries OCI labels. Every image build is scanned with Trivy 0.77.0
+  (release binary verified against a pinned SHA-256): fixable CRITICAL vulnerabilities fail the
+  build, HIGH and CRITICAL findings are listed in the job summary, the full report and an image SBOM
+  are kept as artifacts.
+- New `release.yml` (tags and manual dry runs only, separate from pull-request workflows): wheel and
+  sdist built twice from clean trees with the hash-pinned build backend (`requirements-release.txt`)
+  and compared - the wheel must be bit-for-bit identical, the sdist must contain the same files and
+  contents; a CycloneDX 1.6 SBOM of the runtime dependencies; `SHA256SUMS`; a smoke test of the wheel;
+  signed SLSA build provenance (Sigstore, `gh attestation verify`); and, for pushed tags only, upload
+  to the existing release or a new **draft** release (assets are never replaced).
+- `pip-audit` also checks the release tool lock file.
+- The image applies Debian security updates at build time and no longer contains pip. The first scan
+  of the pinned base image (the newest official `python:3.13-slim`) found 0 CRITICAL and 56 HIGH
+  Debian findings - fixes available for libc, OpenSSL and zstd - plus fixable HIGH findings in pip's
+  vendored urllib3 and msgpack. For version tags the scan also fails on fixable HIGH findings.
+
+- VMess / VLESS / Trojan over WebSocket or HTTP-upgrade are checked end to end again when the link
+  carries a `headerType` (v2rayN `"type"`), which only applies to raw TCP and which clients ignore for
+  these transports. Links with `"type": "auto"` were verified at TCP / TLS level only: in the rc.2
+  dry run (Update proxies run 48436409086) 286 of 1 043 published "working" configurations - all
+  VMess over WS - were affected. Reproduced and verified against Xray-core.
+
+### Changed
+
+- Working outputs (working lists, subscription, protocol files and the API's working listings) only
+  contain configurations whose last check reached at least the TLS handshake - new setting
+  `publishing.min_validation_level`, default `tls`. Configurations whose check could only open a TCP
+  connection (Shadowsocks 2022 / stream ciphers, plugins, TCP HTTP-header obfuscation, H2 without TLS)
+  are still listed in `all-configs.txt` but are no longer published as *working*: an open port says
+  nothing about the proxy. Of the 1 043 configurations the rc.2 dry run published as working, 791 can
+  now be verified end to end, 219 up to TLS and 33 only with a TCP connect. `min_validation_level: tcp` restores the rc.2 behaviour;
+  `require_protocol_verification: true` remains the shortcut for `protocol`. `manifest.json` records
+  the level in effect.
+
+### Documentation
+
+- New: `docs/FINAL_RELEASE_AUDIT.md` (release audit), `docs/security.md` (threat model, findings,
+  accepted code-scanning alerts with protocol references, reverse proxies, risks of public proxies,
+  release verification), `docs/protocol-support.md` (what each validation level proves, gRPC, XHTTP,
+  uTLS, MTProto, SOCKS5), `docs/deployment.md` (Docker, reverse proxy, health checks, monitoring),
+  `docs/database-migrations.md` (upgrades, interrupted upgrades, rollback, constraints).
+- Updated README, SECURITY.md, CONTRIBUTING.md (tests, release procedure), API, architecture,
+  configuration, troubleshooting and benchmark documents.
+
+### Removed (breaking since 2.0.0-rc.2)
+
+- `api.trusted_proxy_count` (introduced in rc.2): replace it with `api.trusted_proxies` - the
+  addresses of your proxies. Unknown keys are rejected at start-up, so the old key must be removed.
 
 ### Added
 
@@ -137,6 +286,19 @@ First release candidate of ProxyHunter 2.0. Upgrading from 1.x: see
 - Dashboard: the page declares its Content-Security-Policy in a `<meta>` element as well, so the
   policy (including `connect-src 'self'`) is also enforced on static hosting such as GitHub Pages,
   which cannot send response headers.
+- Regression tests load the dashboard in a headless browser (Chrome / Edge / Chromium): a crafted
+  `?data=` link neither displays third-party data nor makes the visitor's browser contact the third
+  party, and HTML / script payloads in the statistics are rendered as text. Static checks forbid HTML
+  and code sinks (`innerHTML`, `eval`, ...) in the dashboard script. Both fail against the 1.0.0 files.
+  The browser test covers absolute, upper-case, protocol-relative, backslash, user-info, `data:` and
+  `javascript:` URLs, same-origin paths of other projects on the same `<user>.github.io` origin
+  (which the Content-Security-Policy cannot block), near-miss selectors and repeated parameters.
+
+### Changed
+
+- GitHub Pages: the deployment that follows an *Update proxies* run now only starts when that run was
+  on `main`; dry runs on other branches no longer redeploy the site (the deployed content always came
+  from `main`).
 
 ## [1.0.0] - 2026-12-09
 
@@ -174,7 +336,7 @@ Initial stable release.
   never caches a database that may contain private-source data.
 - Bounded memory for WebSocket frames (2 MiB) and structured (YAML) documents (8 MiB).
 
-[Unreleased]: https://github.com/Abolfazlrwm/ProxyHunter/compare/v2.0.0-rc.2...develop
+[2.0.0-rc.3]: https://github.com/Abolfazlrwm/ProxyHunter/compare/v2.0.0-rc.2...develop
 [2.0.0-rc.2]: https://github.com/Abolfazlrwm/ProxyHunter/releases/tag/v2.0.0-rc.2
 [2.0.0-rc.1]: https://github.com/Abolfazlrwm/ProxyHunter/releases/tag/v2.0.0-rc.1
 [1.0.1]: https://github.com/Abolfazlrwm/ProxyHunter/releases/tag/v1.0.1

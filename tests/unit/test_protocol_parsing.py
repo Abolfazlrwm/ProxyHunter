@@ -309,3 +309,46 @@ def test_fingerprint_distinguishes_credentials(registry: ProtocolRegistry) -> No
     one = registry.parse("trojan://a@example.org:443")
     two = registry.parse("trojan://b@example.org:443")
     assert registry.fingerprint(one) != registry.fingerprint(two)
+
+
+MT_SECRET = "dd0123456789abcdef0123456789abcdef"
+
+
+@pytest.mark.parametrize(
+    ("link", "protocol", "telegram"),
+    [
+        (f"tg://proxy?server=1.2.3.4&port=443&secret={MT_SECRET}", Protocol.MTPROTO, True),
+        (f"tg:proxy?server=1.2.3.4&port=443&secret={MT_SECRET}", Protocol.MTPROTO, True),
+        ("TG://socks?server=1.2.3.4&port=1080", Protocol.SOCKS5, True),
+        (f"https://t.me/proxy?server=1.2.3.4&port=443&secret={MT_SECRET}", Protocol.MTPROTO, True),
+        ("http://T.ME/socks?server=1.2.3.4&port=1080", Protocol.SOCKS5, True),
+        ("https://telegram.me/socks?server=1.2.3.4&port=1080", Protocol.SOCKS5, True),
+        ("http://1.2.3.4:8080", Protocol.HTTP, False),
+        ("https://1.2.3.4:8443", Protocol.HTTPS, False),
+        ("  socks5://1.2.3.4:1080\n", Protocol.SOCKS5, False),
+        (f"VLESS://{UUID}@1.2.3.4:443?security=tls&sni=a.example", Protocol.VLESS, False),
+    ],
+)
+def test_registry_dispatches_telegram_and_plain_links(
+    registry: ProtocolRegistry, link: str, protocol: Protocol, telegram: bool
+) -> None:
+    """Telegram links are recognised before the scheme handlers (tg, http and https only)."""
+    config = registry.parse(link)
+    assert config.protocol is protocol
+    assert config.is_telegram is telegram
+
+
+@pytest.mark.parametrize(
+    ("link", "error"),
+    [
+        ("tg://unknown?server=1.2.3.4&port=443", ParseError),
+        ("https://t.me/joinchat/abc", ParseError),  # not a proxy link; an HTTPS proxy has no path
+        ("foo://1.2.3.4:1", UnsupportedProtocolError),
+        ("1.2.3.4:1080", ParseError),
+    ],
+)
+def test_registry_rejects_unknown_and_malformed_links(
+    registry: ProtocolRegistry, link: str, error: type[Exception]
+) -> None:
+    with pytest.raises(error):
+        registry.parse(link)

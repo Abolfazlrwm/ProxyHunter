@@ -249,3 +249,27 @@ async def test_cached_dns_failures_do_not_accumulate_tracebacks(
         depths.append(len(traceback.extract_tb(caught.value.__traceback__)))
     assert lookups == 1  # one DNS query per host and run
     assert len(set(depths[1:])) == 1  # re-raising the cached error does not grow its traceback
+
+
+async def test_hosted_policy_rejects_extra_destinations_before_dns(
+    make_settings: SettingsFactory, registry: ProtocolRegistry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = make_settings(
+        testing={
+            "telegram": {"allow_dc_checks": False},
+            "policy": {"literal_endpoints_only": True, "endpoint_allowlist": ["127.0.0.1"]},
+        }
+    )
+
+    async def unexpected(*_args: object, **_kwargs: object) -> list[str]:
+        pytest.fail("refused hosted target reached resolver")
+
+    monkeypatch.setattr(ConnectivityTester, "_resolve", unexpected)
+    for link in [
+        "socks5://outside.example.org:1080",
+        "socks5://127.0.0.2:1080",
+        "tg://proxy?server=127.0.0.1&port=443&secret=" + "11" * 16,
+    ]:
+        result = await check(settings, registry, link)
+        assert result.failure is FailureKind.BLOCKED
+        assert not result.success

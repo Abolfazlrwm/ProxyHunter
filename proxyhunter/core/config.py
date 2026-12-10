@@ -14,6 +14,7 @@ be maintained independently of operational settings.
 
 from __future__ import annotations
 
+import ipaddress
 import os
 import re
 from collections.abc import Mapping
@@ -32,7 +33,7 @@ from pydantic import (
 
 from proxyhunter import __version__
 from proxyhunter.core.exceptions import ConfigurationError
-from proxyhunter.core.models import Protocol, Trust
+from proxyhunter.core.models import Protocol, Trust, ValidationLevel
 
 ENV_PREFIX = "PROXYHUNTER__"
 CONFIG_ENV_VAR = "PROXYHUNTER_CONFIG"
@@ -169,6 +170,7 @@ class TestingPolicy(_Section):
         default_factory=list, description="domains or CIDRs; empty = any public endpoint"
     )
     endpoint_denylist: list[str] = Field(default_factory=list)
+    literal_endpoints_only: bool = Field(default=False, description="reject hostnames before DNS")
 
 
 class ThroughputSettings(_Section):
@@ -183,6 +185,7 @@ class ThroughputSettings(_Section):
 class TelegramTestSettings(_Section):
     """Telegram specific connectivity checks."""
 
+    allow_dc_checks: bool = Field(default=True, description="permit the separate Telegram DC destination")
     dc_id: int = Field(default=2, ge=1, le=5)
     dc_addresses: dict[int, str] = Field(
         default_factory=lambda: {
@@ -322,7 +325,16 @@ class PublishingSettings(_Section):
     include_untested_in_all: bool = True
     exclude_untrusted_sources: bool = True
     excluded_sources: list[str] = Field(default_factory=list)
-    require_protocol_verification: bool = False
+    min_validation_level: ValidationLevel = Field(
+        default=ValidationLevel.TLS,
+        description=(
+            "minimum evidence for the separate metadata-only reachability report; working lists "
+            "and API always require end-to-end (protocol) verification"
+        ),
+    )
+    require_protocol_verification: bool = Field(
+        default=False, description="shortcut for min_validation_level: protocol"
+    )
     rename_remarks: bool = True
     remark_template: str = "{protocol} | {latency} | {category} | ProxyHunter"
     telegram_link_style: Literal["tg", "https"] = "https"
@@ -336,6 +348,22 @@ class PublishingSettings(_Section):
     )
     pretty_json: bool = True
 
+    @field_validator("min_validation_level")
+    @classmethod
+    def _checked_level(cls, value: ValidationLevel) -> ValidationLevel:
+        if not value.at_least(ValidationLevel.TCP):
+            raise ValueError(
+                "publishing.min_validation_level must be tcp, tls, transport, handshake or protocol"
+            )
+        return value
+
+    @property
+    def required_validation_level(self) -> ValidationLevel:
+        """Verification depth a working configuration needs to be published."""
+        if self.require_protocol_verification:
+            return ValidationLevel.PROTOCOL
+        return self.min_validation_level
+
 
 class ApiSettings(_Section):
     """Optional REST API / dashboard server."""
@@ -344,14 +372,15 @@ class ApiSettings(_Section):
     port: int = Field(default=8000, ge=1, le=65535)
     rate_limit_per_minute: float = Field(default=120.0, gt=0)
     rate_limit_burst: int = Field(default=30, ge=1)
-    trust_forwarded_headers: bool = False
-    trusted_proxy_count: int = Field(
-        default=1,
-        ge=1,
-        le=10,
+    trust_forwarded_headers: bool = Field(
+        default=False,
+        description="honour X-Forwarded-For / X-Forwarded-Proto, but only from trusted_proxies",
+    )
+    trusted_proxies: list[str] = Field(
+        default_factory=lambda: ["127.0.0.1", "::1"],
         description=(
-            "reverse proxies in front of the API that append to X-Forwarded-For; the client is the "
-            "address this many entries from the right (entries further left can be forged)"
+            "IP addresses or CIDR networks of the reverse proxies in front of the API; forwarding "
+            "headers from any other peer are ignored"
         ),
     )
     cors_origins: list[str] = Field(default_factory=list)
@@ -359,6 +388,13 @@ class ApiSettings(_Section):
     enable_docs: bool = Field(
         default=True,
         description="serve the interactive API documentation at /docs (it loads Swagger UI from a CDN)",
+    )
+    enable_metrics: bool = Field(
+        default=False,
+        description=(
+            "serve Prometheus metrics at /metrics (aggregates only, no links, hosts, credentials or "
+            "private source names; rate limited and requires PROXYHUNTER_METRICS_TOKEN)"
+        ),
     )
     default_page_size: int = Field(default=50, ge=1, le=1000)
     max_page_size: int = Field(default=500, ge=1, le=5000)
@@ -369,6 +405,18 @@ class ApiSettings(_Section):
             "for public deployments - the same links are available in the published files"
         ),
     )
+
+    @field_validator("trusted_proxies")
+    @classmethod
+    def _explicit_proxy_networks(cls, value: list[str]) -> list[str]:
+        """Only explicit addresses / networks: a wildcard would let every client forge headers."""
+        networks = []
+        for entry in value:
+            try:
+                networks.append(str(ipaddress.ip_network(entry.strip(), strict=False)))
+            except ValueError as exc:
+                raise ValueError(f"api.trusted_proxies: {entry!r} is not an IP address or network") from exc
+        return networks
 
 
 class SourceDefinition(BaseModel):

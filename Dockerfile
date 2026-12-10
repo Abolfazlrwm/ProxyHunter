@@ -3,7 +3,14 @@
 # The application runs from /app via `python main.py`, so only the pinned
 # requirements are installed (no build tooling is fetched at build time).
 
-FROM python:3.13-slim AS runtime
+# Official multi-arch CPython Alpine image. The host kernel is not part of this image.
+# Digest source: docker-library/repo-info, repos/python/remote/3.13-alpine.md.
+FROM python:3.13-alpine@sha256:758d04216452bb905dc25d2c34792b88c111eb4306b754a4cabb655293fca8a5 AS runtime
+
+LABEL org.opencontainers.image.title="ProxyHunter" \
+      org.opencontainers.image.description="Multi-source proxy aggregator, validator and Telegram proxy monitor" \
+      org.opencontainers.image.source="https://github.com/Abolfazlrwm/ProxyHunter" \
+      org.opencontainers.image.licenses="MIT"
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -14,11 +21,16 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-RUN groupadd --system --gid 10001 proxyhunter \
- && useradd --system --uid 10001 --gid proxyhunter --home-dir /app --shell /usr/sbin/nologin proxyhunter
+# Keep the small musl runtime; do not add a compiler/headers or package build fallback.
+RUN apk upgrade --no-cache \
+ && addgroup -S -g 10001 proxyhunter \
+ && adduser -S -D -H -u 10001 -G proxyhunter -h /app -s /sbin/nologin proxyhunter
 
+# pip is removed after installing the locked dependencies: nothing installs packages at run
+# time, and its vendored libraries (urllib3, msgpack, ...) only add attack surface.
 COPY requirements.txt ./
-RUN pip install --require-hashes -r requirements.txt
+RUN pip install --only-binary=:all: --require-hashes -r requirements.txt \
+ && pip uninstall --yes pip
 
 COPY LICENSE main.py ./
 COPY proxyhunter ./proxyhunter

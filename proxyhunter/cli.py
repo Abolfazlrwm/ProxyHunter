@@ -20,6 +20,7 @@ import json
 import sys
 import time
 from collections.abc import Callable, Sequence
+from pathlib import Path
 from typing import Any
 
 from proxyhunter import __version__
@@ -56,10 +57,18 @@ def build_parser() -> argparse.ArgumentParser:
 
     collect = sub.add_parser("collect", help="collect configurations from enabled sources")
     collect.add_argument(
+        "--summary-only", action="store_true", help="omit per-source diagnostics; fail when no sources ran"
+    )
+    collect.add_argument(
         "--source", action="append", metavar="NAME", help="collect only this source (repeatable)"
     )
 
     test = sub.add_parser("test", help="validate and test stored configurations")
+    test.add_argument(
+        "--require-evidence",
+        action="store_true",
+        help="fail if no end-to-end success was observed in this run",
+    )
     test.add_argument("--limit", type=int, help="maximum number of configurations to test")
     test.add_argument(
         "--protocol",
@@ -71,6 +80,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     publish = sub.add_parser("publish", help="write result files")
     publish.add_argument("--output", help="override publishing.output_dir")
+
+    snapshot = sub.add_parser("snapshot", help="verify and print a pinned publication directory")
+    snapshot.add_argument("--previous", action="store_true", help="select the previous valid generation")
+    snapshot.add_argument("--output", help="override publishing.output_dir")
 
     run = sub.add_parser("run", help="collect, test and publish")
     run.add_argument("--limit", type=int, help="maximum number of configurations to test")
@@ -130,6 +143,8 @@ def cmd_collect(settings: Settings, args: argparse.Namespace) -> int:
         f"{summary.discovered} unique configs, {summary.new} new, {summary.duplicates} duplicates, "
         f"{summary.invalid} rejected by policy, {summary.expired} expired"
     )
+    if args.summary_only:
+        return EXIT_OK if summary.sources > summary.failed_sources else EXIT_FAILURE
     for name, error in summary.errors.items():
         print(f"  ! {name}: {error}")
     for name, until in summary.cooling_down.items():
@@ -148,15 +163,21 @@ def cmd_test(settings: Settings, args: argparse.Namespace) -> int:
         pipeline.close()
     print(
         f"Tested {summary.tested}/{summary.selected} configs in {summary.duration_s}s: "
-        f"{summary.working} working, {summary.offline} offline, {summary.invalid} invalid, "
+        f"{summary.working} working, {summary.reachable} reachable, "
+        f"{summary.offline} offline, {summary.invalid} invalid, "
         f"{summary.untestable} untestable"
     )
     for protocol, counts in sorted(summary.by_protocol.items()):
         print(f"  {protocol:<12} {counts['working']:>6} / {counts['tested']:<6} working")
+    if summary.verification_levels:
+        print(
+            "  verification levels: "
+            + ", ".join(f"{k} {v}" for k, v in sorted(summary.verification_levels.items()))
+        )
     if summary.failures:
         failures = ", ".join(f"{kind} {count}" for kind, count in sorted(summary.failures.items()))
         print(f"  failures: {failures}")
-    return EXIT_OK
+    return EXIT_FAILURE if args.require_evidence and summary.working == 0 else EXIT_OK
 
 
 def cmd_publish(settings: Settings, args: argparse.Namespace) -> int:
@@ -340,7 +361,9 @@ def cmd_serve(settings: Settings, args: argparse.Namespace) -> int:
         host=host,
         port=port,
         log_level=settings.logging.level.lower(),
-        proxy_headers=settings.api.trust_forwarded_headers,
+        # forwarding headers are evaluated by the application itself, only for
+        # api.trusted_proxies (uvicorn would otherwise trust 127.0.0.1 implicitly)
+        proxy_headers=False,
         server_header=False,
     )
     return EXIT_OK
@@ -390,10 +413,18 @@ def cmd_prune(settings: Settings, args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_snapshot(settings: Settings, args: argparse.Namespace) -> int:
+    from proxyhunter.core.generations import current_generation
+
+    print(current_generation(Path(args.output or settings.publishing.output_dir), previous=args.previous))
+    return EXIT_OK
+
+
 COMMANDS: dict[str, Callable[[Settings, argparse.Namespace], int]] = {
     "collect": cmd_collect,
     "test": cmd_test,
     "publish": cmd_publish,
+    "snapshot": cmd_snapshot,
     "run": cmd_run,
     "stats": cmd_stats,
     "sources": cmd_sources,

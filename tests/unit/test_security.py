@@ -204,3 +204,51 @@ def test_endpoint_policy_ports_and_lists() -> None:
     by_network.check_address("8.8.8.8", hostname="dns.example")
     with pytest.raises(SecurityPolicyError):
         by_network.check_address("1.1.1.1", hostname="dns.example")
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://example.org\\@evil.com/",  # backslash before userinfo
+        "http://example.org%2F@evil.com/",
+        "http://evil.com#@example.org/",
+        "http://evil.com?@example.org/",
+        "http://example.org:80@evil.com/",
+        "http://[::ffff:127.0.0.1]/",
+        "http://0x7f.0.0.1/",
+        "http://2130706433/",
+        "http://127.1/",
+        "http://0177.0.0.1/",
+        "http://ex%61mple.org/",
+        "http://example.org%00.evil.com/",
+        "http://[fe80::1%25eth0]/",
+        "http://sub.example.org.evil.com/",
+        "http://example.org\u200b/",  # zero-width space: urllib/IDNA drop it, yarl refuses the URL
+        "http://exa\u00admple.org/",  # soft hyphen, same
+        "http:\\\\example.org\\",
+        "//example.org/",
+    ],
+)
+def test_url_policy_rejects_parser_confusion(url: str) -> None:
+    policy = UrlPolicy.from_settings(SecuritySettings(source_allowlist=["example.org"]))
+    with pytest.raises(SecurityPolicyError):
+        policy.validate(url)
+
+
+@pytest.mark.parametrize(
+    ("url", "host", "port"),
+    [
+        ("HTTP://EXAMPLE.ORG/x", "example.org", 80),
+        ("http://example.org./", "example.org", 80),
+        ("https://example.org:0443/", "example.org", 443),
+        ("http://example\u3002org/", "example.org", 80),  # ideographic full stop is a label separator
+        ("http://bücher.example.org/", "xn--bcher-kva.example.org", 80),
+    ],
+)
+def test_url_policy_and_http_client_agree_on_the_target(url: str, host: str, port: int) -> None:
+    from yarl import URL
+
+    policy = UrlPolicy.from_settings(SecuritySettings(source_allowlist=["example.org"]))
+    validated = policy.validate(url)
+    assert (validated.host, validated.port) == (host, port)
+    assert (URL(url).raw_host or "").rstrip(".") == host and URL(url).port == port

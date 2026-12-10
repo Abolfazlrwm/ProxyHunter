@@ -20,7 +20,7 @@ import hashlib
 import json
 import os
 import tempfile
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -28,6 +28,7 @@ from typing import Any
 from proxyhunter import __version__
 from proxyhunter.core.config import Settings
 from proxyhunter.core.exceptions import ProxyHunterError, PublishValidationError
+from proxyhunter.core.generations import publish_generation
 from proxyhunter.core.logging import StructuredLogger, get_logger
 from proxyhunter.core.models import Protocol, ProxyStatus, ValidationLevel
 from proxyhunter.core.redaction import describe_exception
@@ -95,14 +96,15 @@ class PublishReport:
 def atomic_write(path: Path, content: str) -> None:
     """Write ``content`` to ``path`` atomically (UTF-8, LF line endings)."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd, temp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    fd, name = tempfile.mkstemp(dir=path.parent)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(content)
-        os.replace(temp_name, path)
-    except BaseException:
-        Path(temp_name).unlink(missing_ok=True)
-        raise
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(content.encode("utf-8"))
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(name, path)
+    finally:
+        Path(name).unlink(missing_ok=True)
 
 
 class Publisher:
@@ -147,19 +149,28 @@ class Publisher:
         expires = ensure_utc(view.expires_at)
         return expires is None or expires > now
 
-    def is_publishable_working(self, view: ProxyView, now: datetime) -> bool:
-        """Policy for verified-working outputs."""
+    def is_publishable_alive(self, view: ProxyView, now: datetime) -> bool:
+        """A recently working configuration from an allowed source (``all-configs.txt``)."""
         if view.status is not ProxyStatus.WORKING or not self.source_allowed(view):
             return False
         last_success = ensure_utc(view.last_success_at)
         if last_success is None or last_success < now - timedelta(hours=self.policy.max_age_hours):
             return False
-        if (
-            self.policy.require_protocol_verification
-            and view.validation_level != ValidationLevel.PROTOCOL.value
-        ):
-            return False
         return self._not_expired(view, now)
+
+    def verified_deep_enough(self, view: ProxyView) -> bool:
+        """Whether the last successful check reached ``publishing.min_validation_level``."""
+        try:
+            level = ValidationLevel(view.validation_level or ValidationLevel.NONE.value)
+        except ValueError:
+            return False
+        return level.at_least(self.policy.required_validation_level)
+
+    def is_publishable_working(self, view: ProxyView, now: datetime) -> bool:
+        """Policy for the verified-working outputs (working lists, subscription, protocol files)."""
+        return (
+            self.is_publishable_alive(view, now) and view.validation_level == ValidationLevel.PROTOCOL.value
+        )
 
     # -------------------------------------------------------------- rendering
 
@@ -195,7 +206,7 @@ class Publisher:
             return None
         if config.protocol is Protocol.MTPROTO:
             return self.registry.to_uri(config)
-        config = replace(config, remark=self.remark_for(view, index))
+        config.remark = self.remark_for(view, index)  # a fresh object: no dataclasses.replace copy
         return self.registry.to_uri(config)
 
     def telegram_link(self, view: ProxyView) -> str | None:
@@ -243,10 +254,18 @@ class Publisher:
     def collect(self, now: datetime | None = None) -> dict[str, list[ProxyView]]:
         """Select the views for every output according to the policy."""
         now = now or utcnow()
-        working = [
+        alive = [
             view
             for view in self.repository.list_proxies([ProxyStatus.WORKING])
-            if self.is_publishable_working(view, now)
+            if self.is_publishable_alive(view, now)
+        ]
+        # configurations whose check stopped at a shallower level (e.g. a TCP connect only) are
+        # listed in all-configs.txt but never published as working
+        working = [view for view in alive if view.validation_level == ValidationLevel.PROTOCOL.value]
+        partial = [
+            view
+            for view in alive
+            if view.validation_level != ValidationLevel.PROTOCOL.value and self.verified_deep_enough(view)
         ]
         recommended = [view for view in working if view.quality_score >= self.policy.min_quality_score]
         if self.policy.max_working:
@@ -258,7 +277,7 @@ class Publisher:
                 for view in self.repository.list_proxies([ProxyStatus.PENDING])
                 if self.source_allowed(view) and self._not_expired(view, now)
             ]
-        return {"working": recommended, "all": working + pending}
+        return {"working": recommended, "all": alive + pending, "partial": partial}
 
     def telegram_links(self, view: ProxyView) -> dict[str, str]:
         """``tg://`` and ``https://t.me/`` links for a Telegram proxy (empty if unparsable)."""
@@ -320,6 +339,21 @@ class Publisher:
         output.lists["telegram-proxies.txt"] = telegram_lines
         output.expected_protocols["telegram-proxies.txt"] = {Protocol.MTPROTO, Protocol.SOCKS5}
 
+        partial_entries = [
+            {
+                "id": view.fingerprint[:16],
+                "protocol": view.protocol.value,
+                "validation_level": view.validation_level,
+                "last_checked_at": isoformat(view.last_checked_at),
+            }
+            for view in selection["partial"]
+        ]
+        output.documents["reachability.json"] = {
+            "generated_at": isoformat(now),
+            "count": len(partial_entries),
+            "notice": "These checks did not verify end-to-end proxy functionality.",
+            "configs": partial_entries,
+        }
         working_entries = [self._entry(v, rendered[v.fingerprint]) for v in working_rendered]
         output.documents["working-configs.json"] = {
             "generated_at": isoformat(now),
@@ -339,6 +373,7 @@ class Publisher:
         output.counts["subscription.txt"] = len(output.subscription)
         output.counts["working-configs.json"] = len(working_entries)
         output.counts["telegram-proxies.json"] = len(telegram_entries)
+        output.counts["reachability.json"] = len(partial_entries)
         output.counts["statistics.json"] = 1
 
         statistics = StatisticsService.for_settings(self.repository, self.settings).compute(now)
@@ -391,6 +426,9 @@ class Publisher:
             if document.get("count") != len(entries):
                 problems.append(f"{name}: count does not match the number of entries")
             for entry in entries:
+                if entry.get("validation_level") != ValidationLevel.PROTOCOL.value:
+                    problems.append(f"{name}: missing end-to-end verification")
+                    break
                 hidden = set(entry.get("sources", [])) - disclosed
                 if hidden:
                     problems.append(f"{name}: attribution to a non-public source")
@@ -403,7 +441,7 @@ class Publisher:
                 f"{len(problems)} problem(s) in generated output: " + "; ".join(problems[:5])
             )
 
-    def manifest(self, contents: dict[str, str], output: RenderedOutput) -> dict[str, Any]:
+    def manifest(self, contents: dict[str, bytes], output: RenderedOutput) -> dict[str, Any]:
         """Manifest describing every published file (entries, size, SHA-256)."""
         policy = self.policy
         return {
@@ -415,6 +453,8 @@ class Publisher:
                 "min_quality_score": policy.min_quality_score,
                 "exclude_untrusted_sources": policy.exclude_untrusted_sources,
                 "require_protocol_verification": policy.require_protocol_verification,
+                "min_validation_level": policy.required_validation_level.value,
+                "working_validation_level": ValidationLevel.PROTOCOL.value,
                 "include_untested_in_all": policy.include_untested_in_all,
                 "max_working": policy.max_working,
                 "max_per_protocol": policy.max_per_protocol,
@@ -423,8 +463,8 @@ class Publisher:
             "files": {
                 name: {
                     "entries": output.counts.get(name, 0),
-                    "bytes": len(content.encode("utf-8")),
-                    "sha256": hashlib.sha256(content.encode("utf-8")).hexdigest(),
+                    "bytes": len(content),
+                    "sha256": hashlib.sha256(content).hexdigest(),
                 }
                 for name, content in sorted(contents.items())
             },
@@ -438,17 +478,18 @@ class Publisher:
         """
         output = self.render(now)
         self.validate(output)
-        contents: dict[str, str] = {
-            name: "".join(f"{line}\n" for line in lines) for name, lines in output.lists.items()
+        # Do not retain a second complete textual copy of large JSON documents.
+        contents = {
+            name: ("\n".join(lines) + ("\n" if lines else "")).encode("utf-8")
+            for name, lines in output.lists.items()
         }
         body = "\n".join(output.subscription)
-        contents["subscription.txt"] = b64encode_text(body) + "\n" if body else ""
+        contents["subscription.txt"] = (b64encode_text(body) + "\n").encode("ascii") if body else b""
         for name, document in output.documents.items():
-            contents[name] = self._json(document)
+            contents[name] = self._json(document).encode("utf-8")
+        manifest = self._json(self.manifest(contents, output)).encode("utf-8")
         directory = Path(self.policy.output_dir)
-        for name, content in contents.items():
-            atomic_write(directory / name, content)
-        atomic_write(directory / MANIFEST_NAME, self._json(self.manifest(contents, output)))
+        directory = publish_generation(directory, {**contents, MANIFEST_NAME: manifest})
         report = PublishReport(output_dir=directory, generated_at=output.generated_at)
         report.files = {**output.counts, MANIFEST_NAME: len(contents)}
         self.log.info(

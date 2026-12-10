@@ -11,6 +11,7 @@ Secrets are never logged; error messages only describe the failing stage.
 from __future__ import annotations
 
 from proxyhunter.core.config import TelegramTestSettings
+from proxyhunter.core.exceptions import SecurityPolicyError
 from proxyhunter.core.models import Protocol, ProxyConfig, TestStage, ValidationLevel
 from proxyhunter.protocols.base import CheckContext, CheckOutcome, CheckProgress, DialFunc
 from proxyhunter.protocols.socks5 import socks5_connect, socks5_handshake
@@ -82,6 +83,8 @@ class TelegramProxyChecker:
 
     def handles(self, config: ProxyConfig) -> bool:
         """Whether ``config`` should be verified through Telegram."""
+        if not self.settings.allow_dc_checks:
+            return False
         if config.protocol is Protocol.MTPROTO:
             return True
         return (
@@ -92,6 +95,8 @@ class TelegramProxyChecker:
 
     async def check(self, config: ProxyConfig, ctx: CheckContext) -> CheckOutcome:
         """Run the Telegram check for ``config``."""
+        if not self.settings.allow_dc_checks:
+            raise SecurityPolicyError("Telegram data-center checks are not authorized")
         if config.protocol is Protocol.MTPROTO:
             secret = MTProtoSecret.parse(config.secret or "")
             await check_mtproto_proxy(ctx.dial, secret, self.settings.dc_id, ctx.progress)

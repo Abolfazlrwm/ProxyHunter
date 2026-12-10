@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import math
 from collections.abc import Awaitable, Callable, MutableMapping
@@ -24,55 +25,39 @@ _DASHBOARD_CSP = (
 
 
 class RateLimitMiddleware:
-    """Token bucket rate limiting per client IP for paths under ``path_prefix``.
+    """Token bucket rate limiting per client for paths under ``path_prefix``.
 
     Responds with ``429 Too Many Requests`` and ``Retry-After`` when exceeded and adds
     ``X-RateLimit-Limit`` / ``X-RateLimit-Remaining`` headers to allowed responses.
 
-    ``X-Forwarded-For`` is only honoured when ``trust_forwarded`` is enabled (use it
-    exclusively behind trusted reverse proxies). Every proxy *appends* the address it
-    received the request from, so only the right-most ``trusted_proxies`` entries were
-    written by trusted infrastructure: the client is the entry ``trusted_proxies``
-    positions from the right. Anything further left is supplied by the client itself and
-    is ignored - otherwise rotating a forged header would bypass the limit.
+    The client is ``scope["client"]``: the socket peer, or - when the application is
+    configured with trusted reverse proxies - the address resolved from
+    ``X-Forwarded-For`` by :class:`uvicorn.middleware.proxy_headers.ProxyHeadersMiddleware`,
+    which only accepts the header from those proxies. IPv6 clients are limited per /64
+    network, the smallest block a single subscriber usually controls, so rotating
+    addresses inside it does not create new buckets.
     """
 
-    def __init__(
-        self,
-        app: ASGIApp,
-        *,
-        limiter: KeyedRateLimiter,
-        trust_forwarded: bool = False,
-        trusted_proxies: int = 1,
-        path_prefix: str = "/api/",
-    ) -> None:
-        if trusted_proxies < 1:
-            raise ValueError("trusted_proxies must be at least 1")
+    def __init__(self, app: ASGIApp, *, limiter: KeyedRateLimiter, path_prefix: str = "/api/") -> None:
         self.app = app
         self.limiter = limiter
-        self.trust_forwarded = trust_forwarded
-        self.trusted_proxies = trusted_proxies
         self.path_prefix = path_prefix
 
-    def client_key(self, scope: Scope) -> str:
+    @staticmethod
+    def client_key(scope: Scope) -> str:
         """Identify the client for rate limiting."""
         client = scope.get("client")
-        peer = str(client[0]) if client else "unknown"
-        if not self.trust_forwarded:
-            return peer
-        hops: list[str] = []
-        for name, value in scope.get("headers", []):
-            if name == b"x-forwarded-for":  # several headers are concatenated in order
-                hops += [part.strip() for part in value.decode("latin-1").split(",")]
-        hops = [hop for hop in hops if hop]
-        if not hops:
-            return peer
-        candidate = hops[-self.trusted_proxies] if len(hops) >= self.trusted_proxies else hops[0]
-        address = _forwarded_address(candidate)
-        return address if address is not None else peer
+        host = str(client[0]) if client else "unknown"
+        ip = parse_ip(host)
+        if isinstance(ip, ipaddress.IPv6Address):
+            if ip.ipv4_mapped is not None:
+                return str(ip.ipv4_mapped)
+            return str(ipaddress.IPv6Network((ip, 64), strict=False))
+        return str(ip) if ip is not None else host
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or not str(scope.get("path", "")).startswith(self.path_prefix):
+        path = str(scope.get("path", ""))
+        if scope["type"] != "http" or not (path.startswith(self.path_prefix) or path == "/metrics"):
             await self.app(scope, receive, send)
             return
         decision = self.limiter.check(self.client_key(scope))
@@ -105,16 +90,6 @@ class RateLimitMiddleware:
             await send(message)
 
         await self.app(scope, receive, send_with_headers)
-
-
-def _forwarded_address(value: str) -> str | None:
-    """IP address of an ``X-Forwarded-For`` entry (``ip``, ``ip:port``, ``[ipv6]:port``)."""
-    if value.startswith("[") and "]" in value:
-        value = value[1 : value.index("]")]
-    elif value.count(":") == 1:  # IPv4 with port
-        value = value.split(":", 1)[0]
-    ip = parse_ip(value)
-    return str(ip) if ip is not None else None
 
 
 class SecurityHeadersMiddleware:

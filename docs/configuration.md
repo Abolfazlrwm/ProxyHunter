@@ -5,7 +5,7 @@ Every key can be overridden with an environment variable: `PROXYHUNTER__<SECTION
 `PROXYHUNTER__TESTING__CONCURRENCY=32` or `PROXYHUNTER__API__EXPOSE_CONFIG_URIS=false`. Values are
 validated on start-up; unknown keys are rejected.
 
-The tables below list the code defaults of version 2.0.0rc2 (a test checks that every setting is documented).
+The tables below list the code defaults of version 2.0.0rc3 (a test checks that every setting is documented).
 
 ## `app`
 
@@ -108,11 +108,13 @@ The tables below list the code defaults of version 2.0.0rc2 (a test checks that 
 | `testing.policy.allowed_ports` | `[]` | empty = any port |
 | `testing.policy.blocked_ports` | `[0, 25, 135, 137, 138, 139, 445]` | never test these ports |
 | `testing.policy.endpoint_allowlist` | `[]` | domains or CIDRs; empty = any public endpoint |
+| `testing.policy.literal_endpoints_only` | `false` | Require IP literals before DNS; forced on in hosted validation, together with the explicit authorization allowlist. |
 | `testing.policy.endpoint_denylist` | `[]` | never test these domains/CIDRs |
 | `testing.throughput.enabled` | `false` | measure throughput of working proxies (optional) |
 | `testing.throughput.url` | `https://speed.cloudflare.com/__down?bytes=1000000` | download URL |
 | `testing.throughput.max_bytes` | `1000000` | bytes downloaded at most |
 | `testing.throughput.timeout` | `15.0` | seconds |
+| `testing.telegram.allow_dc_checks` | `true` | Permit Telegram data-center destinations. Hosted jobs force this off: MTProto is untestable, and generic SOCKS5 is not Telegram-verified. |
 | `testing.telegram.dc_id` | `2` | Telegram data center used for checks |
 | `testing.telegram.dc_addresses` | `{"1": "149.154.175.50", "2": "149.154.167.51", "3": "149....` | data center addresses |
 | `testing.telegram.dc_port` | `443` | data center port |
@@ -152,7 +154,8 @@ The tables below list the code defaults of version 2.0.0rc2 (a test checks that 
 | `publishing.include_untested_in_all` | `true` | `all-configs.txt` also lists validated, untested configurations |
 | `publishing.exclude_untrusted_sources` | `true` | never publish configurations seen only in `untrusted` sources |
 | `publishing.excluded_sources` | `[]` | source names never published |
-| `publishing.require_protocol_verification` | `false` | publish only protocol-level verified configurations |
+| `publishing.min_validation_level` | `tls` | minimum level in `reachability.json` (`tcp`, `tls`, `transport`, `handshake`, `protocol`); no credential or endpoint data is included. `protocol` omits all partial checks. The working API, lists and subscriptions always require protocol evidence. |
+| `publishing.require_protocol_verification` | `false` | shortcut for `min_validation_level: protocol` - publish only end-to-end verified configurations |
 | `publishing.rename_remarks` | `true` | replace remarks with `remark_template` |
 | `publishing.remark_template` | `{protocol} | {latency} | {category} | ProxyHunter` | fields: protocol, latency, category, score, index, network, security |
 | `publishing.telegram_link_style` | `https` | `https` (t.me) or `tg` |
@@ -168,10 +171,11 @@ The tables below list the code defaults of version 2.0.0rc2 (a test checks that 
 | `api.rate_limit_per_minute` | `120.0` | requests per client per minute |
 | `api.rate_limit_burst` | `30` | burst size |
 | `api.trust_forwarded_headers` | `false` | use X-Forwarded-For (only behind a trusted proxy) |
-| `api.trusted_proxy_count` | `1` | reverse proxies that append to X-Forwarded-For; the client is the entry this many positions from the right (left-most entries can be forged) |
+| `api.trusted_proxies` | `["127.0.0.1", "::1"]` | IP addresses or CIDR networks of your reverse proxies. With `trust_forwarded_headers`, `X-Forwarded-For` / `X-Forwarded-Proto` are only honoured when the connection comes from one of them; the client is the right-most address that is not a trusted proxy. Wildcards are rejected. |
 | `api.cors_origins` | `[]` | allowed CORS origins (GET only) |
 | `api.enable_dashboard` | `true` | serve the dashboard at `/dashboard/` |
 | `api.enable_docs` | `true` | serve the interactive documentation at `/docs`; it loads Swagger UI from a CDN, so set `false` where third-party scripts are not wanted (`/openapi.json` stays available) |
+| `api.enable_metrics` | `false` | serve Prometheus metrics at `/metrics` (aggregates only - no links, hosts, credentials, source URLs, error texts or private source names); requires `PROXYHUNTER_METRICS_TOKEN`, is rate limited and cached for 15 s, so expose it to the monitoring network only - see [monitoring](deployment.md#monitoring) |
 | `api.default_page_size` | `50` | items per page |
 | `api.max_page_size` | `500` | maximum `page_size` |
 | `api.expose_config_uris` | `false` | include share links (which embed proxy credentials) in API responses; keep false for public deployments - the same links are available in the published files |

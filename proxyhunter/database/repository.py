@@ -13,9 +13,22 @@ from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
-from sqlalchemy import ColumnElement, Select, and_, case, delete, func, literal, or_, select, update
+from sqlalchemy import (
+    ColumnElement,
+    Select,
+    Table,
+    and_,
+    bindparam,
+    case,
+    delete,
+    func,
+    literal,
+    or_,
+    select,
+    update,
+)
 from sqlalchemy.orm import Session, selectinload
 
 from proxyhunter.core.config import SourceDefinition
@@ -138,7 +151,7 @@ class ProxyQuery:
     search: str | None = None
     source_policy: SourcePolicy | None = None
     verified_since: datetime | None = None
-    require_level: str | None = None
+    min_level: ValidationLevel | None = None  # working configurations need at least this level
     not_expired_at: datetime | None = None
     sort: str = "score"
     descending: bool = True
@@ -212,6 +225,47 @@ def _offline_retest_due(now: datetime, backoff: timedelta, backoff_max: timedelt
     return or_(last_checked.is_(None), last_checked <= cutoff)
 
 
+# Proxy columns read and written by save_test_results (no ORM objects: one executemany UPDATE).
+_UPDATED = (
+    "status",
+    "status_reason",
+    "validation_level",
+    "last_checked_at",
+    "last_success_at",
+    "latency_ms",
+    "connect_ms",
+    "jitter_ms",
+    "throughput_kbps",
+    "quality_score",
+    "quality_category",
+    "check_count",
+    "success_count",
+    "failure_count",
+    "consecutive_failures",
+    "failure_kind",
+    "score_details",
+    "telegram_verified_at",
+)
+_STATE_COLUMNS = ("id", "fingerprint", "expires_at", *_UPDATED)
+
+
+def _sample(row: Mapping[str, Any]) -> Sample:
+    """Scoring sample for a test-history row that is about to be inserted."""
+    try:
+        level = ValidationLevel(row["validation_level"])
+    except ValueError:
+        level = ValidationLevel.NONE
+    return Sample(
+        tested_at=ensure_utc(row["tested_at"]) or row["tested_at"],
+        success=bool(row["success"]),
+        latency_ms=row["latency_ms"],
+        jitter_ms=row["jitter_ms"],
+        level=level,
+        attempts=int(row["attempts"] or 0),
+        successes=int(row["successes"] or 0),
+    )
+
+
 def interleave(groups: Sequence[Sequence[Any]], limit: int) -> list[Any]:
     """Round-robin merge of ``groups`` (each keeps its own order), at most ``limit`` items."""
     result: list[Any] = []
@@ -268,6 +322,8 @@ class ProxyRepository:
             for name, record in existing.items():
                 if name not in configured:
                     record.enabled = False
+                    if record.location == "private":  # written by 1.0.0, which had no private flag
+                        record.private = True
             session.flush()
             return {name: record.id for name, record in existing.items()}
 
@@ -315,7 +371,7 @@ class ProxyRepository:
                 select(
                     ProxySourceLink.source_id,
                     func.count(ProxySourceLink.proxy_id),
-                    func.sum(case((ProxyRecord.status == ProxyStatus.WORKING.value, 1), else_=0)),
+                    func.sum(case((self._verified_working(), 1), else_=0)),
                 )
                 .join(ProxyRecord, ProxyRecord.id == ProxySourceLink.proxy_id)
                 .group_by(ProxySourceLink.source_id)
@@ -606,85 +662,115 @@ class ProxyRepository:
     def save_test_results(
         self, results: Sequence[CheckResult], scorer: QualityScorer, *, now: datetime | None = None
     ) -> None:
-        """Store test history, update proxy state and recompute quality scores."""
+        """Store test history, update proxy state and recompute quality scores.
+
+        Batched with Core statements: per batch of up to ``BATCH_SIZE`` results one query
+        for the proxies' state, one for their recent history, one multi-row INSERT for the
+        new history rows and one executemany UPDATE that writes every proxy once (scores
+        are computed in memory from the stored history plus the new results). The ORM
+        unit of work used to emit two UPDATEs per proxy, grouped into tiny batches whenever
+        working and failing proxies alternated.
+        """
         now = now or utcnow()
         since = now - timedelta(days=self.history_days)
+        window = scorer.settings.history_window
+        proxies = cast(Table, ProxyRecord.__table__)
+        history_table = cast(Table, TestResultRecord.__table__)
+        state_columns = [proxies.c[name] for name in _STATE_COLUMNS]
+        new_values = {
+            proxies.c[name]: bindparam(f"p_{name}", type_=proxies.c[name].type) for name in _UPDATED
+        }
+        write_state = update(proxies).where(proxies.c.id == bindparam("p_id")).values(new_values)
         with self.db.session() as session:
             for batch in chunked(results, BATCH_SIZE):
                 fingerprints = [result.fingerprint for result in batch]
-                records = {
-                    record.fingerprint: record
-                    for record in session.scalars(
-                        select(ProxyRecord).where(ProxyRecord.fingerprint.in_(fingerprints))
-                    )
+                states = {
+                    row["fingerprint"]: dict(row)
+                    for row in session.execute(
+                        select(*state_columns).where(proxies.c.fingerprint.in_(fingerprints))
+                    ).mappings()
                 }
+                if not states:
+                    continue
+                ids = [state["id"] for state in states.values()]
+                history = self._recent_samples(session, ids, since, window)
+                new_rows: list[dict[str, Any]] = []
                 for result in batch:
-                    record = records.get(result.fingerprint)
-                    if record is None:
+                    state = states.get(result.fingerprint)
+                    if state is None:
                         continue
-                    self._apply_result(session, record, result)
-                session.flush()
-                ids = [record.id for record in records.values()]
-                history = self._recent_samples(session, ids, since, scorer.settings.history_window)
-                for record in records.values():
+                    row = self._apply_result(state, result)
+                    if row is None:
+                        continue
+                    new_rows.append(row)
+                    if result.tested_at >= since:
+                        merged = [_sample(row), *history.get(state["id"], [])]
+                        merged.sort(key=lambda sample: sample.tested_at, reverse=True)
+                        history[state["id"]] = merged[:window]
+                if new_rows:
+                    session.execute(history_table.insert(), new_rows)
+                updates = []
+                for state in states.values():
                     breakdown = scorer.score(
-                        history.get(record.id, []),
+                        history.get(state["id"], []),
                         now=now,
-                        working=record.status == ProxyStatus.WORKING.value,
-                        lifetime=(record.success_count or 0, record.check_count or 0),
-                        expires_at=record.expires_at,
+                        working=state["status"] == ProxyStatus.WORKING.value,
+                        lifetime=(state["success_count"] or 0, state["check_count"] or 0),
+                        expires_at=state["expires_at"],
                     )
-                    record.quality_score = breakdown.score
-                    record.quality_category = breakdown.category.value
-                    record.score_details = breakdown.explain(computed_at=now)
+                    state["quality_score"] = breakdown.score
+                    state["quality_category"] = breakdown.category.value
+                    state["score_details"] = breakdown.explain(computed_at=now)
+                    updates.append({"p_id": state["id"], **{f"p_{name}": state[name] for name in _UPDATED}})
+                session.execute(write_state, updates)
 
     @staticmethod
-    def _apply_result(session: Session, record: ProxyRecord, result: CheckResult) -> None:
-        record.last_checked_at = result.tested_at
-        record.validation_level = result.level.value
+    def _apply_result(state: dict[str, Any], result: CheckResult) -> dict[str, Any] | None:
+        """Update a proxy ``state`` from ``result``; returns the history row to insert, if any."""
+        state["last_checked_at"] = result.tested_at
+        state["validation_level"] = result.level.value
         failure = None if result.success else (result.failure or FailureKind.ERROR).value
-        record.failure_kind = failure
+        state["failure_kind"] = failure
         if result.status in (ProxyStatus.INVALID, ProxyStatus.UNTESTABLE):
-            record.status = result.status.value
-            record.status_reason = truncate(result.error or result.status.value, 290)
-            return
-        session.add(
-            TestResultRecord(
-                proxy_id=record.id,
-                tested_at=result.tested_at,
-                success=result.success,
-                status=result.status.value,
-                stage=result.stage.value,
-                validation_level=result.level.value,
-                latency_ms=result.latency_ms,
-                connect_ms=result.connect_ms,
-                jitter_ms=result.jitter_ms,
-                throughput_kbps=result.throughput_kbps,
-                attempts=result.attempts,
-                successes=result.successes,
-                error=truncate(result.error, 290) if result.error else None,
-                failure_kind=failure,
-            )
-        )
-        record.check_count = (record.check_count or 0) + 1
+            state["status"] = result.status.value
+            state["status_reason"] = truncate(result.error or result.status.value, 290)
+            return None
+        row: dict[str, Any] = {
+            "proxy_id": state["id"],
+            "tested_at": result.tested_at,
+            "success": result.success,
+            "status": result.status.value,
+            "stage": result.stage.value,
+            "validation_level": result.level.value,
+            "latency_ms": result.latency_ms,
+            "connect_ms": result.connect_ms,
+            "jitter_ms": result.jitter_ms,
+            "throughput_kbps": result.throughput_kbps,
+            "attempts": result.attempts,
+            "successes": result.successes,
+            "error": truncate(result.error, 290) if result.error else None,
+            "failure_kind": failure,
+        }
+        state["check_count"] = (state["check_count"] or 0) + 1
         if result.success:
-            record.success_count = (record.success_count or 0) + 1
-            record.consecutive_failures = 0
-            record.last_success_at = result.tested_at
-            record.status = ProxyStatus.WORKING.value
-            record.status_reason = None
-            record.latency_ms = result.latency_ms
-            record.connect_ms = result.connect_ms
-            record.jitter_ms = result.jitter_ms
+            state["success_count"] = (state["success_count"] or 0) + 1
+            state["consecutive_failures"] = 0
+            state["last_success_at"] = result.tested_at
+            state["status"] = ProxyStatus.WORKING.value
+            state["status_reason"] = None
+            state["latency_ms"] = result.latency_ms
+            state["connect_ms"] = result.connect_ms
+            state["jitter_ms"] = result.jitter_ms
             if result.throughput_kbps is not None:
-                record.throughput_kbps = result.throughput_kbps
+                state["throughput_kbps"] = result.throughput_kbps
             if result.telegram_verified:
-                record.telegram_verified_at = result.tested_at
+                state["telegram_verified_at"] = result.tested_at
         else:
-            record.failure_count = (record.failure_count or 0) + 1
-            record.consecutive_failures = (record.consecutive_failures or 0) + 1
-            record.status = ProxyStatus.OFFLINE.value
-            record.status_reason = truncate(result.error or "connectivity test failed", 290)
+            state["failure_count"] = (state["failure_count"] or 0) + 1
+            state["consecutive_failures"] = (state["consecutive_failures"] or 0) + 1
+            state["status"] = ProxyStatus.OFFLINE.value
+            state["status_reason"] = truncate(result.error or "connectivity test failed", 290)
+        return row
 
     @staticmethod
     def _recent_samples(
@@ -831,10 +917,9 @@ class ProxyRepository:
             stmt = stmt.where(
                 or_(ProxyRecord.status != working, ProxyRecord.last_success_at >= query.verified_since)
             )
-        if query.require_level is not None:
-            stmt = stmt.where(
-                or_(ProxyRecord.status != working, ProxyRecord.validation_level == query.require_level)
-            )
+        if query.min_level is not None:
+            accepted = [level.value for level in ValidationLevel if level.at_least(query.min_level)]
+            stmt = stmt.where(or_(ProxyRecord.status != working, ProxyRecord.validation_level.in_(accepted)))
         if query.not_expired_at is not None:
             stmt = stmt.where(
                 or_(ProxyRecord.expires_at.is_(None), ProxyRecord.expires_at > query.not_expired_at)
@@ -867,13 +952,8 @@ class ProxyRepository:
         with self.db.session() as session:
             filtered = self._apply_filters(select(ProxyRecord), query)
             total = session.scalar(select(func.count()).select_from(filtered.order_by(None).subquery())) or 0
-            stmt = (
-                self._apply_sort(filtered, query)
-                .options(selectinload(ProxyRecord.links).selectinload(ProxySourceLink.source))
-                .offset(max(0, query.offset))
-                .limit(max(1, query.limit))
-            )
-            items = [self._view(record) for record in session.scalars(stmt)]
+            stmt = self._apply_sort(filtered, query).offset(max(0, query.offset)).limit(max(1, query.limit))
+            items = self._load_views(session, stmt)
         return items, int(total)
 
     def list_proxies(
@@ -882,10 +962,74 @@ class ProxyRepository:
         """All proxies with ``statuses`` ordered by score (desc) then latency."""
         query = ProxyQuery(statuses=statuses, protocols=protocols, limit=10**9)
         with self.db.session() as session:
-            stmt = self._apply_sort(self._apply_filters(select(ProxyRecord), query), query).options(
-                selectinload(ProxyRecord.links).selectinload(ProxySourceLink.source)
+            stmt = self._apply_sort(self._apply_filters(select(ProxyRecord), query), query)
+            return self._load_views(session, stmt)
+
+    @staticmethod
+    def _load_views(session: Session, stmt: Any) -> list[ProxyView]:
+        """Build views from plain rows (two Core queries instead of ORM objects).
+
+        Publishing and API listings read thousands of proxies; loading ORM instances with
+        eagerly loaded source links dominated their run time.
+        """
+        proxies = cast(Table, ProxyRecord.__table__)
+        rows = session.execute(stmt.with_only_columns(*proxies.c)).mappings().all()
+        sources: dict[int, list[SourceRef]] = defaultdict(list)
+        ids = [row["id"] for row in rows]
+        for chunk in chunked(ids, 5000):
+            links = session.execute(
+                select(
+                    ProxySourceLink.proxy_id,
+                    SourceRecord.name,
+                    SourceRecord.trust,
+                    SourceRecord.publish,
+                    SourceRecord.private,
+                )
+                .join(SourceRecord, SourceRecord.id == ProxySourceLink.source_id)
+                .where(ProxySourceLink.proxy_id.in_(chunk))
+                .order_by(ProxySourceLink.proxy_id, ProxySourceLink.source_id)
             )
-            return [self._view(record) for record in session.scalars(stmt)]
+            for proxy_id, name, trust, publish, private in links:
+                sources[proxy_id].append(
+                    SourceRef(name=name, trust=trust, publish=publish, private=bool(private))
+                )
+        return [ProxyRepository._view_from_row(row, sources.get(row["id"], [])) for row in rows]
+
+    @staticmethod
+    def _view_from_row(row: Mapping[Any, Any], sources: list[SourceRef]) -> ProxyView:
+        return ProxyView(
+            id=row["id"],
+            fingerprint=row["fingerprint"],
+            protocol=Protocol(row["protocol"]),
+            host=row["host"],
+            port=row["port"],
+            uri=row["uri"],
+            remark=row["remark"],
+            network=row["network"],
+            security=row["security"],
+            is_telegram=bool(row["is_telegram"]),
+            status=ProxyStatus(row["status"]),
+            status_reason=row["status_reason"],
+            validation_level=row["validation_level"],
+            first_seen_at=row["first_seen_at"],
+            last_seen_at=row["last_seen_at"],
+            last_checked_at=row["last_checked_at"],
+            last_success_at=row["last_success_at"],
+            latency_ms=row["latency_ms"],
+            jitter_ms=row["jitter_ms"],
+            throughput_kbps=row["throughput_kbps"],
+            quality_score=float(row["quality_score"] or 0.0),
+            quality_category=QualityCategory(row["quality_category"] or "offline"),
+            check_count=row["check_count"] or 0,
+            success_count=row["success_count"] or 0,
+            failure_count=row["failure_count"] or 0,
+            expires_at=row["expires_at"],
+            extra=dict(row["extra"] or {}),
+            failure_kind=row["failure_kind"],
+            score_details=dict(row["score_details"]) if row["score_details"] else None,
+            telegram_verified_at=row["telegram_verified_at"],
+            sources=sources,
+        )
 
     def get(self, fingerprint: str) -> ProxyView | None:
         """Look up one proxy by fingerprint."""
@@ -917,22 +1061,51 @@ class ProxyRepository:
             ).all()
             return self._view(records[0]) if len(records) == 1 else None
 
+    @staticmethod
+    def _verified_working(*, telegram: bool = False) -> ColumnElement[bool]:
+        full = and_(
+            ProxyRecord.status == ProxyStatus.WORKING.value,
+            ProxyRecord.validation_level == ValidationLevel.PROTOCOL.value,
+        )
+        if telegram:
+            return and_(
+                full,
+                or_(
+                    ProxyRecord.protocol == Protocol.MTPROTO.value,
+                    ProxyRecord.telegram_verified_at >= ProxyRecord.last_success_at,
+                ),
+            )
+        return full
+
     def count_by_status(self) -> dict[str, int]:
-        """Number of proxies per status."""
+        """Public totals: a shallow successful check is reachable, not verified working."""
+        status = case(
+            (
+                and_(
+                    ProxyRecord.status == ProxyStatus.WORKING.value,
+                    or_(
+                        ProxyRecord.validation_level.is_(None),
+                        ProxyRecord.validation_level != ValidationLevel.PROTOCOL.value,
+                    ),
+                ),
+                "reachable",
+            ),
+            else_=ProxyRecord.status,
+        )
         with self.db.session() as session:
             rows = session.execute(
-                select(ProxyRecord.status, func.count()).group_by(ProxyRecord.status)
+                select(status.label("public_status"), func.count()).group_by("public_status")
             ).all()
-        return {str(status): int(count) for status, count in rows}
+        return {str(key): int(count) for key, count in rows}
 
     def protocol_breakdown(self, *, telegram_only: bool = False) -> list[dict[str, Any]]:
         """Totals, working counts and average latency per protocol."""
-        working = ProxyStatus.WORKING.value
+        working = self._verified_working(telegram=telegram_only)
         stmt = select(
             ProxyRecord.protocol,
             func.count(),
-            func.sum(case((ProxyRecord.status == working, 1), else_=0)),
-            func.avg(case((ProxyRecord.status == working, ProxyRecord.latency_ms), else_=None)),
+            func.sum(case((working, 1), else_=0)),
+            func.avg(case((working, ProxyRecord.latency_ms), else_=None)),
         ).group_by(ProxyRecord.protocol)
         if telegram_only:
             stmt = stmt.where(ProxyRecord.is_telegram.is_(True))
@@ -953,7 +1126,7 @@ class ProxyRepository:
         with self.db.session() as session:
             rows = session.execute(
                 select(ProxyRecord.quality_category, func.count())
-                .where(ProxyRecord.status == ProxyStatus.WORKING.value)
+                .where(self._verified_working())
                 .group_by(ProxyRecord.quality_category)
             ).all()
         return {str(category): int(count) for category, count in rows}
@@ -961,7 +1134,7 @@ class ProxyRepository:
     def working_latencies(self, *, telegram_only: bool = False) -> list[float]:
         """Latencies of all working proxies."""
         stmt = select(ProxyRecord.latency_ms).where(
-            ProxyRecord.status == ProxyStatus.WORKING.value, ProxyRecord.latency_ms.is_not(None)
+            self._verified_working(telegram=telegram_only), ProxyRecord.latency_ms.is_not(None)
         )
         if telegram_only:
             stmt = stmt.where(ProxyRecord.is_telegram.is_(True))

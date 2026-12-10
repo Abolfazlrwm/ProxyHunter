@@ -110,7 +110,7 @@ branch = true
 [tool.coverage.report]
 show_missing = true
 skip_covered = true
-fail_under = 85  # line + branch coverage gate (2.0.0rc2 measured 90.9 % in CI)
+fail_under = 85  # line + branch coverage gate (2.0.0rc3 measured 91.6 % in CI)
 exclude_also = [
     "if TYPE_CHECKING:",
     "raise NotImplementedError",

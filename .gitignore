@@ -42,3 +42,11 @@ config/private-*.yaml
 # OS files
 .DS_Store
 Thumbs.db
+
+# Private immutable local output snapshots (never Actions artifacts).
+**/.proxyhunter-generations/
+
+# Generated operator feeds are not repository release assets.
+/results/*.txt
+/results/*.json
+!/results/statistics.json

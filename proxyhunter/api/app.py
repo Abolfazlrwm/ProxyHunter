@@ -9,7 +9,10 @@ endpoint signatures reference run-time settings (page size limits) that FastAPI 
 be able to evaluate.
 """
 
+import hmac
 import math
+import os
+import re
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -19,10 +22,21 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, FastAPI, HTTPException, Path, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from proxyhunter import __version__
+from proxyhunter.api.metrics import (
+    CONTENT_TYPE,
+    RUN_KINDS,
+    MetricsMiddleware,
+    ProcessMetrics,
+    render,
+    run_families,
+    service_families,
+    statistics_families,
+)
 from proxyhunter.api.middleware import RateLimitMiddleware, SecurityHeadersMiddleware
 from proxyhunter.api.schemas import (
     ConfigOut,
@@ -31,6 +45,7 @@ from proxyhunter.api.schemas import (
     HistoryPointOut,
     ListedStatus,
     ProxyDetailOut,
+    ReadyOut,
     RunStatusOut,
     ScoreExplanationOut,
     SortField,
@@ -48,6 +63,7 @@ from proxyhunter.core.scoring import DISCLAIMER
 from proxyhunter.core.stats import StatisticsService
 from proxyhunter.core.utils import utcnow
 from proxyhunter.database.engine import Database
+from proxyhunter.database.migrations import LATEST_VERSION
 from proxyhunter.database.repository import ProxyQuery, ProxyRepository, ProxyView, SourcePolicy
 from proxyhunter.protocols.registry import create_default_registry
 
@@ -84,6 +100,9 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
     publisher = Publisher(settings, repository, registry)
     cache = _TTLCache(STATS_TTL_SECONDS)
     api = settings.api
+    metrics_token = os.environ.get("PROXYHUNTER_METRICS_TOKEN", "") if api.enable_metrics else ""
+    if api.enable_metrics and not re.fullmatch(r"[A-Za-z0-9_-]{32,256}", metrics_token):
+        raise ValueError("metrics require PROXYHUNTER_METRICS_TOKEN (32-256 URL-safe characters)")
     policy = settings.publishing
 
     @asynccontextmanager
@@ -105,10 +124,12 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
     app.add_middleware(
         RateLimitMiddleware,
         limiter=KeyedRateLimiter(api.rate_limit_per_minute / 60.0, api.rate_limit_burst),
-        trust_forwarded=api.trust_forwarded_headers,
-        trusted_proxies=api.trusted_proxy_count,
     )
     app.add_middleware(SecurityHeadersMiddleware)
+    process_metrics = ProcessMetrics()
+    if api.enable_metrics:
+        process_metrics.instrument(db.engine)
+        app.add_middleware(MetricsMiddleware, metrics=process_metrics)  # sees 429s and errors too
     if api.cors_origins:
         app.add_middleware(
             CORSMiddleware,
@@ -117,6 +138,11 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
             allow_headers=["*"],
             max_age=600,
         )
+    if api.trust_forwarded_headers:
+        # Added last = outermost: the client address is resolved before rate limiting. Only
+        # peers listed in api.trusted_proxies may set X-Forwarded-For / X-Forwarded-Proto;
+        # the client is the right-most address that is not a trusted proxy.
+        app.add_middleware(ProxyHeadersMiddleware, trusted_hosts=api.trusted_proxies)
 
     @app.exception_handler(Exception)
     async def unhandled(request: Request, exc: Exception) -> JSONResponse:
@@ -136,7 +162,7 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
             statuses=statuses,
             source_policy=source_policy(),
             verified_since=now - timedelta(hours=policy.max_age_hours),
-            require_level=ValidationLevel.PROTOCOL.value if policy.require_protocol_verification else None,
+            min_level=ValidationLevel.PROTOCOL,
             not_expired_at=now,
         )
 
@@ -215,7 +241,7 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
 
     @router.get("/health", response_model=HealthOut, tags=["system"])
     def health() -> HealthOut:
-        """Service and database health."""
+        """Liveness and database health (always 200 while the process serves requests)."""
         database_ok = db.ping()
         last_collect = repository.last_run(["collect", "run"]) if database_ok else None
         last_test = repository.last_run(["test", "run"]) if database_ok else None
@@ -231,6 +257,37 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
             if last_test and last_test["finished_at"]
             else None,
         )
+
+    @router.get(
+        "/ready",
+        response_model=ReadyOut,
+        tags=["system"],
+        responses={503: {"model": ReadyOut, "description": "not ready"}},
+    )
+    def ready() -> JSONResponse:
+        """Readiness: 200 when the database answers and its schema is current, else 503."""
+        database_ok = db.ping()
+        version: int | None = None
+        if database_ok:
+            try:
+                version = db.schema_version()
+            except Exception:  # the database went away between the two queries
+                database_ok = False
+        ok = database_ok and version == LATEST_VERSION
+        if ok:
+            reason = None
+        elif not database_ok:
+            reason = "database unavailable"
+        else:
+            reason = f"schema version {version}, expected {LATEST_VERSION} (run init-db)"
+        body = ReadyOut(
+            status="ready" if ok else "not_ready",
+            database=database_ok,
+            schema_version=version,
+            expected_schema_version=LATEST_VERSION,
+            reason=reason,
+        )
+        return JSONResponse(status_code=200 if ok else 503, content=body.model_dump())
 
     @router.get("/stats", tags=["statistics"])
     def stats() -> dict[str, Any]:
@@ -502,6 +559,7 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
         """Latest collection, validation and publication runs."""
         counts = repository.count_by_status()
         totals = {state.value: int(counts.get(state.value, 0)) for state in ProxyStatus}
+        totals["reachable"] = int(counts.get("reachable", 0))
         totals["discovered"] = sum(totals.values())
         return StatusOut(
             version=__version__,
@@ -513,6 +571,44 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
         )
 
     app.include_router(router)
+
+    if api.enable_metrics:
+
+        @app.get("/metrics", include_in_schema=False)
+        def metrics(request: Request) -> PlainTextResponse:
+            """Prometheus metrics; database-derived values are cached like /api/v1/stats."""
+            headers = request.headers.getlist("authorization")
+            scheme, _, credential = headers[0].partition(" ") if len(headers) == 1 else ("", "", "")
+            if not (
+                scheme.lower() == "bearer"
+                and credential.isascii()
+                and hmac.compare_digest(credential, metrics_token)
+            ):
+                raise HTTPException(401, "authentication required", headers={"WWW-Authenticate": "Bearer"})
+            snapshot = cache.get("metrics")
+            if snapshot is None:
+                try:
+                    families = statistics_families(stats())
+                    families += run_families(
+                        {kind: repository.last_run([kind], successful_only=False) for kind in RUN_KINDS}
+                    )
+                    database_up, version = True, db.schema_version()
+                except Exception as exc:  # report the outage instead of failing the scrape
+                    log.warning("metrics.database_unavailable", error=type(exc).__name__)
+                    families, database_up, version = [], False, None
+                families = [
+                    *service_families(
+                        version=__version__,
+                        database_up=database_up,
+                        schema_version=version,
+                        latest=LATEST_VERSION,
+                    ),
+                    *families,
+                ]
+                snapshot = render(families)
+                cache.set("metrics", snapshot)
+            body = snapshot + render(process_metrics.families())
+            return PlainTextResponse(body, media_type=CONTENT_TYPE)
 
     if api.enable_dashboard and DASHBOARD_DIR.is_dir():
         app.mount("/dashboard", StaticFiles(directory=DASHBOARD_DIR, html=True), name="dashboard")

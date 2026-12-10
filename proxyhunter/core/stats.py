@@ -48,6 +48,7 @@ class StatisticsService:
         now = now or utcnow()
         counts = self.repository.count_by_status()
         totals = {status.value: counts.get(status.value, 0) for status in ProxyStatus}
+        totals["reachable"] = int(counts.get("reachable", 0))
         totals["discovered"] = sum(counts.values())
 
         latencies = self.repository.working_latencies()

@@ -22,3 +22,5 @@ Only configurations that passed validation are published; see the main
 Every publication is validated as a whole before any file is written (links re-parsed, protocol and
 count consistency, attribution limited to public sources), so a failed run leaves the previous files
 untouched. Public configurations change quickly; always prefer the most recent files.
+
+Generated endpoint lists and subscriptions are no longer tracked in v2. Local copies and old Git history are unchanged. Only typed aggregate statistics are committed. The initial migrated v1 snapshot retains its original timestamp and verification semantics; it is not evidence of v2 end-to-end availability.

@@ -168,26 +168,77 @@ def test_rate_limiting(make_settings: SettingsFactory) -> None:
         database.dispose()
 
 
-def test_forwarded_for_uses_the_address_appended_by_the_trusted_proxy(make_settings: SettingsFactory) -> None:
+def limited_codes(client: TestClient, forwarded: list[str | None]) -> list[int]:
+    codes = []
+    for value in forwarded:
+        headers = {"X-Forwarded-For": value} if value is not None else {}
+        codes.append(client.get("/api/v1/health", headers=headers).status_code)
+    return codes
+
+
+@pytest.mark.parametrize("trust", [True, False])
+def test_forwarded_for_from_untrusted_peers_is_ignored(make_settings: SettingsFactory, trust: bool) -> None:
+    # the TestClient peer ("testclient") is not a trusted proxy: a client reaching the API
+    # directly cannot escape its bucket by rotating forged X-Forwarded-For values
     settings = make_settings(
-        api={"rate_limit_per_minute": 1, "rate_limit_burst": 2, "trust_forwarded_headers": True}
+        api={"rate_limit_per_minute": 1, "rate_limit_burst": 2, "trust_forwarded_headers": trust}
     )
     database = seed(settings)
     try:
         with TestClient(create_app(settings, database=database)) as client:
-            # rotating forged left-most entries does not escape the limit of the real address
-            codes = [
-                client.get(
-                    "/api/v1/health", headers={"X-Forwarded-For": f"10.9.8.{index}, 203.0.113.7"}
-                ).status_code
-                for index in range(4)
+            assert limited_codes(client, [f"198.51.100.{index}" for index in range(5)]) == [
+                200,
+                200,
+                429,
+                429,
+                429,
             ]
-            assert codes == [200, 200, 429, 429]
-            # another client, as seen by the proxy, has its own budget
-            other = client.get("/api/v1/health", headers={"X-Forwarded-For": "198.51.100.9"})
-            assert other.status_code == 200
     finally:
         database.dispose()
+
+
+def test_forwarded_for_from_a_trusted_proxy(make_settings: SettingsFactory) -> None:
+    settings = make_settings(
+        api={
+            "rate_limit_per_minute": 1,
+            "rate_limit_burst": 2,
+            "trust_forwarded_headers": True,
+            "trusted_proxies": ["127.0.0.1", "10.0.0.0/8"],
+        }
+    )
+    database = seed(settings)
+    try:
+        app = create_app(settings, database=database)
+        with TestClient(app, client=("127.0.0.1", 40000)) as proxy:
+            # client -> 10.1.2.3 (internal proxy) -> 127.0.0.1 (edge proxy) -> API: forged left-most
+            # entries are ignored, the right-most untrusted address is the client
+            forged = [f"6.6.6.{index}, 203.0.113.7, 10.1.2.3" for index in range(4)]
+            assert limited_codes(proxy, forged) == [200, 200, 429, 429]
+            assert limited_codes(proxy, ["198.51.100.9"]) == [200]  # another client, own bucket
+            assert limited_codes(proxy, [None, None, None]) == [200, 200, 429]  # no header: the proxy itself
+            assert limited_codes(proxy, [" , "]) == [429]  # empty entries: still the proxy's bucket
+            # every hop trusted: the left-most one is the client (uvicorn semantics), its own bucket
+            assert limited_codes(proxy, ["10.9.9.9", "10.9.9.9", "10.9.9.9"]) == [200, 200, 429]
+        with TestClient(app, client=("192.0.2.200", 40000)) as stranger:  # same headers, untrusted peer
+            assert limited_codes(stranger, ["203.0.113.50", "203.0.113.51", "203.0.113.52"]) == [
+                200,
+                200,
+                429,
+            ]
+    finally:
+        database.dispose()
+
+
+@pytest.mark.parametrize("entry", ["*", "example.com", "10.0.0.0/33", ""])
+def test_trusted_proxies_must_be_explicit_addresses(entry: str) -> None:
+    with pytest.raises(ValueError, match="trusted_proxies"):
+        Settings.model_validate({"api": {"trusted_proxies": [entry]}})
+    assert Settings.model_validate(
+        {"api": {"trusted_proxies": ["10.0.0.0/8", "::1"]}}
+    ).api.trusted_proxies == [
+        "10.0.0.0/8",
+        "::1/128",
+    ]
 
 
 def test_api_is_credential_free_by_default(make_settings: SettingsFactory) -> None:

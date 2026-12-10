@@ -11,7 +11,8 @@ a scanner.
 ## Data exposure
 
 * Only configurations allowed by the publication policy are listed: working ones verified within
-  `publishing.max_age_hours`, plus untested ones when `publishing.include_untested_in_all` is on.
+  `publishing.max_age_hours` whose check reached end-to-end `protocol` verification,
+  plus untested ones when `publishing.include_untested_in_all` is on.
   Configurations seen only in excluded, untrusted or private sources are never returned.
 * Share links (`uri`, `link`) embed proxy credentials and are **omitted** unless
   `api.expose_config_uris: true` (default `false`).
@@ -23,7 +24,8 @@ a scanner.
 
 | Endpoint | Parameters | Description |
 | --- | --- | --- |
-| `/api/v1/health` | | service and database health, last collection/test time |
+| `/api/v1/health` | | liveness: service and database health, last collection/test time (always `200`) |
+| `/api/v1/ready` | | readiness: `200` when the database answers and its schema is current, otherwise `503` with a `reason` |
 | `/api/v1/status` | | schema version, totals and the latest collection, validation and publication runs (counts only) |
 | `/api/v1/stats` | | the `statistics.json` document (totals, protocols, failures, quality, Telegram, sources, history) |
 | `/api/v1/sources` | | source reliability statistics (public sources): fetch success, consecutive failures, `cooldown_until` while a failing source is paused, and `last_rejected` - invalid links of the last fetch per category |
@@ -38,6 +40,14 @@ a scanner.
 `sort` is `score`, `latency`, `last_checked` or `first_seen`; `order` is `asc` or `desc`; `q` matches
 the host (case-insensitive substring, 1-64 characters). `id` is the first 16 hex digits of the
 configuration fingerprint, as returned by the listings.
+
+## Metrics
+
+With `api.enable_metrics: true`, `GET /metrics` (bearer-authenticated, rate limited, not in the
+OpenAPI schema) returns Prometheus metrics in text format 0.0.4: aggregates from the statistics
+document, the latest pipeline runs and this process's request and database statement counters.
+The metrics are listed in [deployment.md](deployment.md#monitoring); they contain no links, hosts,
+credentials, source URLs, error texts or private source names.
 
 ## Examples
 

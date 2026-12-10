@@ -125,39 +125,18 @@ def test_retry_policy_delay_bounds() -> None:
 
 
 @pytest.mark.parametrize(
-    ("headers", "trust", "proxies", "expected"),
+    ("client", "expected"),
     [
-        pytest.param([(b"x-forwarded-for", b"203.0.113.7")], False, 1, "192.0.2.10", id="not-trusted"),
-        pytest.param(
-            [(b"x-forwarded-for", b"6.6.6.6, 203.0.113.7")], True, 1, "203.0.113.7", id="right-most"
-        ),
-        pytest.param(
-            [(b"x-forwarded-for", b"6.6.6.6"), (b"x-forwarded-for", b"203.0.113.7, 198.51.100.1")],
-            True,
-            2,
-            "203.0.113.7",
-            id="two-proxies-two-headers",
-        ),
-        pytest.param([(b"x-forwarded-for", b"203.0.113.7")], True, 3, "203.0.113.7", id="short-chain"),
-        pytest.param([(b"x-forwarded-for", b"203.0.113.7:4711")], True, 1, "203.0.113.7", id="ipv4-port"),
-        pytest.param([(b"x-forwarded-for", b"[2001:db8::1]:443")], True, 1, "2001:db8::1", id="ipv6-port"),
-        pytest.param([(b"x-forwarded-for", b"unknown")], True, 1, "192.0.2.10", id="garbage-falls-back"),
-        pytest.param([(b"x-forwarded-for", b" , ")], True, 1, "192.0.2.10", id="empty-entries"),
-        pytest.param([], True, 1, "192.0.2.10", id="no-header"),
+        pytest.param(("192.0.2.10", 5555), "192.0.2.10", id="ipv4"),
+        pytest.param(("2001:db8:1:2:aaaa::1", 5555), "2001:db8:1:2::/64", id="ipv6-grouped-per-64"),
+        pytest.param(("2001:db8:1:2:ffff::9", 5555), "2001:db8:1:2::/64", id="same-64-same-key"),
+        pytest.param(("::ffff:192.0.2.10", 5555), "192.0.2.10", id="ipv4-mapped"),
+        pytest.param(("testclient", 50000), "testclient", id="non-ip-peer"),
+        pytest.param(None, "unknown", id="no-client"),
     ],
 )
-def test_rate_limit_client_key(
-    headers: list[tuple[bytes, bytes]], trust: bool, proxies: int, expected: str
-) -> None:
+def test_rate_limit_client_key(client: tuple[str, int] | None, expected: str) -> None:
     from proxyhunter.api.middleware import RateLimitMiddleware
 
-    async def app(scope: object, receive: object, send: object) -> None:  # pragma: no cover - not called
-        return None
-
-    middleware = RateLimitMiddleware(
-        app, limiter=KeyedRateLimiter(1, 1), trust_forwarded=trust, trusted_proxies=proxies
-    )
-    scope = {"type": "http", "path": "/api/v1/health", "client": ("192.0.2.10", 5555), "headers": headers}
-    assert middleware.client_key(scope) == expected
-    with pytest.raises(ValueError):
-        RateLimitMiddleware(app, limiter=KeyedRateLimiter(1, 1), trusted_proxies=0)
+    scope = {"type": "http", "path": "/api/v1/health", "client": client, "headers": []}
+    assert RateLimitMiddleware.client_key(scope) == expected

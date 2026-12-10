@@ -1,0 +1,356 @@
+{
+  "description": "Synthetic share links (RFC 5737 / RFC 3849 documentation addresses, made-up credentials) for gRPC, XHTTP, uTLS fingerprints, MTProto and SOCKS5. Each entry states whether parsing fails (parse_error = category), parsing succeeds but structural validation fails (invalid), or the link is valid - then max_level is the strongest level a successful check can report (tcp / tls / protocol), parsed lists fields of the parsed link, preserved lists fields that must survive a round trip through the canonical published link, and policy=blocked marks endpoints the default security policy refuses. Used by tests/unit/test_protocol_fixtures.py.",
+  "links": [
+    {
+      "id": "grpc-vless-tls",
+      "family": "grpc",
+      "link": "vless://c0a8e3f1-5b6d-4e2a-9f7c-1d2e3f4a5b6c@192.0.2.10:443?encryption=none&type=grpc&serviceName=svc&mode=gun&security=tls&sni=grpc.example&alpn=h2&fp=chrome",
+      "protocol": "vless",
+      "max_level": "tls",
+      "preserved": {
+        "service_name": "svc",
+        "fingerprint": "chrome",
+        "extra": {
+          "mode": "gun"
+        }
+      }
+    },
+    {
+      "id": "grpc-vless-reality",
+      "family": "grpc",
+      "link": "vless://c0a8e3f1-5b6d-4e2a-9f7c-1d2e3f4a5b6c@192.0.2.10:443?encryption=none&type=grpc&serviceName=svc&mode=multi&security=reality&sni=www.example.com&pbk=Z84J2IelR9ch3k8VtlVhhs5ycBUlXA7wHBWcBrjqnAw&sid=ab12&fp=chrome",
+      "protocol": "vless",
+      "max_level": "tls",
+      "preserved": {
+        "service_name": "svc",
+        "reality_public_key": "Z84J2IelR9ch3k8VtlVhhs5ycBUlXA7wHBWcBrjqnAw",
+        "reality_short_id": "ab12",
+        "extra": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": "grpc-trojan-tls",
+      "family": "grpc",
+      "link": "trojan://fixture-pw@192.0.2.11:443?type=grpc&serviceName=tj&security=tls&sni=t.example",
+      "protocol": "trojan",
+      "max_level": "tls",
+      "preserved": {
+        "service_name": "tj"
+      }
+    },
+    {
+      "id": "grpc-vless-plain",
+      "family": "grpc",
+      "link": "vless://c0a8e3f1-5b6d-4e2a-9f7c-1d2e3f4a5b6c@192.0.2.12:80?encryption=none&type=grpc&serviceName=svc",
+      "protocol": "vless",
+      "max_level": "tcp",
+      "preserved": {
+        "service_name": "svc"
+      }
+    },
+    {
+      "id": "grpc-vmess-v2rayn",
+      "family": "grpc",
+      "link": "vmess://eyJ2IjoiMiIsInBzIjoiZml4dHVyZSIsImFkZCI6IjE5Mi4wLjIuNTAiLCJwb3J0IjoiNDQzIiwiaWQiOiJjMGE4ZTNmMS01YjZkLTRlMmEtOWY3Yy0xZDJlM2Y0YTViNmMiLCJhaWQiOiIwIiwic2N5IjoiYXV0byIsIm5ldCI6ImdycGMiLCJ0eXBlIjoibXVsdGkiLCJ0bHMiOiJ0bHMiLCJwYXRoIjoic3ZjIiwic25pIjoidi5leGFtcGxlIn0=",
+      "protocol": "vmess",
+      "max_level": "tls",
+      "preserved": {
+        "service_name": "svc",
+        "extra": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": "grpc-service-name-crlf",
+      "family": "grpc",
+      "link": "vless://c0a8e3f1-5b6d-4e2a-9f7c-1d2e3f4a5b6c@192.0.2.10:443?encryption=none&type=grpc&serviceName=a%0d%0aX-Injected:1&security=tls&sni=grpc.example",
+      "invalid": "service_name contains forbidden characters"
+    },
+    {
+      "id": "reality-without-public-key",
+      "family": "grpc",
+      "link": "vless://c0a8e3f1-5b6d-4e2a-9f7c-1d2e3f4a5b6c@192.0.2.10:443?encryption=none&type=grpc&serviceName=svc&security=reality&sni=www.example.com",
+      "invalid": "REALITY configuration without public key"
+    },
+    {
+      "id": "xhttp-vless-tls",
+      "family": "xhttp",
+      "link": "vless://c0a8e3f1-5b6d-4e2a-9f7c-1d2e3f4a5b6c@192.0.2.20:443?encryption=none&type=xhttp&path=%2Fxh&host=cdn.example&mode=auto&security=tls&sni=cdn.example&fp=firefox",
+      "protocol": "vless",
+      "max_level": "tls",
+      "preserved": {
+        "path": "/xh",
+        "host_header": "cdn.example",
+        "fingerprint": "firefox",
+        "extra": {
+          "mode": "auto"
+        }
+      }
+    },
+    {
+      "id": "xhttp-splithttp-alias",
+      "family": "xhttp",
+      "link": "vless://c0a8e3f1-5b6d-4e2a-9f7c-1d2e3f4a5b6c@192.0.2.20:443?encryption=none&type=splithttp&path=%2Fxh&security=tls&sni=cdn.example",
+      "protocol": "vless",
+      "max_level": "tls",
+      "preserved": {
+        "network": "xhttp",
+        "path": "/xh"
+      }
+    },
+    {
+      "id": "xhttp-extra-settings",
+      "family": "xhttp",
+      "link": "vless://c0a8e3f1-5b6d-4e2a-9f7c-1d2e3f4a5b6c@192.0.2.20:443?encryption=none&type=xhttp&path=%2Fxh&mode=packet-up&extra=%7B%22xPaddingBytes%22%3A%22100-1000%22%7D&security=tls&sni=cdn.example",
+      "protocol": "vless",
+      "max_level": "tls",
+      "preserved": {
+        "extra": {
+          "mode": "packet-up",
+          "extra": "{\"xPaddingBytes\":\"100-1000\"}"
+        }
+      }
+    },
+    {
+      "id": "xhttp-vless-reality",
+      "family": "xhttp",
+      "link": "vless://c0a8e3f1-5b6d-4e2a-9f7c-1d2e3f4a5b6c@192.0.2.21:443?encryption=none&type=xhttp&path=%2F&security=reality&sni=www.example.com&pbk=Z84J2IelR9ch3k8VtlVhhs5ycBUlXA7wHBWcBrjqnAw&sid=0a&fp=chrome",
+      "protocol": "vless",
+      "max_level": "tls",
+      "preserved": {
+        "path": "/",
+        "fingerprint": "chrome"
+      }
+    },
+    {
+      "id": "xhttp-vless-plain",
+      "family": "xhttp",
+      "link": "vless://c0a8e3f1-5b6d-4e2a-9f7c-1d2e3f4a5b6c@192.0.2.22:80?encryption=none&type=xhttp&path=%2Fxh",
+      "protocol": "vless",
+      "max_level": "tcp",
+      "preserved": {
+        "path": "/xh"
+      }
+    },
+    {
+      "id": "xhttp-path-newline",
+      "family": "xhttp",
+      "link": "vless://c0a8e3f1-5b6d-4e2a-9f7c-1d2e3f4a5b6c@192.0.2.20:443?encryption=none&type=xhttp&path=%2Fa%0ab&security=tls&sni=cdn.example",
+      "invalid": "path contains forbidden characters"
+    },
+    {
+      "id": "utls-randomized",
+      "family": "utls",
+      "link": "vless://c0a8e3f1-5b6d-4e2a-9f7c-1d2e3f4a5b6c@192.0.2.23:443?encryption=none&type=ws&path=%2Fws&security=tls&sni=w.example&fp=randomized",
+      "protocol": "vless",
+      "max_level": "protocol",
+      "preserved": {
+        "fingerprint": "randomized"
+      }
+    },
+    {
+      "id": "utls-vmess-v2rayn",
+      "family": "utls",
+      "link": "vmess://eyJ2IjoiMiIsInBzIjoiZml4dHVyZSIsImFkZCI6IjE5Mi4wLjIuNTAiLCJwb3J0IjoiNDQzIiwiaWQiOiJjMGE4ZTNmMS01YjZkLTRlMmEtOWY3Yy0xZDJlM2Y0YTViNmMiLCJhaWQiOiIwIiwic2N5IjoiYXV0byIsIm5ldCI6IndzIiwidHlwZSI6Im5vbmUiLCJ0bHMiOiJ0bHMiLCJwYXRoIjoiL3ciLCJob3N0Ijoidy5leGFtcGxlIiwic25pIjoidy5leGFtcGxlIiwiZnAiOiJzYWZhcmkifQ==",
+      "protocol": "vmess",
+      "max_level": "protocol",
+      "preserved": {
+        "fingerprint": "safari"
+      }
+    },
+    {
+      "id": "utls-dropped-without-tls",
+      "family": "utls",
+      "link": "vless://c0a8e3f1-5b6d-4e2a-9f7c-1d2e3f4a5b6c@192.0.2.23:80?encryption=none&type=ws&path=%2Fws&fp=chrome",
+      "protocol": "vless",
+      "max_level": "protocol",
+      "preserved": {
+        "fingerprint": null
+      }
+    },
+    {
+      "id": "utls-invalid-sni",
+      "family": "utls",
+      "link": "vless://c0a8e3f1-5b6d-4e2a-9f7c-1d2e3f4a5b6c@192.0.2.24:443?encryption=none&security=tls&sni=bad%20host&fp=chrome",
+      "invalid": "invalid SNI"
+    },
+    {
+      "id": "vmess-ws-ignores-header-type",
+      "family": "utls",
+      "link": "vmess://eyJ2IjoiMiIsInBzIjoiZml4dHVyZSIsImFkZCI6IjE5Mi4wLjIuNTAiLCJwb3J0IjoiNDQzIiwiaWQiOiJjMGE4ZTNmMS01YjZkLTRlMmEtOWY3Yy0xZDJlM2Y0YTViNmMiLCJhaWQiOiIwIiwic2N5IjoiYXV0byIsIm5ldCI6IndzIiwidHlwZSI6ImF1dG8iLCJ0bHMiOiIiLCJwYXRoIjoiL3ciLCJob3N0Ijoidy5leGFtcGxlIn0=",
+      "protocol": "vmess",
+      "max_level": "protocol",
+      "preserved": {
+        "path": "/w"
+      }
+    },
+    {
+      "id": "vmess-tcp-http-header",
+      "family": "utls",
+      "link": "vmess://eyJ2IjoiMiIsInBzIjoiZml4dHVyZSIsImFkZCI6IjE5Mi4wLjIuNTAiLCJwb3J0IjoiNDQzIiwiaWQiOiJjMGE4ZTNmMS01YjZkLTRlMmEtOWY3Yy0xZDJlM2Y0YTViNmMiLCJhaWQiOiIwIiwic2N5IjoiYXV0byIsIm5ldCI6InRjcCIsInR5cGUiOiJodHRwIiwidGxzIjoiIiwicGF0aCI6Ii8ifQ==",
+      "protocol": "vmess",
+      "max_level": "tcp",
+      "preserved": {
+        "header_type": "http"
+      }
+    },
+    {
+      "id": "mtproto-simple",
+      "family": "mtproto",
+      "link": "tg://proxy?server=192.0.2.30&port=443&secret=0123456789abcdef0123456789abcdef",
+      "protocol": "mtproto",
+      "max_level": "protocol",
+      "preserved": {
+        "extra": {
+          "secret_type": "simple"
+        }
+      }
+    },
+    {
+      "id": "mtproto-padded-dd",
+      "family": "mtproto",
+      "link": "tg://proxy?server=192.0.2.30&port=443&secret=dd0123456789abcdef0123456789abcdef",
+      "protocol": "mtproto",
+      "max_level": "protocol",
+      "preserved": {
+        "extra": {
+          "secret_type": "secure"
+        }
+      }
+    },
+    {
+      "id": "mtproto-fake-tls-ee",
+      "family": "mtproto",
+      "link": "https://t.me/proxy?server=192.0.2.31&port=443&secret=ee0123456789abcdef0123456789abcdef7777772e6578616d706c652e636f6d",
+      "protocol": "mtproto",
+      "max_level": "protocol",
+      "preserved": {
+        "extra": {
+          "secret_type": "fake_tls",
+          "fake_tls_domain": "www.example.com"
+        }
+      }
+    },
+    {
+      "id": "mtproto-fake-tls-base64",
+      "family": "mtproto",
+      "link": "tg://proxy?server=192.0.2.31&port=443&secret=7gEjRWeJq83vASNFZ4mrze93d3cuZXhhbXBsZS5jb20",
+      "protocol": "mtproto",
+      "max_level": "protocol",
+      "preserved": {
+        "extra": {
+          "secret_type": "fake_tls",
+          "fake_tls_domain": "www.example.com"
+        }
+      }
+    },
+    {
+      "id": "mtproto-short-secret",
+      "family": "mtproto",
+      "link": "tg://proxy?server=192.0.2.32&port=443&secret=0123",
+      "parse_error": "credentials"
+    },
+    {
+      "id": "mtproto-fake-tls-without-domain",
+      "family": "mtproto",
+      "link": "tg://proxy?server=192.0.2.32&port=443&secret=ee0123456789abcdef0123456789abcdef",
+      "parse_error": "credentials"
+    },
+    {
+      "id": "mtproto-port-zero",
+      "family": "mtproto",
+      "link": "tg://proxy?server=192.0.2.33&port=0&secret=0123456789abcdef0123456789abcdef",
+      "parse_error": "port"
+    },
+    {
+      "id": "mtproto-without-server",
+      "family": "mtproto",
+      "link": "tg://proxy?port=443&secret=0123456789abcdef0123456789abcdef",
+      "parse_error": "host"
+    },
+    {
+      "id": "mtproto-private-address",
+      "family": "mtproto",
+      "link": "tg://proxy?server=10.0.0.1&port=443&secret=0123456789abcdef0123456789abcdef",
+      "protocol": "mtproto",
+      "max_level": "protocol",
+      "policy": "blocked"
+    },
+    {
+      "id": "socks5-plain",
+      "family": "socks5",
+      "link": "socks5://192.0.2.40:1080",
+      "protocol": "socks5",
+      "max_level": "protocol"
+    },
+    {
+      "id": "socks5-auth-escaped",
+      "family": "socks5",
+      "link": "socks5://user:pa%40ss@192.0.2.41:1080",
+      "protocol": "socks5",
+      "max_level": "protocol",
+      "preserved": {
+        "username": "user",
+        "password": "pa@ss"
+      }
+    },
+    {
+      "id": "socks5-base64-userinfo",
+      "family": "socks5",
+      "link": "socks://dXNlcjpwYXNz@192.0.2.42:1080",
+      "protocol": "socks5",
+      "max_level": "protocol",
+      "preserved": {
+        "username": "user",
+        "password": "pass"
+      }
+    },
+    {
+      "id": "socks5-telegram",
+      "family": "socks5",
+      "link": "tg://socks?server=192.0.2.43&port=1080&user=u&pass=p",
+      "protocol": "socks5",
+      "max_level": "protocol",
+      "parsed": {
+        "is_telegram": true
+      },
+      "preserved": {
+        "username": "u",
+        "password": "p"
+      }
+    },
+    {
+      "id": "socks5-ipv6",
+      "family": "socks5",
+      "link": "socks5://[2001:db8::1]:1080",
+      "protocol": "socks5",
+      "max_level": "protocol",
+      "preserved": {
+        "host": "2001:db8::1"
+      }
+    },
+    {
+      "id": "socks5-without-port",
+      "family": "socks5",
+      "link": "socks5://192.0.2.44",
+      "parse_error": "encoding"
+    },
+    {
+      "id": "socks5-port-out-of-range",
+      "family": "socks5",
+      "link": "socks5://192.0.2.44:70000",
+      "parse_error": "port"
+    },
+    {
+      "id": "socks5-loopback",
+      "family": "socks5",
+      "link": "socks5://127.0.0.1:1080",
+      "protocol": "socks5",
+      "max_level": "protocol",
+      "policy": "blocked"
+    }
+  ]
+}

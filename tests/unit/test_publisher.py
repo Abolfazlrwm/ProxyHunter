@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
+import os
 from collections.abc import Iterator
 from datetime import timedelta
 from pathlib import Path
@@ -10,6 +12,7 @@ import pytest
 
 from proxyhunter.core.config import ScoringSettings, SourceDefinition
 from proxyhunter.core.dedup import Deduplicator
+from proxyhunter.core.generations import current_generation
 from proxyhunter.core.models import CheckResult, ProxyStatus, TestStage, Trust, ValidationLevel
 from proxyhunter.core.publisher import Publisher, atomic_write
 from proxyhunter.core.scoring import QualityScorer
@@ -108,7 +111,7 @@ def test_publish_respects_policy(
 ) -> None:
     settings, repo, found = seed(make_settings, registry, tmp_path)
     report = Publisher(settings, repo, registry).publish()
-    out = Path(settings.publishing.output_dir)
+    out = current_generation(Path(settings.publishing.output_dir))
     expected_files = {
         "all-configs.txt",
         "working-configs.txt",
@@ -173,7 +176,7 @@ def test_publish_thresholds_and_toggles(
         telegram_link_style="tg",
     )
     Publisher(settings, repo, registry).publish()
-    out = Path(settings.publishing.output_dir)
+    out = current_generation(Path(settings.publishing.output_dir))
     assert read(out / "working-configs.txt") == []
     assert read(out / "telegram-proxies.txt") == []
     everything = read(out / "all-configs.txt")
@@ -187,6 +190,91 @@ def test_atomic_write(tmp_path: Path) -> None:
     atomic_write(target, "c\n")
     assert target.read_text() == "c\n"
     assert [p.name for p in target.parent.iterdir()] == ["file.txt"]
+
+
+def snapshot(directory: Path) -> dict[str, bytes]:
+    return {path.name: path.read_bytes() for path in sorted(directory.iterdir())}
+
+
+@pytest.mark.parametrize("failing_file", range(1, 16))
+def test_a_failed_publish_keeps_the_previous_outputs(
+    make_settings: SettingsFactory,
+    registry: ProtocolRegistry,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    failing_file: int,
+) -> None:
+    """Disk full / I/O error while writing: nothing is replaced, no temporary files remain."""
+    settings, repo, _found = seed(make_settings, registry, tmp_path)
+    publisher = Publisher(settings, repo, registry)
+    publisher.publish(utcnow() - timedelta(hours=1))
+    out = current_generation(Path(settings.publishing.output_dir))
+    before = snapshot(out)
+    assert len(before) == 15  # includes reachability.json; the last file staged is the manifest
+
+    real_fsync = os.fsync
+    calls = 0
+
+    def failing_fsync(fd: int) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == failing_file:
+            raise OSError(28, "No space left on device")
+        real_fsync(fd)
+
+    monkeypatch.setattr(os, "fsync", failing_fsync)
+    with pytest.raises(OSError, match="No space left"):
+        publisher.publish()
+    assert snapshot(current_generation(Path(settings.publishing.output_dir))) == before
+    assert snapshot(out) == before
+
+    monkeypatch.setattr(os, "fsync", real_fsync)
+    publisher.publish()  # the next run succeeds and replaces everything
+    after = snapshot(current_generation(Path(settings.publishing.output_dir)))
+    assert after.keys() == before.keys() and after != before
+
+
+def test_an_interrupted_replacement_is_detectable_and_repaired(
+    make_settings: SettingsFactory,
+    registry: ProtocolRegistry,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed directory seal cannot expose a partially updated publication."""
+    settings, repo, found = seed(make_settings, registry, tmp_path)
+    publisher = Publisher(settings, repo, registry)
+    publisher.publish(utcnow() - timedelta(hours=1))
+    out = current_generation(Path(settings.publishing.output_dir))
+    before = snapshot(out)
+    offline = CheckResult(  # the next publish has different content
+        fingerprint=found["trojan"].fingerprint,
+        status=ProxyStatus.OFFLINE,
+        success=False,
+        stage=TestStage.TCP,
+        level=ValidationLevel.DNS,
+        tested_at=utcnow(),
+        attempts=3,
+        successes=0,
+    )
+    repo.save_test_results([offline], QualityScorer(ScoringSettings()))
+
+    real_rename = Path.rename
+
+    def failing_rename(self: Path, target: Path) -> Path:
+        raise PermissionError("cannot seal generation")
+
+    monkeypatch.setattr(Path, "rename", failing_rename)
+    with pytest.raises(PermissionError):
+        publisher.publish()
+    assert snapshot(current_generation(Path(settings.publishing.output_dir))) == before
+    monkeypatch.setattr(Path, "rename", real_rename)
+    publisher.publish()
+    assert snapshot(out) == before  # old pinned reader remains valid
+    repaired = snapshot(current_generation(Path(settings.publishing.output_dir)))
+    assert repaired != before
+    manifest = json.loads(repaired["manifest.json"])
+    for name, meta in manifest["files"].items():
+        assert hashlib.sha256(repaired[name]).hexdigest() == meta["sha256"], name
 
 
 def test_private_sources_are_never_named_or_published_by_default(
@@ -231,7 +319,7 @@ def test_private_sources_are_never_named_or_published_by_default(
         now=now,
     )
     Publisher(settings, repo, registry).publish(now)
-    output = tmp_path / "private-out"
+    output = current_generation(tmp_path / "private-out")
     working = (output / "working-configs.txt").read_text(encoding="utf-8")
     assert "sharedpw" in working  # also listed by a public source
     assert "privatepw" not in working  # only in a private source: not published by default
@@ -267,7 +355,7 @@ def test_telegram_outputs_require_a_data_center_check(
         now=later,
     )
     Publisher(settings, repo, registry).publish(later)
-    out = Path(settings.publishing.output_dir)
+    out = current_generation(Path(settings.publishing.output_dir))
     telegram = read(out / "telegram-proxies.txt")
     assert [link.split("?")[0] for link in telegram] == ["https://t.me/proxy"]  # MTProto only
     document = json.loads((out / "telegram-proxies.json").read_text(encoding="utf-8"))
@@ -288,7 +376,7 @@ def test_manifest_and_validation(
     settings, repo, _found = seed(make_settings, registry, tmp_path)
     publisher = Publisher(settings, repo, registry)
     publisher.publish()
-    out = Path(settings.publishing.output_dir)
+    out = current_generation(Path(settings.publishing.output_dir))
     manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["manifest_version"] == 1 and "untrusted" in manifest["notice"]
     assert manifest["sources"] == ["trusted-src"]
@@ -314,3 +402,95 @@ def test_manifest_and_validation(
     with pytest.raises(PublishValidationError):
         publisher.validate(rendered)
     assert {path.name: path.read_bytes() for path in out.iterdir()} == before
+
+
+def seed_levels(
+    settings_factory: SettingsFactory, registry: ProtocolRegistry, tmp_path: Path, **publishing: object
+):
+    """Three working proxies whose checks stopped at TCP, TLS and protocol level."""
+    settings = settings_factory(publishing={"output_dir": str(tmp_path / "out"), **publishing})
+    database = Database(settings.database)
+    database.create_schema()
+    _OPEN_DATABASES.append(database)
+    repo = ProxyRepository(database)
+    repo.sync_sources([SourceDefinition(name="src", type="url", url="https://x", trust=Trust.TRUSTED)])
+    links = {
+        ValidationLevel.TCP: "ss://MjAyMi1ibGFrZTMtYWVzLTEyOC1nY206YWJj@1.0.0.21:8388",
+        ValidationLevel.TLS: f"vless://{UUID}@1.0.0.22:443?security=tls&sni=a.example&type=grpc&serviceName=g",
+        ValidationLevel.PROTOCOL: f"vless://{UUID}@1.0.0.23:443?security=tls&sni=a.example&type=ws&path=%2Fws",
+    }
+    dedup = Deduplicator(registry)
+    now = utcnow()
+    for link in links.values():
+        dedup.add(registry.parse(link), "src", now)
+    found = dict(zip(links, dedup.results(), strict=True))
+    repo.upsert_discovered(list(found.values()), now=now)
+    repo.save_test_results(
+        [
+            CheckResult(
+                fingerprint=item.fingerprint,
+                status=ProxyStatus.WORKING,
+                success=True,
+                stage=TestStage.COMPLETE,
+                level=level,
+                tested_at=now,
+                latency_ms=100.0,
+                attempts=2,
+                successes=2,
+            )
+            for level, item in found.items()
+        ],
+        QualityScorer(ScoringSettings()),
+        now=now,
+    )
+    return settings, repo, {level: link.split("@")[1].split("?")[0] for level, link in links.items()}
+
+
+@pytest.mark.parametrize(
+    ("publishing", "minimum", "published"),
+    [
+        pytest.param({}, "tls", {ValidationLevel.TLS, ValidationLevel.PROTOCOL}, id="default-tls"),
+        pytest.param(
+            {"min_validation_level": "tcp"},
+            "tcp",
+            {ValidationLevel.TCP, ValidationLevel.TLS, ValidationLevel.PROTOCOL},
+            id="tcp",
+        ),
+        pytest.param(
+            {"require_protocol_verification": True}, "protocol", {ValidationLevel.PROTOCOL}, id="protocol"
+        ),
+    ],
+)
+def test_working_outputs_require_a_minimum_verification_level(
+    make_settings: SettingsFactory,
+    registry: ProtocolRegistry,
+    tmp_path: Path,
+    publishing: dict[str, object],
+    minimum: str,
+    published: set[ValidationLevel],
+) -> None:
+    settings, repo, endpoints = seed_levels(make_settings, registry, tmp_path, **publishing)
+    Publisher(settings, repo, registry).publish()
+    out = current_generation(Path(settings.publishing.output_dir))
+    working = "\n".join(read(out / "working-configs.txt"))
+    stats = json.loads((out / "statistics.json").read_text(encoding="utf-8"))
+    assert stats["totals"]["working"] == 1 and stats["totals"]["reachable"] == 2
+    assert sum(row["working"] for row in stats["protocols"]) == 1
+    partial = json.loads((out / "reachability.json").read_text(encoding="utf-8"))["configs"]
+    assert all(set(row) == {"id", "protocol", "validation_level", "last_checked_at"} for row in partial)
+    assert {row["validation_level"] for row in partial} == {
+        level.value for level in published if level != ValidationLevel.PROTOCOL
+    }
+    for level, endpoint in endpoints.items():
+        assert (endpoint in working) is (level == ValidationLevel.PROTOCOL), level
+    everything = "\n".join(read(out / "all-configs.txt"))
+    assert all(endpoint in everything for endpoint in endpoints.values())  # still listed as alive
+    manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["policy"]["min_validation_level"] == minimum
+
+
+def test_min_validation_level_must_include_a_connection(make_settings: SettingsFactory) -> None:
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError, match="min_validation_level"):
+        make_settings(publishing={"min_validation_level": "dns"})

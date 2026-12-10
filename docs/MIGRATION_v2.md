@@ -49,8 +49,8 @@ collection:                       # 2.0.0-rc.2
   failure_cooldown_after: 3
   failure_cooldown_hours: 6
   failure_cooldown_max_hours: 48
-api:                              # 2.0.0-rc.2
-  trusted_proxy_count: 1
+api:                              # 2.0.0-rc.3 (replaces rc.2's trusted_proxy_count)
+  trusted_proxies: [127.0.0.1, "::1"]
 testing:
   working_retest_share: 0.25
 scoring:
@@ -71,3 +71,5 @@ See [configuration.md](configuration.md) for the full reference.
   `q` host search on listings, `confidence` on listed items - see [api.md](api.md).
 * Statistics: `failures` (failure kinds per protocol) and `private_sources`; per source
   `cooldown_until`, `last_invalid_count` and `last_rejected` (2.0.0-rc.2).
+
+**Result layout change:** pin one verified directory via `python main.py snapshot` before consuming any generated files. Legacy flat files are not the active generation. See [publication snapshots](deployment.md#publication-snapshots-v2-migration).

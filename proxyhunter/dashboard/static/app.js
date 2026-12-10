@@ -73,7 +73,11 @@
     return "just now";
   }
 
+  const aggregateView = document.querySelector('meta[name="proxyhunter-view"][content="aggregates"]') !== null;
+
   function candidateUrls() {
+    // The Pages artifact contains aggregates only; never query sibling projects or raw feeds.
+    if (aggregateView) return ["./results/statistics.json"];
     const params = new URLSearchParams(window.location.search);
     const urls = [];
     // ?data= selects one of the fixed sources below; URLs from the query string are never
@@ -100,7 +104,7 @@
     let lastError = null;
     for (const url of urls) {
       try {
-        const response = await fetch(url, { cache: "no-store", headers: { Accept: "application/json" } });
+        const response = await fetch(url, { redirect: "error", cache: "no-store", headers: { Accept: "application/json" } });
         if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
         const data = await response.json();
         if (!data || typeof data !== "object" || !data.totals) throw new Error(`${url}: unexpected format`);
@@ -448,6 +452,7 @@
   }
 
   function staticConfigsUrl() {
+    if (aggregateView) return null;
     if (!activeSource || !/statistics\.json(\?.*)?$/.test(activeSource)) return null;
     return activeSource.replace(/statistics\.json(\?.*)?$/, "working-configs.json");
   }

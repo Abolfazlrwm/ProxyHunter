@@ -1,0 +1,152 @@
+name: Release artifacts
+
+# Trusted release pipeline, separate from the pull-request workflows:
+#
+# 1. build   (read-only)  wheel + sdist with the hash-pinned build backend, built twice from
+#            clean trees and compared (reproducible build check), CycloneDX SBOM of the
+#            runtime dependencies, SHA256SUMS, smoke test of the wheel.
+# 2. attest  (id-token)   signed SLSA build provenance for every file (Sigstore keyless,
+#            GitHub artifact attestations). Verify with:
+#              gh attestation verify <file> --repo Abolfazlrwm/ProxyHunter
+# 3. publish (contents)   only for pushed version tags: attaches the files to the existing
+#            GitHub release, or creates a DRAFT release that a maintainer reviews and
+#            publishes. Existing assets are never replaced.
+#
+# workflow_dispatch is a dry run: the files stay on the workflow run; attestations only when
+# requested. Pull requests that change the release tooling run the read-only build job only.
+# Docker images are published by docker.yml (opt-in) - not here.
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - requirements-release.txt
+      - requirements.txt
+      - pyproject.toml
+      - scripts/release_checks.py
+  workflow_dispatch:
+    inputs:
+      attest:
+        description: "Also record signed build provenance (public Sigstore log entry)"
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build, reproducibility check, SBOM and checksums
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install release tooling (hash-pinned lock file)
+        run: python -m pip install --require-hashes -r requirements-release.txt
+      - id: version
+        name: Package version (must match the tag)
+        run: |
+          version="$(python -c 'import ast, pathlib; tree = ast.parse(pathlib.Path("proxyhunter/__init__.py").read_text(encoding="utf-8")); print(next(node.value.value for node in tree.body if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "__version__"))')"
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            python -c 'import sys; from packaging.version import Version; tag, version = sys.argv[1:]; sys.exit(0 if Version(tag.removeprefix("v")) == Version(version) else f"tag {tag} does not match version {version}")' "${GITHUB_REF_NAME}" "${version}"
+          fi
+      - name: Build twice from clean trees and compare
+        run: |
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          export SOURCE_DATE_EPOCH
+          for name in a b; do
+            mkdir -p "${RUNNER_TEMP}/src-${name}"
+            git archive --format=tar HEAD | tar -x -C "${RUNNER_TEMP}/src-${name}"
+            (cd "${RUNNER_TEMP}/src-${name}" && python -m build --no-isolation --sdist --wheel --outdir "${RUNNER_TEMP}/dist-${name}")
+          done
+          python scripts/release_checks.py compare "${RUNNER_TEMP}/dist-a" "${RUNNER_TEMP}/dist-b" | tee -a "${GITHUB_STEP_SUMMARY}"
+          mkdir dist
+          cp "${RUNNER_TEMP}"/dist-a/* dist/
+      - name: SBOM (CycloneDX 1.6, runtime dependencies)
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          export SOURCE_DATE_EPOCH
+          sbom="dist/proxyhunter-${VERSION}.cdx.json"
+          cyclonedx-py requirements --pyproject pyproject.toml --mc-type application \
+            --output-reproducible --of JSON -o "${sbom}" requirements.txt
+          python scripts/release_checks.py sbom-version "${sbom}" "${VERSION}"
+      - name: Smoke test the wheel (clean virtual environment, locked dependencies)
+        run: |
+          python -m venv "${RUNNER_TEMP}/smoke"
+          "${RUNNER_TEMP}/smoke/bin/python" -m pip install --require-hashes -r requirements.txt
+          "${RUNNER_TEMP}/smoke/bin/python" -m pip install --no-deps dist/*.whl
+          "${RUNNER_TEMP}/smoke/bin/proxyhunter" --version
+      - name: Checksums
+        run: |
+          cd dist
+          sha256sum -- * > SHA256SUMS
+          { echo '### SHA256SUMS'; echo '```'; cat SHA256SUMS; echo '```'; } >> "${GITHUB_STEP_SUMMARY}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-dist
+          path: dist/
+          retention-days: 30
+          if-no-files-found: error
+
+  attest:
+    name: Signed build provenance
+    needs: build
+    if: ${{ github.ref_type == 'tag' || inputs.attest }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # Sigstore keyless signing
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-dist
+          path: dist
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: dist/SHA256SUMS
+
+  publish:
+    name: Attach to the GitHub release
+    needs: [build, attest]
+    if: ${{ github.event_name == 'push' && github.ref_type == 'tag' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-dist
+          path: dist
+      - name: Upload to the release (or create a draft)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" > /dev/null 2>&1; then
+            gh release upload "${TAG}" dist/* --repo "${GITHUB_REPOSITORY}"
+          else
+            flags=(--draft --verify-tag --title "ProxyHunter ${TAG}")
+            case "${TAG}" in *-*) flags+=(--prerelease) ;; esac
+            gh release create "${TAG}" dist/* --repo "${GITHUB_REPOSITORY}" "${flags[@]}" \
+              --notes "Draft created by the release workflow from ${GITHUB_SHA}. Review the notes and assets (verify with: gh attestation verify <file> --repo ${GITHUB_REPOSITORY}), then publish."
+          fi

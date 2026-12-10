@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       test_limit:
-        description: "Maximum number of configurations to test (digits only; empty = variable or 3000)"
+        description: "Maximum configurations (1-100; empty = configured limit or 100)"
         required: false
         default: ""
       skip_collect:
@@ -47,11 +47,19 @@ jobs:
       contents: read
     env:
       PYTHONUNBUFFERED: "1"
+      PROXYHUNTER__TESTING__POLICY__ENDPOINT_ALLOWLIST: ${{ secrets.PROXYHUNTER_AUTHORIZED_ENDPOINTS }}
+      PROXYHUNTER__TESTING__TEST_URL: ${{ secrets.PROXYHUNTER_AUTHORIZED_TEST_URL }}
       PROXYHUNTER__LOGGING__FORMAT: json
-      PROXYHUNTER__TESTING__CONCURRENCY: ${{ vars.PROXYHUNTER_TEST_CONCURRENCY || '128' }}
+      # Hosted scope is the approved endpoints and the single control URL, not Telegram DCs.
+      PROXYHUNTER__TESTING__POLICY__LITERAL_ENDPOINTS_ONLY: "true"
+      PROXYHUNTER__TESTING__CONCURRENCY: "4"
+      PROXYHUNTER__TESTING__PER_IP_CONCURRENCY: "1"
+      PROXYHUNTER__TESTING__CONNECTIONS_PER_SECOND: "2"
+      PROXYHUNTER__TESTING__TELEGRAM__ALLOW_DC_CHECKS: "false"
+      PROXYHUNTER__TESTING__THROUGHPUT__ENABLED: "false"
       PROXYHUNTER__PUBLISHING__MIN_QUALITY_SCORE: ${{ vars.PROXYHUNTER_MIN_QUALITY || '0' }}
-      # Optional external database; empty values are ignored (a cached SQLite file is used).
-      PROXYHUNTER__DATABASE__URL: ${{ secrets.PROXYHUNTER_DATABASE_URL }}
+      # Optional external database; empty values are ignored (an ephemeral SQLite file is used).
+      PROXYHUNTER__DATABASE__URL: ${{ github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || inputs.publish) && secrets.PROXYHUNTER_DATABASE_URL || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,20 +71,16 @@ jobs:
           cache: pip
           cache-dependency-path: requirements.txt
 
+      - name: Require a scoped authorization before collection or connectivity tests
+        run: python -I scripts/check_hosted_scope.py
+
       - name: Install (hash-pinned lock file)
         run: python -m pip install --require-hashes -r requirements.txt
-
-      - name: Restore database
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: data
-          key: proxyhunter-db-${{ github.run_id }}
-          restore-keys: proxyhunter-db-
 
       - name: Private sources (optional secret)
         id: private
         env:
-          PRIVATE_SOURCES: ${{ secrets.PROXYHUNTER_PRIVATE_SOURCES }}
+          PRIVATE_SOURCES: ${{ github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || inputs.publish) && secrets.PROXYHUNTER_PRIVATE_SOURCES || '' }}
         run: |
           if [ -n "${PRIVATE_SOURCES}" ]; then
             umask 077
@@ -96,53 +100,40 @@ jobs:
         env:
           # Read-only token, only sent to api.github.com for higher rate limits.
           GITHUB_TOKEN: ${{ github.token }}
-        run: python main.py collect || echo "::warning::collection failed for every source; publishing existing data"
+        run: python main.py collect --summary-only
 
       - name: 2-4. Validate, test, deduplicate and score
         env:
-          TEST_LIMIT: ${{ inputs.test_limit || vars.PROXYHUNTER_TEST_LIMIT || '3000' }}
+          TEST_LIMIT: ${{ inputs.test_limit || vars.PROXYHUNTER_TEST_LIMIT || '100' }}
         run: |
-          if ! [[ "${TEST_LIMIT}" =~ ^[0-9]{1,6}$ ]]; then
-            echo "::error::test limit must be a positive integer"
+          if ! [[ "${TEST_LIMIT}" =~ ^[1-9][0-9]{0,2}$ ]] || (( TEST_LIMIT > 100 )); then
+            echo "::error::hosted test limit must be between 1 and 100"
             exit 1
           fi
-          python main.py test --limit "${TEST_LIMIT}"
+          python main.py test --limit "${TEST_LIMIT}" --require-evidence
 
       - name: 5. Update output files
         run: python main.py publish
 
-      - name: 6. Statistics
+      - name: 6. Stage public aggregates only
         run: |
-          python main.py stats | tee stats.txt
-          {
-            echo "### ProxyHunter statistics"
-            echo '```'
-            cat stats.txt
-            echo '```'
-          } >> "${GITHUB_STEP_SUMMARY}"
+          generation="$(python main.py snapshot)"
+          python -I scripts/build_pages.py --generation "$generation"
+          echo 'Only the aggregate statistics document is uploaded.' >> "${GITHUB_STEP_SUMMARY}"
           python main.py prune
-
-      - name: Save database
-        # Caches of the default branch can be restored by pull-request workflows (forks
-        # included), so a database that may hold data from private sources is never cached.
-        if: ${{ always() && hashFiles('data/*.db') != '' && steps.private.outputs.configured != 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: data
-          key: proxyhunter-db-${{ github.run_id }}
 
       - name: Upload published results
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: published-results
-          path: results/
+          path: site/results/statistics.json
           retention-days: 3
           if-no-files-found: error
 
   commit:
     name: 7. Commit and publish changes
     needs: pipeline
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.publish }}
+    if: ${{ github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || inputs.publish) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -160,7 +151,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add results/
+          git add -- results/statistics.json
           if git diff --cached --quiet; then
             echo "No changes to publish."
             exit 0

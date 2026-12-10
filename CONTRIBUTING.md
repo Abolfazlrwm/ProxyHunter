@@ -85,7 +85,17 @@ tests/unit/test_properties.py` runs 2,000.
   redaction, network policy); add a property when a parser or policy gains a new invariant.
 * Public-internet tests are not part of the suite; mark any such test with `@pytest.mark.network`.
 * Security fixes come with a regression test (see `tests/unit/test_extractor.py` for hostile
-  documents and `tests/integration/test_api.py` for exposure rules).
+  documents and `tests/integration/test_api.py` for exposure rules). Show that the test fails
+  without the fix.
+* `tests/integration/test_dashboard_security.py` drives a headless Chrome, Edge or Chromium
+  (`PROXYHUNTER_BROWSER` overrides the search). Without a browser it is skipped locally; on CI
+  (`CI=true`) it fails instead, so the dashboard regression tests cannot silently disappear.
+* Migration and rollback tests (`tests/integration/test_migration_recovery.py`,
+  `tests/integration/test_postgresql.py`) run the released v1.0.0 code from the `v1.0.0` tag:
+  `git fetch origin tag v1.0.0` locally; CI sets `PROXYHUNTER_REQUIRE_RELEASE_FIXTURE=1` so a
+  missing tag fails.
+* `tests/fixtures/protocol_links.json` describes valid and invalid share links with the expected
+  parse error, validation error or verification depth - extend it when a parser changes.
 * Coverage (line + branch) must stay at or above the `fail_under` value in `pyproject.toml`.
 
 ## Database changes
@@ -102,7 +112,22 @@ tests/unit/test_properties.py` runs 2,000.
 
 `python benchmarks/run_benchmarks.py --baseline <git ref>` compares a released version with the
 working tree on the same machine (see [docs/benchmarks.md](docs/benchmarks.md)). Include the report
-when a change claims a performance effect.
+when a change claims a performance effect - preferably from the Benchmarks workflow, because timings
+on a busy workstation are not comparable. Database code must not issue statements per row:
+`tests/integration/test_large_dataset.py` and the statement-count tests in
+`tests/unit/test_database.py` fail when the number of SQL statements grows with the data.
+
+## Releases
+
+1. Merge the release candidate into `develop`, bump `proxyhunter.__version__` and the `CHANGELOG.md`
+   heading, wait for a green CI run on that exact commit.
+2. A maintainer pushes the tag (`git tag -a v2.0.0-rc.N`, or `-s` to sign it); `release.yml` checks
+   that the tag matches
+   the version, builds and compares two builds, writes the SBOM and `SHA256SUMS`, records signed
+   provenance and attaches everything to the release - creating a **draft** when none exists, which
+   the maintainer reviews and publishes. `docker.yml` scans the image of the tag and fails on fixable
+   high or critical vulnerabilities.
+3. Container images are pushed only when the repository variable `PUBLISH_DOCKER_IMAGE` is `true`.
 
 ## Branches, commits & pull requests
 

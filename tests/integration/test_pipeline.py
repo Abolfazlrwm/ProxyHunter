@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from proxyhunter.core.generations import current_generation
 from proxyhunter.core.models import ProxyStatus
 from proxyhunter.core.pipeline import Pipeline
 from tests.conftest import SettingsFactory
@@ -78,7 +79,7 @@ async def test_full_pipeline(
             assert tested.offline == 1
 
             report = pipeline.publish()
-            out = Path(settings.publishing.output_dir)
+            out = current_generation(Path(settings.publishing.output_dir))
             working = (out / "working-configs.txt").read_text(encoding="utf-8").splitlines()
             assert len(working) == 3
             assert all("127.0.0.1:1#" not in line and ":25" not in line for line in working)
@@ -127,7 +128,7 @@ async def test_publish_applies_source_flags_without_collecting(
     pipeline = Pipeline(settings)
     try:
         pipeline.publish()  # never collected: the private flag still comes from the configuration
-        output = Path(settings.publishing.output_dir)
+        output = current_generation(Path(settings.publishing.output_dir))
         statistics = json.loads((output / "statistics.json").read_text(encoding="utf-8"))
         assert statistics["private_sources"] == 1
         assert all("hidden-feed" not in path.read_text(encoding="utf-8") for path in output.iterdir())
