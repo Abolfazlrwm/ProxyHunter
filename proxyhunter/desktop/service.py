@@ -248,6 +248,8 @@ class DesktopService:
         self._source_definitions = self._load_source_definitions()
         self.settings = self.build_settings(self.preferences)
         self.restore_recovery = recover_interrupted_restore(self.database_path)
+        if self.restore_recovery is not None:
+            log.warning("interrupted restore recovered: %s", self.restore_recovery)
         self.database = Database(self.settings.database)
         self._open_database_path = self.database_path
         self.pipeline = CollectionPipeline(self.settings, database=self.database, registry=self.registry)

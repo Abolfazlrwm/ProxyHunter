@@ -164,13 +164,15 @@ def _prepare_interrupted_restore(imported: DesktopService, tmp_path: Path) -> tu
 
 
 def test_interrupted_restore_is_completed_on_next_start(
-    imported: DesktopService, app_paths: AppPaths, tmp_path: Path
+    imported: DesktopService, app_paths: AppPaths, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     database, staged, safety = _prepare_interrupted_restore(imported, tmp_path)
     assert not database.exists() and staged.exists()
-    service = DesktopService(app_paths, Preferences())
+    with caplog.at_level("WARNING", logger="proxyhunter.desktop"):
+        service = DesktopService(app_paths, Preferences())
     try:
         assert service.restore_recovery == "completed"
+        assert "interrupted restore recovered: completed" in caplog.text
         assert service.dashboard().total == 9  # the confirmed restore took effect
         assert not staged.exists() and safety.exists()  # the replaced database is still kept
     finally:
