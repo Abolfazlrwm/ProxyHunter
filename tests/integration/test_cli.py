@@ -157,3 +157,11 @@ async def test_cli_reports_paused_sources(tmp_path: Path, capsys: pytest.Capture
     assert "gone: paused after repeated failures until" in capsys.readouterr().out
     assert await run_cli("--config", str(path), "sources") == 0
     assert "paused until" in capsys.readouterr().out
+
+
+async def test_hosted_evidence_gate_fails_on_an_empty_database(tmp_path: Path) -> None:
+    fixture = tmp_path / "empty.txt"
+    fixture.touch()
+    config = write_config(tmp_path, "http://127.0.0.1:9/approved", fixture)
+    assert await run_cli("--config", str(config), "init-db") == 0
+    assert await run_cli("--config", str(config), "test", "--require-evidence") == 1

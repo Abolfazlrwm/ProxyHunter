@@ -57,10 +57,18 @@ def build_parser() -> argparse.ArgumentParser:
 
     collect = sub.add_parser("collect", help="collect configurations from enabled sources")
     collect.add_argument(
+        "--summary-only", action="store_true", help="omit per-source diagnostics; fail when no sources ran"
+    )
+    collect.add_argument(
         "--source", action="append", metavar="NAME", help="collect only this source (repeatable)"
     )
 
     test = sub.add_parser("test", help="validate and test stored configurations")
+    test.add_argument(
+        "--require-evidence",
+        action="store_true",
+        help="fail if no end-to-end success was observed in this run",
+    )
     test.add_argument("--limit", type=int, help="maximum number of configurations to test")
     test.add_argument(
         "--protocol",
@@ -135,6 +143,8 @@ def cmd_collect(settings: Settings, args: argparse.Namespace) -> int:
         f"{summary.discovered} unique configs, {summary.new} new, {summary.duplicates} duplicates, "
         f"{summary.invalid} rejected by policy, {summary.expired} expired"
     )
+    if args.summary_only:
+        return EXIT_OK if summary.sources > summary.failed_sources else EXIT_FAILURE
     for name, error in summary.errors.items():
         print(f"  ! {name}: {error}")
     for name, until in summary.cooling_down.items():
@@ -153,15 +163,21 @@ def cmd_test(settings: Settings, args: argparse.Namespace) -> int:
         pipeline.close()
     print(
         f"Tested {summary.tested}/{summary.selected} configs in {summary.duration_s}s: "
-        f"{summary.working} working, {summary.offline} offline, {summary.invalid} invalid, "
+        f"{summary.working} working, {summary.reachable} reachable, "
+        f"{summary.offline} offline, {summary.invalid} invalid, "
         f"{summary.untestable} untestable"
     )
     for protocol, counts in sorted(summary.by_protocol.items()):
         print(f"  {protocol:<12} {counts['working']:>6} / {counts['tested']:<6} working")
+    if summary.verification_levels:
+        print(
+            "  verification levels: "
+            + ", ".join(f"{k} {v}" for k, v in sorted(summary.verification_levels.items()))
+        )
     if summary.failures:
         failures = ", ".join(f"{kind} {count}" for kind, count in sorted(summary.failures.items()))
         print(f"  failures: {failures}")
-    return EXIT_OK
+    return EXIT_FAILURE if args.require_evidence and summary.working == 0 else EXIT_OK
 
 
 def cmd_publish(settings: Settings, args: argparse.Namespace) -> int:

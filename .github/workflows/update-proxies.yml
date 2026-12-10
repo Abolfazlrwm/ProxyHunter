@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       test_limit:
-        description: "Maximum number of configurations to test (digits only; empty = variable or 3000)"
+        description: "Maximum configurations (1-100; empty = configured limit or 100)"
         required: false
         default: ""
       skip_collect:
@@ -100,7 +100,7 @@ jobs:
         env:
           # Read-only token, only sent to api.github.com for higher rate limits.
           GITHUB_TOKEN: ${{ github.token }}
-        run: python main.py collect || echo "::warning::collection failed for every source; publishing existing data"
+        run: python main.py collect --summary-only
 
       - name: 2-4. Validate, test, deduplicate and score
         env:
@@ -110,7 +110,7 @@ jobs:
             echo "::error::hosted test limit must be between 1 and 100"
             exit 1
           fi
-          python main.py test --limit "${TEST_LIMIT}"
+          python main.py test --limit "${TEST_LIMIT}" --require-evidence
 
       - name: 5. Update output files
         run: python main.py publish

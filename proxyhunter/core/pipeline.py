@@ -60,6 +60,8 @@ class TestSummary:
     selected: int = 0
     tested: int = 0
     working: int = 0
+    reachable: int = 0
+    verification_levels: dict[str, int] = field(default_factory=dict)
     offline: int = 0
     invalid: int = 0
     untestable: int = 0
@@ -280,6 +282,11 @@ class Pipeline:
             ProxyStatus.INVALID: "invalid",
             ProxyStatus.UNTESTABLE: "untestable",
         }.get(result.status, "offline")
+        if result.success:
+            level = result.level.value
+            summary.verification_levels[level] = summary.verification_levels.get(level, 0) + 1
+            if result.level != ValidationLevel.PROTOCOL:
+                key = "reachable"
         setattr(summary, key, getattr(summary, key) + 1)
         if not result.success:
             kind = (result.failure or FailureKind.ERROR).value
@@ -287,7 +294,7 @@ class Pipeline:
         if protocol:
             bucket = summary.by_protocol.setdefault(protocol, {"tested": 0, "working": 0})
             bucket["tested"] += 1
-            if result.success:
+            if result.success and result.level == ValidationLevel.PROTOCOL:
                 bucket["working"] += 1
 
     # ------------------------------------------------------------------ publish
