@@ -20,7 +20,7 @@ import hashlib
 import json
 import os
 import tempfile
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -227,7 +227,7 @@ class Publisher:
             return None
         if config.protocol is Protocol.MTPROTO:
             return self.registry.to_uri(config)
-        config = replace(config, remark=self.remark_for(view, index))
+        config.remark = self.remark_for(view, index)  # a fresh object: no dataclasses.replace copy
         return self.registry.to_uri(config)
 
     def telegram_link(self, view: ProxyView) -> str | None:

@@ -34,6 +34,9 @@ All notable changes to this project are documented here. The format follows
   6 012 INSERT statements before, 24 after).
 - Publishing and the API listing load proxies and their source attribution with two Core queries
   instead of ORM objects with eagerly loaded relationships.
+- Parsing skips the URL-splitting Telegram check for every scheme other than `tg`, `http` and
+  `https` (it ran for each of the 2 x 20 000 links parsed while publishing the benchmark data set,
+  and for every extracted link).
 - `tests/integration/test_large_dataset.py` runs 6 000 configurations (plus duplicates) through
   extraction, de-duplication, storage, scoring and publishing on SQLite and PostgreSQL and fails if
   the number of SQL statements grows with the number of proxies.

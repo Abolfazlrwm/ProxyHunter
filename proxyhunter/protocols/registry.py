@@ -9,6 +9,8 @@ from proxyhunter.core.exceptions import ParseError, UnsupportedProtocolError
 from proxyhunter.core.models import Protocol, ProxyConfig
 from proxyhunter.protocols.base import ProtocolHandler
 
+_TELEGRAM_LINK_SCHEMES = frozenset({"tg", "http", "https"})
+
 
 class ProtocolRegistry:
     """Dispatches parsing, rendering, validation and fingerprinting by protocol."""
@@ -54,14 +56,19 @@ class ProtocolRegistry:
         text = uri.strip()
         if len(text) > 8192:
             raise ParseError("share link is too long", category="too_long")
+        scheme, sep, _ = text.partition("://")
+        scheme = scheme.lower()
+        handler = self._schemes.get(scheme) if sep else None
+        # Only tg:// and http(s)://t.me/ links can be Telegram links; skip that (urlsplit
+        # based) check for every other registered scheme - it ran for every parsed link.
+        if handler is not None and scheme not in _TELEGRAM_LINK_SCHEMES:
+            return handler.parse(text)
         if is_telegram_link(text):
             return parse_telegram_link(text)
-        scheme, sep, _ = text.partition("://")
         if not sep:
             raise ParseError("not a URI")
-        handler = self._schemes.get(scheme.lower())
         if handler is None:
-            raise UnsupportedProtocolError(f"unsupported scheme {scheme.lower()!r}")
+            raise UnsupportedProtocolError(f"unsupported scheme {scheme!r}")
         return handler.parse(text)
 
     def validate(self, config: ProxyConfig) -> None:
