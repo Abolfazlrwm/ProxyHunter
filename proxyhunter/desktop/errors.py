@@ -15,10 +15,10 @@ Classification rules:
 from __future__ import annotations
 
 import errno
+import re
 import socket
 import sqlite3
 from collections.abc import Iterator
-from pathlib import Path
 
 from proxyhunter.core.exceptions import ProxyHunterError, StorageError
 from proxyhunter.core.redaction import redact
@@ -91,7 +91,8 @@ def _classify_database(exc: BaseException) -> str:
 
 
 def _disk_full_message(exc: OSError) -> str:
-    name = Path(str(exc.filename)).name if exc.filename else ""
+    # last path component for either separator: never show a full path (home folder, user name)
+    name = re.split(r"[\\/]", str(exc.filename))[-1] if exc.filename else ""
     where = f" (while writing {name})" if name else ""
     return f"The disk is full{where}. Free some space on that drive, then try again."
 

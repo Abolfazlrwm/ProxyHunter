@@ -246,8 +246,9 @@ def test_full_data_folder_during_restore_staging_says_nothing_changed(
     assert imported.dashboard().total == 9
 
 
-def test_bare_out_of_space_error_does_not_blame_the_data_folder() -> None:
-    message = user_message(OSError(errno.ENOSPC, "No space left on device", "D:\\exports\\list.csv"))
+@pytest.mark.parametrize("filename", ["D:\\exports\\list.csv", "/home/someone/exports/list.csv", "list.csv"])
+def test_bare_out_of_space_error_does_not_blame_the_data_folder(filename: str) -> None:
+    message = user_message(OSError(errno.ENOSPC, "No space left on device", filename))
     assert (
         message == "The disk is full (while writing list.csv). Free some space on that drive, then try again."
     )
