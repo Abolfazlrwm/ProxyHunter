@@ -75,7 +75,6 @@ jobs:
         env:
           TRIVY_CACHE_DIR: ${{ runner.temp }}/trivy-cache
           TRIVY_NO_PROGRESS: "true"
-          GATE_SEVERITY: ${{ startsWith(github.ref, 'refs/tags/v') && 'HIGH,CRITICAL' || 'CRITICAL' }}
         run: |
           for attempt in 1 2 3; do
             trivy image --download-db-only && break
@@ -83,6 +82,7 @@ jobs:
             sleep $((attempt * 20))
           done
           scan() { trivy image --skip-db-update --scanners vuln "$@" proxyhunter:ci; }
+          scan --format json --output trivy-report.json
           scan --format table --output trivy-report.txt
           scan --format cyclonedx --output image-sbom.cdx.json
           {
@@ -91,8 +91,9 @@ jobs:
             scan --format table --severity HIGH,CRITICAL
             echo '```'
           } >> "${GITHUB_STEP_SUMMARY}"
-          # gate: fixable CRITICAL findings; for version tags (releases) fixable HIGH ones too
-          scan --severity "${GATE_SEVERITY}" --ignore-unfixed --exit-code 1
+          # Fail on every CRITICAL finding and every HIGH with an available fix.
+          scan --severity CRITICAL --exit-code 1
+          scan --severity HIGH --ignore-unfixed --exit-code 1
       - name: Upload scan report and image SBOM
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -100,6 +101,7 @@ jobs:
           name: image-scan
           path: |
             trivy-report.txt
+            trivy-report.json
             image-sbom.cdx.json
           retention-days: 30
           if-no-files-found: warn
