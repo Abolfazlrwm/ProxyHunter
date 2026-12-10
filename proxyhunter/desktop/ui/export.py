@@ -26,6 +26,11 @@ SELECTIONS = [
     ("verified", "Verified end-to-end only", "Configurations whose latest test passed at PROTOCOL level."),
     ("filter", "Current Proxies filter", "Everything matching the filters on the Proxies page."),
     ("all", "All stored configurations", "Every configuration, including untested and failed ones."),
+    (
+        "selected",
+        "Selected rows",
+        "The rows selected on the Proxies page (Ctrl/Shift+click to select several).",
+    ),
 ]
 
 
@@ -53,6 +58,8 @@ class ExportPage(QWidget):
             self.selection_group.addButton(button, index)
             selection_layout.addWidget(button)
         self.selection_group.button(0).setChecked(True)
+        self.selected_button = self.selection_group.button(len(SELECTIONS) - 1)
+        self.set_selected_count(0)
         layout.addWidget(selection_box)
 
         format_box = QGroupBox("2. Format")
@@ -109,6 +116,14 @@ class ExportPage(QWidget):
         self.open_button.clicked.connect(self.open_folder_requested)
         self._busy = False
         self._update_format()
+
+    def set_selected_count(self, count: int) -> None:
+        label, hint = SELECTIONS[-1][1], SELECTIONS[-1][2]
+        self.selected_count = count
+        self.selected_button.setText(f"{label} ({count}) \u2014 {hint}")
+        self.selected_button.setEnabled(count > 0)
+        if count == 0 and self.selected_button.isChecked():
+            self.selection_group.button(0).setChecked(True)
 
     @property
     def selected_format(self) -> ExportFormat:

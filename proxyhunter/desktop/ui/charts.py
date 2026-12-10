@@ -46,6 +46,9 @@ class DonutChart(QWidget):
 
     def set_slices(self, slices: list[Slice]) -> None:
         self.slices = [item for item in slices if item.value > 0]
+        self.setAccessibleDescription(
+            ", ".join(f"{item.label}: {item.value}" for item in self.slices) or "No data"
+        )
         self.update()
 
     @property
@@ -126,6 +129,7 @@ class StackedBar(QWidget):
 
     def set_slices(self, slices: list[Slice]) -> None:
         self.slices = slices
+        self.setAccessibleDescription(", ".join(f"{item.label}: {item.value}" for item in slices))
         self.update()
 
     def paintEvent(self, _event: QPaintEvent) -> None:

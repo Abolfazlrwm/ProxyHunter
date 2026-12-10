@@ -76,10 +76,12 @@ class CollectPage(QWidget):
             header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(6, QHeaderView.ResizeMode.Stretch)
         self.table.itemChanged.connect(self._on_item_changed)
+        self.table.setAccessibleName("Sources")
         layout.addWidget(self.table, 2)
 
         layout.addWidget(QLabel("<b>Activity</b>"))
         self.activity = QListWidget()
+        self.activity.setAccessibleName("Collection activity")
         self.activity.setMaximumHeight(140)
         layout.addWidget(self.activity, 1)
         layout.addWidget(

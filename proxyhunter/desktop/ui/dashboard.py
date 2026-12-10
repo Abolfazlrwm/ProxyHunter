@@ -46,6 +46,7 @@ def _section(title: str) -> tuple[QFrame, QVBoxLayout]:
 
 class DashboardPage(QWidget):
     collect_requested = Signal()
+    sources_requested = Signal()
     import_requested = Signal()
     export_requested = Signal()
 
@@ -138,15 +139,34 @@ class DashboardPage(QWidget):
         lower.setSpacing(12)
         protocols_card, protocols_layout = _section("Protocol distribution")
         self.donut = DonutChart()
+        self.donut.setAccessibleName("Protocol distribution chart")
         self.donut.center_caption = "configurations"
         protocols_layout.addWidget(self.donut, 1)
         right = QVBoxLayout()
         right.setSpacing(12)
         status_card, status_layout = _section("Status breakdown")
         self.status_bar = StackedBar()
+        self.status_bar.setAccessibleName("Status breakdown chart")
         status_layout.addWidget(self.status_bar)
+        sources_card, sources_layout = _section("Source health")
+        sources_row = QHBoxLayout()
+        self.sources_summary = QLabel("")
+        self.sources_summary.setTextFormat(Qt.TextFormat.PlainText)
+        self.sources_summary.setWordWrap(True)
+        self.sources_button = QPushButton("Open Collect")
+        self.sources_button.setToolTip("See every source, its last result and enable or disable sources")
+        sources_row.addWidget(self.sources_summary, 1)
+        sources_row.addWidget(self.sources_button, alignment=Qt.AlignmentFlag.AlignTop)
+        sources_layout.addLayout(sources_row)
+        self.sources_detail = QLabel("")
+        self.sources_detail.setObjectName("Muted")
+        self.sources_detail.setTextFormat(Qt.TextFormat.PlainText)
+        self.sources_detail.setWordWrap(True)
+        sources_layout.addWidget(self.sources_detail)
+        sources_card.setMinimumHeight(120)
         runs_card, runs_layout = _section("Recent activity")
         self.runs = QTableWidget(0, 3)
+        self.runs.setAccessibleName("Recent activity")
         self.runs.setHorizontalHeaderLabels(["Task", "Status", "Finished"])
         self.runs.verticalHeader().setVisible(False)
         self.runs.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -155,6 +175,7 @@ class DashboardPage(QWidget):
         self.runs.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         runs_layout.addWidget(self.runs)
         right.addWidget(status_card)
+        right.addWidget(sources_card)
         right.addWidget(runs_card, 1)
         protocols_card.setMinimumHeight(260)
         status_card.setMinimumHeight(118)
@@ -169,6 +190,7 @@ class DashboardPage(QWidget):
             )
         )
         self.collect_button.clicked.connect(self.collect_requested)
+        self.sources_button.clicked.connect(self.sources_requested)
         self.import_button.clicked.connect(self.import_requested)
         self.export_button.clicked.connect(self.export_requested)
 
@@ -224,6 +246,19 @@ class DashboardPage(QWidget):
             ]
         )
 
+        parts = [f"{data.sources_ok} OK", f"{len(data.failing_sources)} failing"]
+        if data.sources_paused:
+            parts.append(f"{data.sources_paused} paused")
+        if data.sources_never_fetched:
+            parts.append(f"{data.sources_never_fetched} not fetched yet")
+        self.sources_summary.setText(f"{data.sources_enabled} enabled sources: " + " \u00b7 ".join(parts))
+        details = [
+            f"\u2717 {name} ({failures}\u00d7): {error[:90]}"
+            for name, failures, error in data.failing_sources[:3]
+        ]
+        if len(data.failing_sources) > 3:
+            details.append(f"\u2026 and {len(data.failing_sources) - 3} more on the Collect page")
+        self.sources_detail.setText("\n".join(details) or "No source failures in the latest attempts.")
         self.runs.setRowCount(len(data.recent_runs))
         for index, run in enumerate(data.recent_runs):
             self.runs.setItem(index, 0, QTableWidgetItem(RUN_LABELS.get(run["kind"], run["kind"])))

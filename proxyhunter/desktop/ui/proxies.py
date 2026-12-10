@@ -123,6 +123,7 @@ class ProxyTableModel(QAbstractTableModel):
 class ProxiesPage(QWidget):
     filter_changed = Signal()
     copy_link_requested = Signal(object)
+    export_selected_requested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -164,6 +165,12 @@ class ProxiesPage(QWidget):
         self.status.setToolTip("Filter by the result of the latest test")
         self.min_score.setToolTip("Hide configurations below this quality score")
         self.search.setMinimumWidth(220)
+        self.search.setAccessibleName("Search server address")
+        self.protocol.setAccessibleName("Protocol filter")
+        self.status.setAccessibleName("Status filter")
+        self.min_score.setAccessibleName("Minimum quality score")
+        self.sort.setAccessibleName("Sort by")
+        self.direction.setAccessibleName("Sort direction")
         bar.addWidget(self.search, 1)
         bar.addWidget(self.clear_button)
         layout.addLayout(bar)
@@ -178,7 +185,8 @@ class ProxiesPage(QWidget):
         self.table = QTableView()
         self.table.setModel(self.model)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.table.setAccessibleName("Stored configurations")
         self.table.setAlternatingRowColors(True)
         self.table.verticalHeader().setVisible(False)
         header = self.table.horizontalHeader()
@@ -201,6 +209,7 @@ class ProxiesPage(QWidget):
         splitter.addWidget(table_box)
         self.details = QPlainTextEdit()
         self.details.setReadOnly(True)
+        self.details.setAccessibleName("Configuration details")
         self.details.setPlaceholderText("Select a configuration to see its verification details.")
         splitter.addWidget(self.details)
         splitter.setSizes([520, 180])
@@ -304,11 +313,22 @@ class ProxiesPage(QWidget):
         self.table.setVisible(total > 0)
         self.details.clear()
 
+    def selected_views(self) -> list[ProxyView]:
+        model = self.table.selectionModel()
+        rows = sorted({index.row() for index in model.selectedRows()}) if model else []
+        return [self.model.rows[row] for row in rows if row < len(self.model.rows)]
+
     def selected_view(self) -> ProxyView | None:
-        indexes = self.table.selectionModel().selectedRows() if self.table.selectionModel() else []
-        if not indexes:
+        """The row whose details are shown: the current row if selected, else the first selected one."""
+        selected = self.selected_views()
+        if not selected:
             return None
-        return self.model.rows[indexes[0].row()]
+        current = self.table.currentIndex()
+        if current.isValid() and current.row() < len(self.model.rows):
+            view = self.model.rows[current.row()]
+            if view in selected:
+                return view
+        return selected[0]
 
     def show_details(self, view: ProxyView, history: list[dict[str, Any]]) -> None:
         lines = [
@@ -361,10 +381,15 @@ class ProxiesPage(QWidget):
         if view is None:
             return
         menu = QMenu(self)
+        count = len(self.selected_views())
         copy_endpoint = menu.addAction("Copy address")
         copy_link = menu.addAction("Copy share link (contains credentials)\u2026")
+        menu.addSeparator()
+        export_selected = menu.addAction(f"Export {count} selected\u2026")
         chosen = menu.exec(self.table.viewport().mapToGlobal(position))
-        if chosen is copy_endpoint:
+        if chosen is export_selected:
+            self.export_selected_requested.emit()
+        elif chosen is copy_endpoint:
             QGuiApplication.clipboard().setText(f"{view.host}:{view.port}")
         elif chosen is copy_link:
             self.copy_link_requested.emit(view)

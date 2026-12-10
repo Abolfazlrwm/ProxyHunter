@@ -54,6 +54,9 @@ class SettingsPage(QWidget):
     save_requested = Signal()
     open_logs_requested = Signal()
     clear_data_requested = Signal()
+    backup_requested = Signal()
+    restore_requested = Signal()
+    diagnostics_requested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -146,7 +149,21 @@ class SettingsPage(QWidget):
         self.export_dir.setPlaceholderText("Default (Documents\\ProxyHunter Exports)")
         sform.addRow("Database folder", _folder_row(self.data_dir, "Database folder", self))
         sform.addRow("Default export folder", _folder_row(self.export_dir, "Export folder", self))
+        self.backup_button = QPushButton("Back up database now\u2026")
+        self.backup_button.setToolTip(
+            "Write a verified copy of the database to a file you choose. The backup contains the stored "
+            "share links, including credentials - keep it private."
+        )
+        self.restore_button = QPushButton("Restore from backup\u2026")
+        self.restore_button.setToolTip("Replace the database with a verified backup; the current one is kept")
         self.clear_button = QPushButton("Delete all stored configurations\u2026")
+        backup_row = QWidget()
+        backup_layout = QHBoxLayout(backup_row)
+        backup_layout.setContentsMargins(0, 0, 0, 0)
+        backup_layout.addWidget(self.backup_button)
+        backup_layout.addWidget(self.restore_button)
+        backup_layout.addStretch(1)
+        sform.addRow("Backups", backup_row)
         sform.addRow("", self.clear_button)
         layout.addWidget(storage)
 
@@ -156,9 +173,16 @@ class SettingsPage(QWidget):
         self.log_level.addItems(["DEBUG", "INFO", "WARNING", "ERROR"])
         self.log_to_file = QCheckBox("Write a log file (credentials are always redacted)")
         open_logs = QPushButton("Open log folder")
+        self.diagnostics_button = QPushButton("Diagnostics\u2026")
         lform.addRow("Log level", self.log_level)
         lform.addRow(self.log_to_file)
-        lform.addRow("", open_logs)
+        logs_row = QWidget()
+        logs_layout = QHBoxLayout(logs_row)
+        logs_layout.setContentsMargins(0, 0, 0, 0)
+        logs_layout.addWidget(open_logs)
+        logs_layout.addWidget(self.diagnostics_button)
+        logs_layout.addStretch(1)
+        lform.addRow("", logs_row)
         layout.addWidget(logging_box)
 
         appearance = QGroupBox("Appearance")
@@ -187,6 +211,9 @@ class SettingsPage(QWidget):
         self.revert_button.clicked.connect(lambda: self.load(self._loaded))
         open_logs.clicked.connect(self.open_logs_requested)
         self.clear_button.clicked.connect(self.clear_data_requested)
+        self.backup_button.clicked.connect(self.backup_requested)
+        self.restore_button.clicked.connect(self.restore_requested)
+        self.diagnostics_button.clicked.connect(self.diagnostics_requested)
 
     def load(self, preferences: Preferences) -> None:
         self._loaded = preferences

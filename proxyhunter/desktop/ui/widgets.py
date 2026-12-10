@@ -63,6 +63,7 @@ def notice(text: str, kind: str = "Notice") -> QLabel:
     """A bordered information banner (``Notice``, ``Danger`` or ``Success``)."""
     label = QLabel(text)
     label.setObjectName(kind)
+    label.setAccessibleName({"Danger": "Warning", "Success": "Status"}.get(kind, "Notice"))
     label.setWordWrap(True)
     label.setTextFormat(Qt.TextFormat.PlainText)
     return label

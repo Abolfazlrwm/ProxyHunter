@@ -78,6 +78,7 @@ class ValidationPage(QWidget):
 
         layout.addWidget(QLabel("<b>Verification levels</b> (weakest to strongest)"))
         self.levels = QTableWidget(len(LEVELS), 3)
+        self.levels.setAccessibleName("Verification levels")
         self.levels.setHorizontalHeaderLabels(["Level", "Meaning", "Last run"])
         self.levels.verticalHeader().setVisible(False)
         self.levels.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)

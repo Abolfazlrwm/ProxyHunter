@@ -37,6 +37,8 @@ from PySide6.QtWidgets import (
 from proxyhunter.core.pipeline import CollectSummary, TestSummary
 from proxyhunter.database.repository import ProxyView
 from proxyhunter.desktop import APP_NAME
+from proxyhunter.desktop.backup import BackupError, BackupInfo, default_backup_name, inspect_database_file
+from proxyhunter.desktop.diagnostics import Diagnostics, collect_diagnostics
 from proxyhunter.desktop.exporter import ExportResult, default_filename
 from proxyhunter.desktop.jobs import Job, JobManager, user_message
 from proxyhunter.desktop.paths import AppPaths, icon_file
@@ -46,6 +48,7 @@ from proxyhunter.desktop.service import DesktopService, ProxyFilter, SourceProgr
 from proxyhunter.desktop.ui.about import AboutPage
 from proxyhunter.desktop.ui.collect import CollectPage
 from proxyhunter.desktop.ui.dashboard import DashboardPage
+from proxyhunter.desktop.ui.diagnostics import DiagnosticsDialog
 from proxyhunter.desktop.ui.dialogs import confirm, show_error, show_info
 from proxyhunter.desktop.ui.export import ExportPage
 from proxyhunter.desktop.ui.icons import ICON_SIZE, icon
@@ -144,6 +147,8 @@ class MainWindow(QMainWindow):
         self.nav = QListWidget()
         self.nav.setObjectName("NavList")
         self.nav.setIconSize(ICON_SIZE)
+        self.nav.setAccessibleName("Main navigation")
+        self.nav.setAccessibleDescription("Pages: " + ", ".join(PAGES))
         for index, name in enumerate(PAGES):
             item = QListWidgetItem(name, self.nav)
             item.setToolTip(f"{NAV_TIPS[name]} (Ctrl+{index + 1})")
@@ -210,6 +215,7 @@ class MainWindow(QMainWindow):
         self.jobs.job_finished.connect(self._after_job)
         self.dashboard.refresh_button.clicked.connect(self.refresh_all)
         self.dashboard.collect_requested.connect(self.start_collection)
+        self.dashboard.sources_requested.connect(lambda: self.go_to("Collect"))
         self.dashboard.import_requested.connect(self.import_file)
         self.dashboard.export_requested.connect(self.show_verified_export)
         self.collect.start_requested.connect(self.start_collection)
@@ -221,6 +227,7 @@ class MainWindow(QMainWindow):
             lambda _selected, _deselected: self._show_selected_details()
         )
         self.proxies.copy_link_requested.connect(self.copy_share_link)
+        self.proxies.export_selected_requested.connect(self.show_selected_export)
         self.validation.start_requested.connect(self.start_validation)
         self.validation.stop_requested.connect(self.cancel_job)
         self.validation.open_settings_requested.connect(
@@ -231,6 +238,9 @@ class MainWindow(QMainWindow):
         self.settings.save_requested.connect(self.save_settings)
         self.settings.open_logs_requested.connect(lambda: self._open_folder(self.paths.logs_dir))
         self.settings.clear_data_requested.connect(self.clear_data)
+        self.settings.backup_requested.connect(self.backup_database)
+        self.settings.restore_requested.connect(self.restore_database)
+        self.settings.diagnostics_requested.connect(self.show_diagnostics)
 
     def _on_navigate(self, row: int) -> None:
         self.stack.setCurrentIndex(row)
@@ -265,6 +275,9 @@ class MainWindow(QMainWindow):
         file_menu = bar.addMenu("&File")
         self._action(file_menu, "Import file\u2026", self.import_file, "Ctrl+I")
         self._action(file_menu, "Export\u2026", lambda: self.go_to("Export"), "Ctrl+E")
+        file_menu.addSeparator()
+        self._action(file_menu, "Back up database\u2026", self.backup_database)
+        self._action(file_menu, "Restore from backup\u2026", self.restore_database)
         file_menu.addSeparator()
         self._action(file_menu, "Open data folder", lambda: self._open_folder(self.service.data_dir))
         self._action(file_menu, "Open export folder", self.open_export_folder)
@@ -306,8 +319,18 @@ class MainWindow(QMainWindow):
         self._action(help_menu, "Check for updates\u2026", lambda: self.open_link("releases"))
         self._action(help_menu, "Security policy", lambda: self.open_link("security"))
         help_menu.addSeparator()
+        self._action(help_menu, "Diagnostics\u2026", self.show_diagnostics, "Ctrl+Shift+D")
+        help_menu.addSeparator()
         self._action(help_menu, "Show welcome screen", lambda: self.show_welcome(force=True))
         self._action(help_menu, "About ProxyHunter Desktop", lambda: self.go_to("About"))
+
+    def bring_to_front(self) -> None:
+        """Show and focus the window (used when the app is launched a second time)."""
+        if self.isMinimized():
+            self.showNormal()
+        self.show()
+        self.raise_()
+        self.activateWindow()
 
     def go_to(self, page: str) -> None:
         self.nav.setCurrentRow(PAGES.index(page))
@@ -320,6 +343,12 @@ class MainWindow(QMainWindow):
     def open_link(self, key: str) -> None:
         """Open a project page in the browser (the app itself never contacts these sites)."""
         QDesktopServices.openUrl(QUrl(LINKS[key]))
+
+    def show_selected_export(self) -> None:
+        self.export.set_selected_count(len(self.proxies.selected_views()))
+        if self.export.selected_count:
+            self.export.selected_button.setChecked(True)
+        self.go_to("Export")
 
     def show_verified_export(self) -> None:
         self.export.selection_group.button(0).setChecked(True)
@@ -387,6 +416,7 @@ class MainWindow(QMainWindow):
         def load() -> None:
             rows, total = self.service.query(self.proxies.current_filter())
             self.proxies.set_results(rows, total)
+            self.export.set_selected_count(0)  # a reload clears the table selection
 
         self._guard("load configurations", load)
 
@@ -409,6 +439,7 @@ class MainWindow(QMainWindow):
             self.validation.set_scope_state(None, user_message(exc))
 
     def _show_selected_details(self) -> None:
+        self.export.set_selected_count(len(self.proxies.selected_views()))
         view = self.proxies.selected_view()
         if view is None:
             return
@@ -428,6 +459,8 @@ class MainWindow(QMainWindow):
         self.export.set_running(busy)
         self.settings.save_button.setEnabled(not busy)
         self.settings.clear_button.setEnabled(not busy)
+        self.settings.backup_button.setEnabled(not busy)
+        self.settings.restore_button.setEnabled(not busy)
         self.dashboard.set_task_status(f"{title.lower()} running" if busy else "idle")
         if busy:
             self.status_label.setText(f"{title} in progress\u2026")
@@ -626,13 +659,24 @@ class MainWindow(QMainWindow):
             return
         folder = Path(folder_text).expanduser()
         destination = folder / default_filename(fmt)
-        proxy_filter = self.export_filter()
         include = fmt.contains_credentials and self.export.credentials_acknowledged
-        job = Job.from_callable(
-            "Export",
-            lambda: self.service.export(proxy_filter, fmt, destination, include_credentials=include),
-            self,
-        )
+        if self.export.selection == "selected":
+            views = self.proxies.selected_views()
+            if not views:
+                show_error(self, "Export", "Select one or more rows on the Proxies page first.")
+                return
+            job = Job.from_callable(
+                "Export",
+                lambda: self.service.export_views(views, fmt, destination, include_credentials=include),
+                self,
+            )
+        else:
+            proxy_filter = self.export_filter()
+            job = Job.from_callable(
+                "Export",
+                lambda: self.service.export(proxy_filter, fmt, destination, include_credentials=include),
+                self,
+            )
         self.last_export_folder = folder
 
         def done(result: ExportResult) -> None:
@@ -751,6 +795,100 @@ class MainWindow(QMainWindow):
         self.status_label.setText(message)
         self.notify("Local database cleared. A backup was kept in the data folder.", "info")
         self.refresh_all()
+
+    # ------------------------------------------------------- backup and restore
+
+    def backup_database(self, destination: Path | None = None) -> None:
+        if not self._ensure_idle():
+            return
+        if destination is None:
+            chosen, _filter = QFileDialog.getSaveFileName(
+                self,
+                "Back up database",
+                str(self.service.export_dir / default_backup_name()),
+                "ProxyHunter database (*.db)",
+            )
+            if not chosen:
+                return
+            destination = Path(chosen)
+        target = destination
+        job = Job.from_callable("Backup", lambda: self.service.backup_database(target), self)
+
+        def done(info: BackupInfo) -> tuple[str, str]:
+            self.status_label.setText(f"Backup written: {info.path}")
+            return f"Backup verified: {info.proxies:,} configurations saved to {info.path.name}.", "success"
+
+        self._run(job, done, "Backup")
+
+    def restore_database(self, source: Path | None = None) -> bool:
+        if not self._ensure_idle():
+            return False
+        if source is None:
+            chosen, _filter = QFileDialog.getOpenFileName(
+                self,
+                "Restore from backup",
+                str(self.service.export_dir),
+                "ProxyHunter database (*.db *.bak);;All files (*)",
+            )
+            if not chosen:
+                return False
+            source = Path(chosen)
+        try:
+            info = inspect_database_file(source)
+        except BackupError as exc:
+            show_error(self, "Restore from backup", str(exc))
+            return False
+        if not confirm(
+            self,
+            "Restore from backup",
+            f"Replace the current database with {source.name}?\n\n"
+            f"The backup contains {info.proxies:,} configuration(s); "
+            f"last activity: {info.last_run_at or 'none'}.\n"
+            "The current database is kept as proxyhunter.db.before-restore.bak "
+            "(replacing an older safety copy).",
+            accept="Restore",
+        ):
+            return False
+        try:
+            _info, safety = self.service.restore_database(source)
+        except Exception as exc:
+            log.error("ui.restore_failed", exc_info=exc)
+            show_error(self, "Restore from backup", f"The backup could not be restored: {user_message(exc)}")
+            self.refresh_all()
+            return False
+        self.status_label.setText(
+            f"Restored {source.name}." + (f" Previous database kept as {safety.name}." if safety else "")
+        )
+        self.notify(f"Backup restored: {info.proxies:,} configurations.", "success")
+        self.validation.has_result = False
+        self.refresh_all()
+        return True
+
+    # ------------------------------------------------------------- diagnostics
+
+    def collect_diagnostics(self) -> Diagnostics:
+        from PySide6 import __version__ as pyside_version
+        from PySide6.QtCore import qVersion
+
+        log_file = self.paths.logs_dir / "proxyhunter-desktop.log"
+        return collect_diagnostics(
+            self.service,
+            logs_dir=self.paths.logs_dir,
+            log_file=log_file if log_file.exists() else None,
+            preferences_file=self.store.path,
+            preferences_recovered=self.store.recovered_from_error,
+            extra={"Qt": qVersion(), "PySide6": pyside_version},
+        )
+
+    def show_diagnostics(self) -> DiagnosticsDialog:
+        dialog = DiagnosticsDialog(
+            self.collect_diagnostics,
+            lambda: self._open_folder(self.paths.logs_dir),
+            self.service.export_dir,
+            self,
+        )
+        dialog.open()
+        return dialog
 
     # ---------------------------------------------------------------- shutdown
 

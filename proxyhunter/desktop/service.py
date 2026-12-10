@@ -43,6 +43,7 @@ from proxyhunter.core.utils import utcnow
 from proxyhunter.database.engine import Database
 from proxyhunter.database.models import RunRecord
 from proxyhunter.database.repository import ProxyQuery, ProxyView, TestCandidate
+from proxyhunter.desktop.backup import BackupInfo, create_backup, roll_back, stage_restore, swap_in
 from proxyhunter.desktop.exporter import (
     MAX_EXPORT_ITEMS,
     Exporter,
@@ -139,6 +140,11 @@ class DashboardData:
     last_collection_at: str | None = None
     last_test_at: str | None = None
     recent_runs: list[dict[str, Any]] = field(default_factory=list)
+    sources_enabled: int = 0
+    sources_ok: int = 0
+    sources_never_fetched: int = 0
+    sources_paused: int = 0
+    failing_sources: list[tuple[str, int, str]] = field(default_factory=list)  # name, failures, last error
 
 
 @dataclass(slots=True)
@@ -290,6 +296,8 @@ class DesktopService:
             "app": {"name": "ProxyHunter Desktop", "data_dir": str(data_dir)},
             "logging": {"level": preferences.logging.level, "format": "console"},
             "database": {"url": _sqlite_url(data_dir / "proxyhunter.db")},
+            # One limit for local imports and downloaded lists (the core default is 10 MiB).
+            "http": {"max_response_bytes": MAX_IMPORT_BYTES},
             "collection": {
                 "concurrency": preferences.collection.concurrency,
                 "source_timeout": preferences.collection.source_timeout,
@@ -318,6 +326,38 @@ class DesktopService:
 
     def close(self) -> None:
         self.database.dispose()
+
+    # ------------------------------------------------------------ backup/restore
+
+    def _checkpoint(self) -> None:
+        with contextlib.suppress(Exception), self.database.engine.connect() as connection:
+            connection.exec_driver_sql("PRAGMA wal_checkpoint(TRUNCATE)")
+
+    def backup_database(self, destination: Path) -> BackupInfo:
+        """Write a verified copy of the database to ``destination``."""
+        self._checkpoint()
+        return create_backup(self.database_path, Path(destination))
+
+    def restore_database(self, backup_file: Path) -> tuple[BackupInfo, Path | None]:
+        """Replace the database with a validated backup. Returns (info, safety copy of the old one)."""
+        database_file = self.database_path
+        info, staged = stage_restore(Path(backup_file), database_file)
+        self._checkpoint()
+        self.database.dispose()
+        safety = swap_in(staged, database_file)
+        try:
+            self.database = Database(self.settings.database)  # migrates an older schema forward
+            self.pipeline = CollectionPipeline(self.settings, database=self.database, registry=self.registry)
+            self.pipeline.sync_sources()
+            self.mark_interrupted_runs()
+        except Exception:
+            with contextlib.suppress(Exception):
+                self.database.dispose()
+            roll_back(database_file, safety)
+            self.database = Database(self.settings.database)
+            self.pipeline = CollectionPipeline(self.settings, database=self.database, registry=self.registry)
+            raise
+        return info, safety
 
     def mark_interrupted_runs(self) -> int:
         """Close runs left ``running`` by a crash or forced exit (only one instance runs at a time)."""
@@ -377,7 +417,28 @@ class DesktopService:
             last_collection_at=stats.get("last_collection_at"),
             last_test_at=stats.get("last_test_at"),
             recent_runs=self.repository.recent_runs(["collect", "test", "run"], limit=10),
+            **self._source_health(),
         )
+
+    def _source_health(self) -> dict[str, Any]:
+        enabled = [source for source in self.sources() if source.enabled]
+        _fetch, paused = self.collection_plan()
+        failing = sorted(
+            (
+                (source.name, source.consecutive_failures, source.last_error or "unknown error")
+                for source in enabled
+                if source.consecutive_failures
+            ),
+            key=lambda item: -item[1],
+        )
+        never = sum(1 for source in enabled if source.last_fetch_at is None)
+        return {
+            "sources_enabled": len(enabled),
+            "sources_ok": len(enabled) - len(failing) - never,
+            "sources_never_fetched": never,
+            "sources_paused": len(paused),
+            "failing_sources": failing,
+        }
 
     def query(self, proxy_filter: ProxyFilter) -> tuple[list[ProxyView], int]:
         views, total = self.repository.query(proxy_filter.to_query())
@@ -503,8 +564,13 @@ class DesktopService:
         pipeline = CollectionPipeline(settings, database=self.database, registry=self.registry)
         summary = await pipeline.collect(only=[name])
         if summary.failed_sources:
-            error = next(iter(summary.errors.values()), "") or "the file could not be read"
-            raise ConfigurationError(f"Import failed: {error}")
+            # Imports are "private" sources, so the core hides error details; the file is the
+            # user's own, so explain the likely causes instead of an opaque error class.
+            raise ConfigurationError(
+                f"{file_path.name} could not be read. Check that the file still exists, is not locked "
+                "by another program, is readable by your account and is at most "
+                f"{MAX_IMPORT_BYTES // (1024 * 1024)} MiB."
+            )
         if summary.discovered == 0:
             raise ConfigurationError(
                 f"No supported share links were found in {file_path.name}. Supported: vmess, vless, "
@@ -608,6 +674,23 @@ class DesktopService:
             destination,
             include_credentials=include_credentials,
             description=proxy_filter.describe(),
+        )
+
+    def export_views(
+        self,
+        views: list[ProxyView],
+        fmt: ExportFormat,
+        destination: Path,
+        *,
+        include_credentials: bool = False,
+    ) -> ExportResult:
+        """Export exactly ``views`` (e.g. the rows selected in the table)."""
+        return self.exporter.export(
+            views,
+            fmt,
+            destination,
+            include_credentials=include_credentials,
+            description=f"{len(views)} selected configuration(s)",
         )
 
     @staticmethod
