@@ -19,7 +19,7 @@
 
 [Live dashboard](https://abolfazlrwm.github.io/ProxyHunter/) · [Subscription](https://raw.githubusercontent.com/Abolfazlrwm/ProxyHunter/main/results/subscription.txt) ·
 [Telegram proxies](https://raw.githubusercontent.com/Abolfazlrwm/ProxyHunter/main/results/telegram-proxies.txt) · [Quick start](#quick-start) · [API](#rest-api) ·
-[Security](#security-and-privacy)
+[Security](#security-and-privacy) · [Desktop app (preview)](#proxyhunter-desktop-windows-preview)
 
 </div>
 
@@ -33,8 +33,37 @@ text, JSON and base64 subscriptions - automatically, every few hours, through Gi
 > controls, and only contacts the endpoints listed in the configurations it tests plus the test URL you
 > configure. You are responsible for complying with the laws and terms of service that apply to you.
 
+## ProxyHunter Desktop (Windows preview)
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Abolfazlrwm/ProxyHunter/desktop-v0.1.0/docs/images/desktop-dashboard-light.png" width="820" alt="ProxyHunter Desktop dashboard">
+</p>
+
+**ProxyHunter Desktop** is a native Windows app for collecting, browsing, validating and exporting
+proxy configurations, with no command line and no Python installation. Everything runs on your
+computer. There are no accounts, no telemetry and no uploads.
+
+> [!NOTE]
+> **Preview release.** The desktop app is an MVP preview, published separately from this stable core
+> (v1.0.x). It is built on the upcoming ProxyHunter 2.0 core, which is still in development.
+> Expect rough edges and report them via [Issues](https://github.com/Abolfazlrwm/ProxyHunter/issues/new/choose).
+
+- **Download:** [ProxyHunter Desktop releases](https://github.com/Abolfazlrwm/ProxyHunter/releases?q=desktop&expanded=true)
+  provide an installer and a portable zip, with SHA-256 checksums and signed build provenance.
+- **Supported systems:** Windows 10 and Windows 11, 64-bit. The build is not code-signed yet, so
+  SmartScreen may ask for confirmation (**More info**, then **Run anyway**).
+- **Honest verification:** only an end-to-end request through a proxy counts as *verified*.
+  TCP or TLS reachability is shown as *reachable only*. Active tests run only inside a scope you
+  authorize, or against your own local servers in *lab mode*.
+- **Guides:** [English user guide](https://github.com/Abolfazlrwm/ProxyHunter/blob/develop/docs/desktop.md) ·
+  [راهنمای فارسی](https://github.com/Abolfazlrwm/ProxyHunter/blob/develop/docs/fa/desktop.md)
+
+<sub>Screenshot: 22,227 configurations collected from public sources. The three *verified* entries
+are local test servers checked in lab mode, not public proxies.</sub>
+
 ## Table of contents
 
+- [ProxyHunter Desktop (Windows preview)](#proxyhunter-desktop-windows-preview)
 - [Why ProxyHunter](#why-proxyhunter)
 - [Features](#features)
 - [Supported protocols and verification depth](#supported-protocols-and-verification-depth)
