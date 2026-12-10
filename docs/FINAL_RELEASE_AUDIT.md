@@ -40,7 +40,7 @@ changes of rc.3 should be observed in at least one real pipeline run first.
 | [#8](https://github.com/Abolfazlrwm/ProxyHunter/pull/8) `hotfix/1.0.1` → `main` | 1.0.1: `?data=` selects fixed sources, CSP `<meta>` | 5 files, 1 commit (`fa6219a`), +35/-4 | clean / 8 passed, 1 skipped (opt-in GHCR) / no reviews | fixes the live dashboard issue; no regression test | correct, but **superseded by #10**, which contains the same commit plus browser regression tests. Merge #10 instead |
 | [#9](https://github.com/Abolfazlrwm/ProxyHunter/pull/9) `develop` → `main` | 2.0.0-rc.2 into `main` | 93 files, 42 commits, +7 716/-474 | clean / 30 passed, 3 skipped / only a code-scanning bot comment | rc.2 contains the `X-Forwarded-For` rate-limit bypass and the issues fixed in #11; merging also switches the scheduled pipeline and Pages to 2.0 | **No, not now.** Merge #11 into `develop`, tag rc.3, observe a pipeline run, then update this PR |
 | [#10](https://github.com/Abolfazlrwm/ProxyHunter/pull/10) `hotfix/dashboard-security` → `main` | #8 plus headless-browser and static regression tests | 7 files, 3 commits, +298/-4 | clean / 8 passed (browser tests ran on Linux and Windows), 1 skipped / no reviews | fixes the live issue; merging **deploys** it to GitHub Pages (`pages.yml` runs on dashboard changes on `main`) | yes, after review |
-| [#11](https://github.com/Abolfazlrwm/ProxyHunter/pull/11) `feature/v2-release-hardening` → `develop` | this audit's fixes | 49 files, 19 commits, about +4 600/-240 | draft / all checks green on the code commits (section 9) / no reviews | contains the security fixes of section 4 | yes, after review |
+| [#11](https://github.com/Abolfazlrwm/ProxyHunter/pull/11) `feature/v2-release-hardening` → `develop` | this audit's fixes | about 50 files and 20 commits, about +5 000/-300 | draft, mergeable / all checks green (section 9) / no reviews | contains the security fixes of section 4 | yes, after review |
 | [#1](https://github.com/Abolfazlrwm/ProxyHunter/pull/1) Dependabot → `main` | raises lower bounds `setuptools>=84.2.1`, `psycopg[binary]>=3.3.9` in `pyproject.toml` | 1 file | clean / 7 passed | routine, no security fix | not needed for the release; rebase on `develop` later |
 
 ## 3. Dashboard vulnerability (priority zero)
@@ -171,7 +171,8 @@ See [database-migrations.md](database-migrations.md).
 | Local Windows 11, Python 3.13 (SQLite) | 438 | 4 | 0 |
 
 CI run [48489738104](https://github.com/Abolfazlrwm/ProxyHunter/actions/runs/48489738104) on
-`96d84cc` (last code change before the version bump). Skips: the 4 PostgreSQL-specific tests in
+`96d84cc` (last functional change); identical counts on `9d4324c` with version 2.0.0rc3
+([48492780023](https://github.com/Abolfazlrwm/ProxyHunter/actions/runs/48492780023)). Skips: the 4 PostgreSQL-specific tests in
 SQLite jobs and the Xray module in jobs other than *Interop* - each covered by another job.
 Coverage (line + branch): **91.56 %** (Linux), 91.54 % (Windows); gate 85 %.
 
@@ -215,7 +216,7 @@ PR #10 (`hotfix/dashboard-security`, against `main`): `proxyhunter/dashboard/sta
 `tests/integration/test_api.py` (from #8), `tests/integration/test_dashboard_security.py`,
 `tests/unit/test_dashboard_static.py`.
 
-PR #11 (`feature/v2-release-hardening`, against `develop`), 49 files:
+PR #11 (`feature/v2-release-hardening`, against `develop`):
 
 * Code: `proxyhunter/api/app.py`, `proxyhunter/api/metrics.py` (new), `proxyhunter/api/middleware.py`,
   `proxyhunter/api/schemas.py`, `proxyhunter/cli.py`, `proxyhunter/core/config.py`,
@@ -229,7 +230,7 @@ PR #11 (`feature/v2-release-hardening`, against `develop`), 49 files:
   `test_migration_recovery.py`, `test_observability.py` (new), `tests/interop/test_xray.py`,
   `tests/unit/test_dashboard_static.py`, `test_database.py`, `test_protocol_fixtures.py`,
   `test_protocol_parsing.py`, `test_publisher.py`, `test_ratelimit_retry.py`, `test_release_checks.py`,
-  `test_security.py`, `tests/fixtures/protocol_links.json`.
+  `test_security.py`, `tests/fixtures/protocol_links.json`, `pyproject.toml` (coverage note).
 * Documentation: `README.md`, `CHANGELOG.md`, `SECURITY.md`, `CONTRIBUTING.md`,
   `docs/FINAL_RELEASE_AUDIT.md`, `docs/security.md`, `docs/protocol-support.md`,
   `docs/deployment.md`, `docs/database-migrations.md` (new), `docs/api.md`, `docs/architecture.md`,
