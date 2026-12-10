@@ -46,11 +46,13 @@ computer. There are no accounts, no telemetry and no uploads.
 > [!NOTE]
 > **Preview release.** The desktop app is an MVP preview, published separately from this stable core
 > (v1.0.x). It is built on the upcoming ProxyHunter 2.0 core, which is still in development.
-> Expect rough edges and report them via [Issues](https://github.com/Abolfazlrwm/ProxyHunter/issues/new/choose).
+> Expect rough edges and report them with the
+> [desktop bug form](https://github.com/Abolfazlrwm/ProxyHunter/issues/new?template=desktop_bug.yml).
 
 - **Download:** [ProxyHunter Desktop releases](https://github.com/Abolfazlrwm/ProxyHunter/releases?q=desktop&expanded=true)
   provide an installer and a portable zip, with SHA-256 checksums and signed build provenance.
-- **Supported systems:** Windows 10 and Windows 11, 64-bit. The build is not code-signed yet, so
+- **Supported systems:** 64-bit Windows. Tested on Windows 11 and on Windows Server 2025 (CI);
+  Windows 10 is targeted but not yet verified. The build is not code-signed yet, so
   SmartScreen may ask for confirmation (**More info**, then **Run anyway**).
 - **Honest verification:** only an end-to-end request through a proxy counts as *verified*.
   TCP or TLS reachability is shown as *reachable only*. Active tests run only inside a scope you
