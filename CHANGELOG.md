@@ -40,6 +40,7 @@ Release notes: [docs/releases/desktop-v0.2.0.md](docs/releases/desktop-v0.2.0.md
   safety copy. An interrupted restore is completed, rolled back or discarded at the next start
   (`recover_interrupted_restore`).
 - Backup destinations that are Windows device names or files managed by ProxyHunter are refused.
+- A failed start (for example a damaged database) now releases the database file immediately.
 - The user guide no longer claims Windows 10 support that has not been tested.
 
 ## [desktop-v0.1.1] - ProxyHunter Desktop 0.1.1

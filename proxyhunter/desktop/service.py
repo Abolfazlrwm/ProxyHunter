@@ -252,9 +252,14 @@ class DesktopService:
             log.warning("interrupted restore recovered: %s", self.restore_recovery)
         self.database = Database(self.settings.database)
         self._open_database_path = self.database_path
-        self.pipeline = CollectionPipeline(self.settings, database=self.database, registry=self.registry)
-        self.pipeline.sync_sources()
-        self.interrupted_runs = self.mark_interrupted_runs()
+        try:
+            self.pipeline = CollectionPipeline(self.settings, database=self.database, registry=self.registry)
+            self.pipeline.sync_sources()
+            self.interrupted_runs = self.mark_interrupted_runs()
+        except BaseException:
+            # release the file handle so a damaged database can be moved aside right away
+            self.database.dispose()
+            raise
         self.exporter = Exporter(self.registry)
 
     # ---------------------------------------------------------------- settings

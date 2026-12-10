@@ -197,3 +197,28 @@ def test_stale_staged_file_is_discarded_when_the_swap_never_started(
     assert recover_interrupted_restore(imported.database_path) == "discarded"
     assert not staged.exists() and imported.dashboard().total == 9
     assert recover_interrupted_restore(imported.database_path) is None  # nothing left to do
+
+
+def test_failed_start_releases_the_database(
+    app_paths: AppPaths, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A damaged database must not stay open: on Windows that would block moving it aside."""
+    from proxyhunter.database.engine import Database
+
+    disposed: list[bool] = []
+    real_dispose = Database.dispose
+
+    def tracking_dispose(self: Database) -> None:
+        disposed.append(True)
+        real_dispose(self)
+
+    monkeypatch.setattr(Database, "dispose", tracking_dispose)
+    database = app_paths.default_data_dir / "proxyhunter.db"
+    database.parent.mkdir(parents=True, exist_ok=True)
+    database.write_bytes(b"not a sqlite database at all" * 100)
+    with pytest.raises(Exception):  # noqa: B017 - any open failure
+        DesktopService(app_paths, Preferences(), sources_file=tmp_path / "none.yaml")
+    assert disposed
+    moved = database.with_name("moved-aside.db")
+    os.replace(database, moved)  # not locked by a leaked connection
+    assert moved.exists()
