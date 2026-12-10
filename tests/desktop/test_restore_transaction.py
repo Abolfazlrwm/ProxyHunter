@@ -710,3 +710,58 @@ def test_more_reserved_device_names_are_refused(
     service, _backup = setup
     with pytest.raises(BackupError, match="reserved Windows device name"):
         service.backup_database(tmp_path / name)
+
+
+def test_failed_reopen_cannot_create_an_empty_database_during_rollback(
+    setup: tuple[DesktopService, Path], app_paths: AppPaths, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression: _open_database switched to the new connection before guarding it.
+
+    The restored database opens and migrates, then a later initialization step fails. While the
+    rollback has moved the restored file aside, a dashboard query must not create an empty
+    proxyhunter.db (its open handle would also block putting the previous database back).
+    """
+    service, backup = setup
+    database = service.database_path
+    real_mark = DesktopService.mark_interrupted_runs
+    calls = {"n": 0}
+
+    def fail_after_migration(self: DesktopService) -> int:
+        calls["n"] += 1
+        if calls["n"] == 1:  # the first call is the reopen of the restored database
+            raise RuntimeError("simulated failure after the new connection was prepared")
+        return real_mark(self)
+
+    real_keep_aside = backup_module._keep_aside
+    window: dict[str, Any] = {}
+
+    def keep_aside_then_query(path: Path, label: str) -> Path:
+        target = real_keep_aside(path, label)
+        if label == "restore-failed":  # the rollback window: the live database is moved aside
+            try:
+                service.dashboard()
+                window["query"] = "succeeded"
+            except StorageError as exc:
+                window["query"] = f"refused: {exc}"
+            window["live_exists"] = database.exists()
+        return target
+
+    monkeypatch.setattr(DesktopService, "mark_interrupted_runs", fail_after_migration)
+    monkeypatch.setattr(backup_module, "_keep_aside", keep_aside_then_query)
+    with pytest.raises(BackupError, match="simulated failure.*previous database was put back") as caught:
+        service.restore_database(backup)
+    monkeypatch.undo()
+    assert not isinstance(caught.value, RestoreUnresolvedError)
+    assert window["query"].startswith("refused") and window["live_exists"] is False  # no empty database
+    assert service.dashboard().total == CURRENT  # the previous database is back and usable
+    assert _count(database) == CURRENT
+    assert not journal_path(database).exists() and not staged_path(database).exists()
+    kept = [p for p in restore_artifacts(database) if ".restore-failed-" in p.name]
+    assert len(kept) == 1 and _count(kept[0]) == BACKUP  # the restored copy is kept, not deleted
+    service.close()
+    for _ in range(2):  # later starts have nothing to recover and see the same data
+        again = _restart(app_paths, tmp_path)
+        try:
+            assert again.restore_recovery is None and again.dashboard().total == CURRENT
+        finally:
+            again.close()

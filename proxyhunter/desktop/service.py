@@ -80,6 +80,11 @@ STATUS_FILTERS = ("verified", "reachable", "pending", "offline", "invalid", "exp
 SORT_KEYS = ("score", "latency", "last_checked", "first_seen")
 
 
+@dataclass(slots=True)
+class _ConnectionGuard:
+    file_created: bool = False
+
+
 class CollectionPipeline(Pipeline):
     """Pipeline for collection, import and reads only.
 
@@ -277,8 +282,12 @@ class DesktopService:
         The file handle is released again if opening fails, so a damaged file can be moved aside.
         """
         database = Database(self.settings.database)
+        # Guarded before anything (including the service) can use it: if a later step fails, a
+        # restore rolls back while this engine is still reachable and must not recreate the file.
+        guard = self._guard_connections(database, self.database_path)
         try:
             pipeline = CollectionPipeline(self.settings, database=database, registry=self.registry)
+            guard.file_created = True  # the schema step created or opened the file
             self.database, self.pipeline = database, pipeline
             pipeline.sync_sources()
             interrupted = self.mark_interrupted_runs()
@@ -286,26 +295,29 @@ class DesktopService:
             database.dispose()
             raise
         self._open_database_path = self.database_path
-        self._guard_connections(database, self.database_path)
         return interrupted
 
-    def _guard_connections(self, database: Database, database_file: Path) -> None:
+    def _guard_connections(self, database: Database, database_file: Path) -> _ConnectionGuard:
         """Never let SQLite silently create a new, empty database file in place of the user's.
 
         A missing file during a restore (or after an unresolved one) must surface as an error;
         otherwise the next query would create an empty ``proxyhunter.db`` and hide the user's data.
+        Until the schema step has created or opened the file (``file_created``), the only refusal
+        is the maintenance one, so a first start can still create its database.
         """
+        guard = _ConnectionGuard()
 
         def refuse(*_args: Any) -> None:
             if self._maintenance:
                 raise StorageError("The database is being restored. Try again when the restore has finished.")
-            if not database_file.exists():
+            if guard.file_created and not database_file.exists():
                 raise StorageError(
                     "The database file is missing. Close ProxyHunter Desktop and start it again "
                     "to recover it."
                 )
 
         event.listen(database.engine, "do_connect", refuse)
+        return guard
 
     # ---------------------------------------------------------------- settings
 
