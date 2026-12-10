@@ -68,6 +68,7 @@ def test_stats_are_allowlisted_at_every_depth() -> None:
     assert public["telegram"]["socks5"] == {"total": 3}
     assert public["history"] == [{"date": "2026-01-01", "tests": 1}]
     assert len(public["sources"]) == 1
+    assert summary(public)["sources"] == public["sources"]
 
 
 def test_invalid_required_count_fails_closed() -> None:

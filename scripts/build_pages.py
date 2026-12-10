@@ -52,6 +52,7 @@ def summary(raw: dict[str, Any]) -> dict[str, Any]:
         sources.append(
             {
                 "name": f"Source {index}",
+                "publish": True,
                 "enabled": row.get("enabled") is True,
                 "type": row.get("type")
                 if row.get("type") in ("github", "telegram", "subscription", "website", "url", "file")
