@@ -3,5 +3,5 @@
 *.jpg binary
 *.ico binary
 *.zip binary
-results/*.txt linguist-generated=true
-results/*.json linguist-generated=true
+results/*.txt linguist-generated=true export-ignore
+results/*.json linguist-generated=true export-ignore
