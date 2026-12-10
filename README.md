@@ -54,6 +54,7 @@ text, JSON and base64 subscriptions - automatically, every few hours, through Gi
 - [Telegram proxy support](#telegram-proxy-support)
 - [Installation](#installation)
 - [Quick start](#quick-start)
+- [Desktop application (Windows)](#desktop-application-windows)
 - [CLI reference](#cli-reference)
 - [Docker deployment](#docker-deployment)
 - [Configuration](#configuration)
@@ -293,6 +294,19 @@ Tested 9/9 configs in 2.05s: 8 working, 1 offline, 0 invalid, 0 untestable
   vmess             1 / 1      working
   failures: timeout 1
 ```
+
+## Desktop application (Windows)
+
+**ProxyHunter Desktop** is a native Windows app (PySide6) for the same core. It covers collection,
+local import, a searchable proxy table, scoped validation and verified local exports, with no
+command line. It ships as a self-contained build, so no Python installation is needed.
+
+- User guide, installation and limitations: [docs/desktop.md](docs/desktop.md)
+- Build instructions: [docs/desktop-build.md](docs/desktop-build.md)
+- From source: `pip install -e ".[desktop]"`, then `proxyhunter-desktop`
+
+Active validation in the desktop app is **disabled until you authorize a scope** of endpoints
+and an HTTPS test URL. Only end-to-end protocol evidence is shown as *verified*.
 
 ## CLI reference
 
