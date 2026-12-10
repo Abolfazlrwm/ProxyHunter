@@ -218,8 +218,12 @@ def run_gui() -> int:
     paths = AppPaths(default_home()).ensure()
     lock = QLockFile(str(paths.home / "instance.lock"))
     lock.setStaleLockTime(0)
+    from proxyhunter.desktop.ui.single_instance import InstanceServer, notify_running_instance, server_name
+
+    instance_name = server_name(paths.home)
     if not lock.tryLock(200):
-        show_info(None, APP_NAME, f"{APP_NAME} is already running.")
+        if not notify_running_instance(instance_name):  # bring the open window to the front
+            show_info(None, APP_NAME, f"{APP_NAME} is already running.")
         return 0
     splash = _splash(icon)
     app.processEvents()
@@ -255,6 +259,10 @@ def run_gui() -> int:
     window = MainWindow(service, store, paths, on_preferences_changed=preferences_changed)
     apply_appearance(app, window, preferences)
     window.restore_window_state()
+    instance_server = InstanceServer(instance_name, app)
+    instance_server.activation_requested.connect(window.bring_to_front)
+    if not instance_server.listen():
+        log.warning("desktop.instance_server_unavailable")
     window.show()
     splash.finish(window)
     from PySide6.QtCore import QTimer
