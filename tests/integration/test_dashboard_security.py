@@ -23,6 +23,7 @@ import threading
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import pytest
 
@@ -185,24 +186,37 @@ def test_data_parameter_cannot_load_third_party_statistics(tmp_path: Path, serve
     attacker_dir.mkdir()
     (attacker_dir / "stats.json").write_text(json.dumps(statistics("ATTACKER-SOURCE")), encoding="utf-8")
     attacker = serve(attacker_dir, cors=True)
-    attacker_url = f"http://127.0.0.1:{attacker.server_address[1]}/stats.json"
-    page = f"http://127.0.0.1:{site.server_address[1]}/index.html"
+    site_port, attacker_port = site.server_address[1], attacker.server_address[1]
+    attacker_url = f"http://127.0.0.1:{attacker_port}/stats.json"
+    page = f"http://127.0.0.1:{site_port}/index.html"
 
-    for crafted in (
-        attacker_url,
-        f"//127.0.0.1:{attacker.server_address[1]}/stats.json",
+    crafted = (
+        attacker_url,  # absolute URL of a third party
+        f"HTTP://127.0.0.1:{attacker_port}/stats.json",  # scheme in upper case
+        f"//127.0.0.1:{attacker_port}/stats.json",  # protocol-relative
+        f"/\\127.0.0.1:{attacker_port}/stats.json",  # backslash: browsers treat it as "//"
+        f"http://127.0.0.1:{site_port}@127.0.0.1:{attacker_port}/stats.json",  # user-info confusion
+        "data:application/json," + json.dumps(statistics("ATTACKER-SOURCE")),  # no request at all
         "javascript:alert(1)",
-        "/other-project/statistics.json",
+        "/other-project/statistics.json",  # same origin, another project
         "other-project/statistics.json",
-    ):
-        dom = dump_dom(f"{page}?data={crafted}", tmp_path / "profile")
-        assert "ATTACKER-SOURCE" not in dom, crafted
-        assert "legit-source" in dom, crafted  # the page keeps working with its own data
+        "./other-project/statistics.json",
+        "static/../other-project/statistics.json",  # a selector with a path appended
+        " static",  # near misses of the selectors are ignored, not interpreted
+        "STATIC",
+        "api ",
+    )
+    queries = [f"data={quote(value, safe='')}" for value in crafted]
+    queries.append(f"data={quote(attacker_url, safe='')}&data=static")  # only the first value counts
+    for query in queries:
+        dom = dump_dom(f"{page}?{query}", tmp_path / "profile")
+        assert "ATTACKER-SOURCE" not in dom, query
+        assert "legit-source" in dom, query  # the page keeps working with its own data
     assert attacker.requests == []  # the visitor's browser never contacted the third party
     assert not [path for path in site.requests if path.startswith("/other-project/")]
 
-    selected = dump_dom(f"{page}?data=static", tmp_path / "profile")  # documented selectors still work
-    assert "legit-source" in selected
+    for selector in ("static", "checkout", "api"):  # the documented selectors still work
+        assert "legit-source" in dump_dom(f"{page}?data={selector}", tmp_path / "profile"), selector
 
 
 def test_untrusted_strings_are_rendered_as_text(tmp_path: Path, serve: Any) -> None:
