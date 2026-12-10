@@ -19,7 +19,7 @@ from proxyhunter.desktop.backup import (
     stage_restore,
     validate_backup_destination,
 )
-from proxyhunter.desktop.jobs import (
+from proxyhunter.desktop.errors import (
     DATABASE_DAMAGED,
     DATABASE_LOCKED,
     DATABASE_READ_ONLY,
