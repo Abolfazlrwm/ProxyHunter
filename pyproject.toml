@@ -63,9 +63,13 @@ dev = [
     "types-PyYAML>=6.0",
 ]
 postgres = ["psycopg[binary]>=3.2"]
+desktop = ["PySide6-Essentials>=6.8,<7"]
 
 [project.scripts]
 proxyhunter = "proxyhunter.cli:main"
+
+[project.gui-scripts]
+proxyhunter-desktop = "proxyhunter.desktop.app:main"
 
 [project.urls]
 Homepage = "https://github.com/Abolfazlrwm/ProxyHunter"
@@ -85,6 +89,7 @@ include = ["proxyhunter*"]
 [tool.setuptools.package-data]
 "proxyhunter" = ["py.typed"]
 "proxyhunter.dashboard" = ["static/*"]
+"proxyhunter.desktop" = ["resources/*"]
 
 # --------------------------------------------------------------------------- #
 # Tooling
@@ -106,6 +111,15 @@ filterwarnings = ["error::pytest.PytestUnraisableExceptionWarning"]
 [tool.coverage.run]
 source = ["proxyhunter"]
 branch = true
+# Qt-only desktop modules need the optional PySide6 extra; the desktop CI job measures the
+# whole proxyhunter.desktop package with its own gate (packaging/windows/coverage-desktop.ini).
+omit = [
+    "proxyhunter/desktop/ui/*",
+    "proxyhunter/desktop/jobs.py",
+    "proxyhunter/desktop/app.py",
+    "proxyhunter/desktop/selftest.py",
+    "proxyhunter/desktop/__main__.py",
+]
 
 [tool.coverage.report]
 show_missing = true

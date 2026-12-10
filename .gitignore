@@ -50,3 +50,6 @@ Thumbs.db
 /results/*.txt
 /results/*.json
 !/results/statistics.json
+
+# Desktop build environment and outputs
+.venv*/
