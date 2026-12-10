@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `examples/local_demo.py`: offline end-to-end demo against local SOCKS5, HTTP, Shadowsocks, Trojan,
+  VLESS, VMess, MTProto and Telegram data-center servers, driven through the real CLI (`--serve` opens
+  the dashboard); covered by an integration test.
+
 ## [2.0.0-rc.2] - 2026-12-10
 
 Second release candidate: findings of a second review (fuzzing, property-based tests, code reading)

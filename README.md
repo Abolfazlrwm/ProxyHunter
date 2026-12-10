@@ -265,6 +265,31 @@ python main.py run              # collect + test + publish in one go
 python main.py serve            # REST API + dashboard on http://127.0.0.1:8000/
 ```
 
+### Offline demo (no internet, about 10 seconds)
+
+```bash
+python examples/local_demo.py           # add --serve to open the dashboard afterwards
+```
+
+The demo starts local SOCKS5, HTTP, Shadowsocks, Trojan (TLS), VLESS (WebSocket), VMess, MTProto and
+fake Telegram data-center servers on `127.0.0.1`, writes a subscription with their share links plus
+a dead, a blocked and two malformed entries, and runs `collect`, `test`, `publish`, `stats` and
+`sources` through the real CLI. Every working result comes from a real protocol handshake and a
+request through the local proxy; nothing outside your machine is contacted. Output of one run:
+
+```text
+$ python main.py test
+Tested 9/9 configs in 2.05s: 8 working, 1 offline, 0 invalid, 0 untestable
+  http              1 / 1      working
+  mtproto           1 / 1      working
+  shadowsocks       1 / 1      working
+  socks5            2 / 3      working
+  trojan            1 / 1      working
+  vless             1 / 1      working
+  vmess             1 / 1      working
+  failures: timeout 1
+```
+
 ## CLI reference
 
 | Command | Purpose |
