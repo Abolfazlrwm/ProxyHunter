@@ -4,7 +4,33 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased] - ProxyHunter Desktop 0.1.0 (MVP, branch `feature/desktop-mvp`)
+## [Unreleased] - ProxyHunter Desktop 0.1.1 (prepared, not released)
+
+Quality and reliability update from a full QA audit of the 0.1.0 preview. Release notes:
+[docs/releases/desktop-v0.1.1.md](docs/releases/desktop-v0.1.1.md).
+
+### Fixed
+
+- Task notifications now reflect the real outcome. A collection where every source fails is an error, and partial failures are a warning (previously "success").
+- A second task start no longer resets the running task's progress and activity log.
+- Collection progress totals exclude sources paused by cooldown. When all sources are paused, a clear error is shown.
+- Proxy table: keyboard navigation updates the details panel.
+- The status breakdown now includes untestable configurations.
+- Runs left `running` by a crash are marked `interrupted` at startup.
+- Small-window layouts: the dashboard no longer clips, the search box no longer collapses, and Settings no longer scrolls horizontally.
+- An import that contains no supported links is now reported as such.
+
+### Added
+
+- Recovery from an unreadable database: the file is moved aside, never deleted.
+- A backup before "Delete all stored configurations".
+- Sort indicator, Clear filters and tooltips.
+- Restored last validation summary and remembered window geometry and page.
+- Live system-theme switching.
+- The export folder follows the real Documents folder.
+- 21 regression tests (`tests/desktop/test_regressions_0_1_1.py`).
+
+## [desktop-v0.1.0] - ProxyHunter Desktop 0.1.0 (MVP, branch `feature/desktop-mvp`)
 
 ### Added
 

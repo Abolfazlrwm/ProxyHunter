@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
+    QLabel,
     QLineEdit,
     QPlainTextEdit,
     QPushButton,
@@ -22,6 +23,14 @@ from PySide6.QtWidgets import (
 
 from proxyhunter.desktop.preferences import Preferences
 from proxyhunter.desktop.ui.widgets import notice, page_header
+
+
+def _hint(text: str) -> QLabel:
+    label = QLabel(text)
+    label.setObjectName("Muted")
+    label.setWordWrap(True)
+    label.setContentsMargins(24, 0, 0, 6)
+    return label
 
 
 def _folder_row(edit: QLineEdit, title: str, parent: QWidget) -> QWidget:
@@ -53,6 +62,7 @@ class SettingsPage(QWidget):
         outer.addWidget(page_header("Settings", "Changes take effect when you press Save."))
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)  # content wraps instead
         body = QWidget()
         layout = QVBoxLayout(body)
         layout.setContentsMargins(0, 0, 8, 0)
@@ -96,19 +106,17 @@ class SettingsPage(QWidget):
         self.attempts.setRange(1, 5)
         self.max_tests = QSpinBox()
         self.max_tests.setRange(1, 5000)
-        self.telegram_dc = QCheckBox("Allow checks against Telegram data centers (MTProto / Telegram SOCKS5)")
-        self.lab_mode = QCheckBox(
-            "Local lab mode: test only proxy servers running on this computer (127.0.0.1 / ::1) "
-            "that you imported from a file - e.g. your own Xray"
-        )
+        self.telegram_dc = QCheckBox("Allow Telegram data-center checks")
+        self.telegram_dc.setToolTip("Needed to verify MTProto and Telegram SOCKS5 proxies end-to-end.")
+        self.lab_mode = QCheckBox("Local lab mode")
         self.lab_mode.setToolTip(
             "Free way to try validation with a server you own. The endpoint list and confirmation "
             "above are not used in this mode; a test URL is still required."
         )
-        self.honor_insecure = QCheckBox(
-            "Honour 'allowInsecure' in share links (skips certificate checks for those configurations)"
-        )
+        self.honor_insecure = QCheckBox("Honour 'allowInsecure' in share links")
+        self.honor_insecure.setToolTip("Skips certificate checks for configurations that request it.")
         self.confirmed = QCheckBox("I confirm I am authorized to test the endpoints listed above")
+
         vform.addRow("Authorized endpoints", self.endpoints)
         vform.addRow("Test URL (HTTPS)", self.test_url)
         vform.addRow("Expected HTTP status", self.expected_status)
@@ -117,8 +125,16 @@ class SettingsPage(QWidget):
         vform.addRow("Attempts per configuration", self.attempts)
         vform.addRow("Maximum tests per run", self.max_tests)
         vform.addRow(self.telegram_dc)
+        vform.addRow(_hint("Used to verify MTProto and Telegram SOCKS5 proxies end-to-end."))
         vform.addRow(self.honor_insecure)
+        vform.addRow(_hint("Off by default: every TLS certificate is verified."))
         vform.addRow(self.lab_mode)
+        vform.addRow(
+            _hint(
+                "Tests only proxy servers on this computer (127.0.0.1 / ::1) that you imported from a "
+                "file, e.g. v2rayN's local SOCKS port or your own Xray. Free; no authorization list needed."
+            )
+        )
         vform.addRow(self.confirmed)
         layout.addWidget(validation)
 

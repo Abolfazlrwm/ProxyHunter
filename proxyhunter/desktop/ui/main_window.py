@@ -8,7 +8,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QSize, Qt, QTimer, QUrl
+from PySide6.QtCore import QByteArray, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import (
     QAction,
     QActionGroup,
@@ -57,6 +57,15 @@ from proxyhunter.desktop.ui.validation import ValidationPage
 
 log = logging.getLogger("proxyhunter.desktop.ui")
 PAGES = ("Dashboard", "Collect", "Proxies", "Validation", "Export", "Settings", "About")
+NAV_TIPS = {
+    "Dashboard": "Live figures from the local database",
+    "Collect": "Fetch public sources or import a file",
+    "Proxies": "Search, filter and inspect stored configurations",
+    "Validation": "Test configurations inside your authorized scope",
+    "Export": "Write verified local files",
+    "Settings": "Collection, validation, storage, logging and appearance",
+    "About": "Version, data folder and license",
+}
 PAGE_ICONS = ("dashboard", "collect", "proxies", "validation", "export", "settings", "about")
 PROJECT_URL = "https://github.com/Abolfazlrwm/ProxyHunter"
 LINKS = {
@@ -66,6 +75,26 @@ LINKS = {
     "releases": f"{PROJECT_URL}/releases",
     "security": f"{PROJECT_URL}/security/policy",
 }
+
+
+def collection_outcome(summary: CollectSummary) -> tuple[str, str]:
+    """Toast text and severity that reflect what a collection actually achieved."""
+    ok = summary.sources - summary.failed_sources
+    if summary.sources and ok == 0:
+        return (
+            f"Collection failed: none of the {summary.sources} source(s) could be fetched. "
+            "Check your internet connection.",
+            "error",
+        )
+    if summary.failed_sources:
+        return (
+            f"Collection finished with problems: {summary.discovered:,} configurations; "
+            f"{summary.failed_sources} of {summary.sources} source(s) failed.",
+            "warning",
+        )
+    if summary.discovered == 0:
+        return "Collection finished, but the sources returned no configurations.", "info"
+    return f"Collection finished: {summary.discovered:,} configurations.", "success"
 
 
 class MainWindow(QMainWindow):
@@ -115,8 +144,9 @@ class MainWindow(QMainWindow):
         self.nav = QListWidget()
         self.nav.setObjectName("NavList")
         self.nav.setIconSize(ICON_SIZE)
-        for name in PAGES:
-            QListWidgetItem(name, self.nav)
+        for index, name in enumerate(PAGES):
+            item = QListWidgetItem(name, self.nav)
+            item.setToolTip(f"{NAV_TIPS[name]} (Ctrl+{index + 1})")
         sidebar_layout.addWidget(brand)
         sidebar_layout.addWidget(brand_sub)
         sidebar_layout.addWidget(self.nav, 1)
@@ -187,7 +217,9 @@ class MainWindow(QMainWindow):
         self.collect.import_requested.connect(self.import_file)
         self.collect.source_toggled.connect(self.toggle_source)
         self.proxies.filter_changed.connect(self.refresh_proxies)
-        self.proxies.table.clicked.connect(lambda _index: self._show_selected_details())
+        self.proxies.table.selectionModel().selectionChanged.connect(
+            lambda _selected, _deselected: self._show_selected_details()
+        )
         self.proxies.copy_link_requested.connect(self.copy_share_link)
         self.validation.start_requested.connect(self.start_validation)
         self.validation.stop_requested.connect(self.cancel_job)
@@ -361,6 +393,10 @@ class MainWindow(QMainWindow):
     def refresh_validation_plan(self) -> None:
         if self.jobs.busy:
             return
+        if not self.validation.has_result:
+            self._guard(
+                "load the last validation", lambda: self.validation.show_last(self.service.last_validation())
+            )
         try:
             self.validation_plan = self.service.plan_validation()
             self.validation.set_scope_state(self.validation_plan, None)
@@ -396,10 +432,14 @@ class MainWindow(QMainWindow):
         if busy:
             self.status_label.setText(f"{title} in progress\u2026")
 
-    def _run(self, job: Job, on_success: Callable[[Any], None], label: str) -> None:
+    def _run(self, job: Job, on_success: Callable[[Any], Any], label: str) -> None:
         def succeeded(result: Any) -> None:
-            on_success(result)
-            if not self._closing:
+            outcome = on_success(result)
+            if self._closing:
+                return
+            if isinstance(outcome, tuple):  # (message, kind) chosen from the actual result
+                self.notify(str(outcome[0]), str(outcome[1]))
+            else:
                 self.notify(self.status_label.text() or f"{label} finished.", "success")
 
         def failed(message: str) -> None:
@@ -423,6 +463,14 @@ class MainWindow(QMainWindow):
         if not self._closing:
             self.refresh_all()
 
+    def _ensure_idle(self) -> bool:
+        """Refuse to start a second task (and never touch the running task's progress UI)."""
+        if self.jobs.busy:
+            title = self.jobs.current.title if self.jobs.current is not None else "A task"
+            self.notify(f"{title} is still running. Wait for it to finish or cancel it first.", "warning")
+            return False
+        return True
+
     def cancel_job(self) -> None:
         if self.jobs.busy:
             self.jobs.cancel()
@@ -432,17 +480,32 @@ class MainWindow(QMainWindow):
     # -------------------------------------------------------------- collection
 
     def start_collection(self) -> None:
-        enabled = len(self.service.settings.enabled_sources())
-        if enabled == 0:
+        if not self._ensure_idle():
+            return
+        if not self.service.settings.enabled_sources():
             show_error(self, "Collection", "No sources are enabled. Tick at least one source.")
             return
-        self.collect.begin(enabled)
+        fetch, paused = self.service.collection_plan()
+        if not fetch:
+            show_error(
+                self,
+                "Collection",
+                "Every enabled source is paused after repeated failures. Check your internet connection, "
+                "or wait until the pause ends (shown on the Collect page).",
+            )
+            return
+        self.collect.begin(len(fetch))
+        if paused:
+            self.collect.add_activity(
+                f"\u23f8 {len(paused)} source(s) paused after repeated failures: {', '.join(sorted(paused))}"
+            )
         job = Job("Collection", lambda progress: self.service.collect(on_source=progress), self)
         job.progress.connect(self._on_source_progress)
 
-        def done(summary: CollectSummary) -> None:
+        def done(summary: CollectSummary) -> tuple[str, str]:
             self.collect.finish("Collection finished.", summary)
             self.status_label.setText(f"Collection finished: {summary.discovered:,} configurations.")
+            return collection_outcome(summary)
 
         job.cancelled.connect(
             lambda: self.collect.finish("Collection cancelled. Nothing was stored from this run.")
@@ -455,6 +518,8 @@ class MainWindow(QMainWindow):
             self.collect.source_finished(progress)
 
     def import_file(self) -> None:
+        if not self._ensure_idle():
+            return
         path, _filter = QFileDialog.getOpenFileName(
             self,
             "Import configurations",
@@ -490,6 +555,8 @@ class MainWindow(QMainWindow):
     # -------------------------------------------------------------- validation
 
     def start_validation(self) -> None:
+        if not self._ensure_idle():
+            return
         self.refresh_validation_plan()
         plan = self.validation_plan
         if plan is None or not plan.candidates:
@@ -515,9 +582,16 @@ class MainWindow(QMainWindow):
         )
         job.progress.connect(self._on_validation_progress)
 
-        def done(summary: TestSummary) -> None:
+        def done(summary: TestSummary) -> tuple[str, str]:
             self.validation.finish("Validation finished.", summary)
             self.status_label.setText(f"Validation finished: {summary.working:,} verified end-to-end.")
+            if summary.working:
+                return f"Validation finished: {summary.working:,} verified end-to-end.", "success"
+            return (
+                f"Validation finished: none of {summary.tested:,} tested configuration(s) "
+                "passed the end-to-end check.",
+                "info",
+            )
 
         job.cancelled.connect(
             lambda: self.validation.finish("Validation cancelled; finished results were saved.")
@@ -540,6 +614,8 @@ class MainWindow(QMainWindow):
         return ProxyFilter(sort="first_seen")
 
     def start_export(self) -> None:
+        if not self._ensure_idle():
+            return
         fmt = self.export.selected_format
         if fmt.contains_credentials and not self.export.credentials_acknowledged:
             show_error(self, "Export", "Confirm that you understand the file will contain credentials.")
@@ -660,17 +736,20 @@ class MainWindow(QMainWindow):
             self,
             "Delete stored configurations",
             "Delete every stored configuration, test result and source statistic from the local "
-            "database? Exported files are not affected. This cannot be undone.",
+            "database? Exported files are not affected. A backup of the current database is kept "
+            "(proxyhunter.db.before-clear.bak, replacing any older backup).",
             accept="Delete",
         ):
             return
         try:
-            self.service.clear_data()
+            backup = self.service.clear_data()
         except Exception as exc:
             log.error("ui.clear_failed", exc_info=exc)
             show_error(self, "Delete data", user_message(exc))
             return
-        self.status_label.setText("Local database cleared.")
+        message = "Local database cleared." + (f" Backup: {backup}" if backup else "")
+        self.status_label.setText(message)
+        self.notify("Local database cleared. A backup was kept in the data folder.", "info")
         self.refresh_all()
 
     # ---------------------------------------------------------------- shutdown
@@ -693,8 +772,32 @@ class MainWindow(QMainWindow):
                 log.warning("ui.shutdown_timeout")
         self._closing = True
         self.refresh_timer.stop()
+        self._save_window_state()
         self.service.close()
         event.accept()
+
+    def _save_window_state(self) -> None:
+        try:
+            preferences = self.service.preferences.model_copy(deep=True)
+            preferences.interface.window_geometry = bytes(self.saveGeometry().toBase64().data()).decode(
+                "ascii"
+            )
+            preferences.interface.last_page = max(0, self.nav.currentRow())
+            self.store.save(preferences)
+        except Exception as exc:  # never block shutdown on a preferences write
+            log.warning("ui.window_state_not_saved error=%s", type(exc).__name__)
+
+    def restore_window_state(self) -> bool:
+        """Restore size, position (clamped to the current screens by Qt) and last page."""
+        interface = self.service.preferences.interface
+        restored = False
+        if interface.window_geometry:
+            restored = bool(
+                self.restoreGeometry(QByteArray.fromBase64(interface.window_geometry.encode("ascii")))
+            )
+        if 0 <= interface.last_page < len(PAGES):
+            self.nav.setCurrentRow(interface.last_page)
+        return restored
 
 
 def apply_appearance(app: QApplication, window: MainWindow | None, preferences: Preferences) -> None:

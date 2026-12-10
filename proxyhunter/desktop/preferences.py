@@ -72,6 +72,8 @@ class InterfacePreferences(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     welcome_shown: bool = False
+    window_geometry: str = Field(default="", max_length=4096)  # Qt saveGeometry(), base64
+    last_page: int = Field(default=0, ge=0, le=20)
 
 
 class Preferences(BaseModel):

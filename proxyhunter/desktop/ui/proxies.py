@@ -36,6 +36,13 @@ from proxyhunter.desktop.ui.widgets import format_latency, format_time, page_hea
 
 COLUMNS = ("Protocol", "Address", "Port", "Status", "Verification", "Latency", "Score", "Last checked")
 SORTABLE = {5: "latency", 6: "score", 7: "last_checked"}
+HEADER_TIPS = {
+    3: "Verified = a request through the proxy succeeded. Reachable = only TCP/TLS answered.",
+    4: "Deepest check that passed in the latest test (PROTOCOL = end-to-end).",
+    5: "Click to sort by latency",
+    6: "Click to sort by quality score (0-100)",
+    7: "Click to sort by the time of the latest test",
+}
 STATUS_CHOICES = [
     ("Any status", None),
     ("Verified end-to-end", "verified"),
@@ -77,6 +84,8 @@ class ProxyTableModel(QAbstractTableModel):
     ) -> Any:
         if orientation == Qt.Orientation.Horizontal and role == Qt.ItemDataRole.DisplayRole:
             return COLUMNS[section]
+        if orientation == Qt.Orientation.Horizontal and role == Qt.ItemDataRole.ToolTipRole:
+            return HEADER_TIPS.get(section)
         return None
 
     def data(
@@ -102,6 +111,8 @@ class ProxyTableModel(QAbstractTableModel):
             return QBrush(QColor(status_color(public_status(view), self.theme)))
         if role == Qt.ItemDataRole.TextAlignmentRole and column in (2, 5, 6):
             return int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        if role == Qt.ItemDataRole.ToolTipRole and column == 1:
+            return f"{view.host}:{view.port} \u2014 select the row for details; right-click to copy"
         if role == Qt.ItemDataRole.ToolTipRole and column == 3:
             if public_status(view) == "reachable":
                 return "Only a partial check (TCP/TLS) succeeded. This is not proof that the proxy works."
@@ -147,10 +158,20 @@ class ProxiesPage(QWidget):
         self.direction = QComboBox()
         self.direction.addItem("Descending", True)
         self.direction.addItem("Ascending", False)
-        bar.addWidget(self.search, 2)
-        for widget in (self.protocol, self.status, self.min_score, self.sort, self.direction):
-            bar.addWidget(widget)
+        self.clear_button = QPushButton("Clear")
+        self.clear_button.setToolTip("Reset search, filters and sorting")
+        self.search.setToolTip("Matches the server address only - credentials are never searched")
+        self.status.setToolTip("Filter by the result of the latest test")
+        self.min_score.setToolTip("Hide configurations below this quality score")
+        self.search.setMinimumWidth(220)
+        bar.addWidget(self.search, 1)
+        bar.addWidget(self.clear_button)
         layout.addLayout(bar)
+        filters = QHBoxLayout()  # second row keeps the search box usable on narrow windows
+        for widget in (self.protocol, self.status, self.min_score, self.sort, self.direction):
+            filters.addWidget(widget)
+        filters.addStretch(1)
+        layout.addLayout(filters)
 
         splitter = QSplitter(Qt.Orientation.Vertical)
         self.model = ProxyTableModel(self)
@@ -165,6 +186,7 @@ class ProxiesPage(QWidget):
             header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         header.setSectionsClickable(True)
+        header.setSortIndicatorShown(True)
         self.table.horizontalHeader().sectionClicked.connect(self._on_header_clicked)
         self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self._context_menu)
@@ -205,6 +227,29 @@ class ProxiesPage(QWidget):
         self.min_score.valueChanged.connect(lambda _value: self._debounce.start())
         self.prev_button.clicked.connect(self._previous)
         self.next_button.clicked.connect(self._next)
+        self.clear_button.clicked.connect(self.clear_filters)
+        self.sort.currentIndexChanged.connect(lambda _index: self._update_sort_indicator())
+        self.direction.currentIndexChanged.connect(lambda _index: self._update_sort_indicator())
+        self._update_sort_indicator()
+
+    def clear_filters(self) -> None:
+        for widget in (self.search, self.protocol, self.status, self.min_score, self.sort, self.direction):
+            widget.blockSignals(True)
+        self.search.clear()
+        self.protocol.setCurrentIndex(0)
+        self.status.setCurrentIndex(0)
+        self.min_score.setValue(0)
+        self.sort.setCurrentIndex(0)
+        self.direction.setCurrentIndex(0)
+        for widget in (self.search, self.protocol, self.status, self.min_score, self.sort, self.direction):
+            widget.blockSignals(False)
+        self._update_sort_indicator()
+        self._reset_and_emit()
+
+    def _update_sort_indicator(self) -> None:
+        column = next((col for col, key in SORTABLE.items() if key == self.sort.currentData()), -1)
+        order = Qt.SortOrder.DescendingOrder if self.direction.currentData() else Qt.SortOrder.AscendingOrder
+        self.table.horizontalHeader().setSortIndicator(column, order)
 
     # ---------------------------------------------------------------- filters
 

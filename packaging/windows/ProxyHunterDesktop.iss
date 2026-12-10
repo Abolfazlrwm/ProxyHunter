@@ -1,8 +1,8 @@
 ; Inno Setup script for ProxyHunter Desktop (per-user install, no administrator rights).
-; Build after scripts/build_desktop.py:  iscc /DAppVersion=0.1.0 packaging\windows\ProxyHunterDesktop.iss
+; Build after scripts/build_desktop.py:  iscc /DAppVersion=0.1.1 packaging\windows\ProxyHunterDesktop.iss
 
 #ifndef AppVersion
-  #define AppVersion "0.1.0"
+  #define AppVersion "0.1.1"
 #endif
 
 [Setup]

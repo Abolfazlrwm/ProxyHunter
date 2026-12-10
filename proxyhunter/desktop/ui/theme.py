@@ -117,8 +117,8 @@ def apply_theme(app: QApplication, preference: str) -> str:
         QProgressBar::chunk {{ background: {ACCENT}; border-radius: 4px; }}
         QStatusBar {{ border-top: 1px solid {c["border"]}; }}
         #Hero {{ border-radius: 12px; border: none;
-                 background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #2f6fed, stop:0.55 #6d4fe0,
-                                             stop:1 #0ea5c6); }}
+                 background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #1d4ed8, stop:0.55 #5b3fd1,
+                                             stop:1 #0e7490); }}
         #HeroTitle {{ color: white; font-size: 17pt; font-weight: 700; background: transparent; }}
         #HeroSub {{ color: rgba(255, 255, 255, 0.86); background: transparent; }}
         QPushButton#HeroButton {{ background: rgba(255, 255, 255, 0.16); color: white;
