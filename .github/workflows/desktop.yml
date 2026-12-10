@@ -18,6 +18,7 @@ on:
       - "tests/desktop/**"
       - "packaging/windows/**"
       - "scripts/build_desktop.py"
+      - "scripts/desktop_user_data.py"
       - "config/sources.yaml"
       - "requirements-desktop.txt"
       - "pyproject.toml"
@@ -28,6 +29,7 @@ on:
       - "tests/desktop/**"
       - "packaging/windows/**"
       - "scripts/build_desktop.py"
+      - "scripts/desktop_user_data.py"
       - "config/sources.yaml"
       - "requirements-desktop.txt"
       - "pyproject.toml"
@@ -103,7 +105,7 @@ jobs:
           Copy-Item $report reports\installed-self-test.json
           $hash = (Get-FileHash $setup.FullName -Algorithm SHA256).Hash.ToLower()
           Add-Content dist\SHA256SUMS-desktop.txt "$hash  $($setup.Name)"
-      - name: Uninstall keeps user data; upgrade from the previous published release
+      - name: Uninstall keeps user data; upgrade a real database from the previous published release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -119,21 +121,40 @@ jobs:
             if (Test-Path (Join-Path $dir "ProxyHunterDesktop.exe")) { throw "uninstall left the executable behind" }
             if (@(Get-Entries).Count -ne 0) { throw "uninstall left a registry entry" }
           }
-          $userData = Join-Path $env:LOCALAPPDATA "ProxyHunter Desktop"
-          New-Item -ItemType Directory -Force (Join-Path $userData "data") | Out-Null
-          Set-Content (Join-Path $userData "data\keep-me.txt") "user data marker"
-          '{"appearance": {"theme": "dark"}}' | Set-Content (Join-Path $userData "preferences.json")
-
-          # 1) Uninstalling removes the program but keeps the user's data.
-          Uninstall-From (Join-Path $env:RUNNER_TEMP "ProxyHunterDesktop-installed")
-          if (-not (Test-Path (Join-Path $userData "data\keep-me.txt"))) { throw "uninstall removed user data" }
-          "uninstall: program and registry entry removed, user data kept" | Tee-Object -FilePath reports\upgrade.txt
-
-          # 2) Upgrade in place from the newest published desktop release.
+          $expected = Join-Path $env:RUNNER_TEMP "user-data-expected.json"
+          function Confirm-UserData($when) {
+            # Independent check with plain sqlite3: integrity, the same records, the same settings.
+            $result = python scripts\desktop_user_data.py verify --expected $expected
+            "$when`: $result" | Tee-Object -FilePath reports\upgrade.txt -Append
+            if ($LASTEXITCODE -ne 0) { throw "user data changed or damaged ($when)" }
+          }
           $current = python -c "from proxyhunter.desktop import __version__; print(__version__)"
           $tags = gh release list --repo $env:GITHUB_REPOSITORY --limit 50 --json tagName,isDraft `
             --jq '.[] | select(.isDraft | not) | .tagName'
           $previous = $tags | Where-Object { $_ -like "desktop-v*" -and $_ -ne "desktop-v$current" } | Select-Object -First 1
+
+          # Real user data: a database and settings written by the previous release's own code.
+          $userData = Join-Path $env:LOCALAPPDATA "ProxyHunter Desktop"
+          if (Test-Path $userData) { Remove-Item -Recurse -Force $userData }
+          if ($previous) {
+            git fetch --no-tags --depth=1 origin "refs/tags/${previous}:refs/tags/${previous}"
+            $oldSource = Join-Path $env:RUNNER_TEMP "previous-source"
+            git archive --format=zip -o "$oldSource.zip" $previous proxyhunter config
+            if ($LASTEXITCODE -ne 0) { throw "could not export the $previous source" }
+            Expand-Archive "$oldSource.zip" -DestinationPath $oldSource
+            $env:PYTHONPATH = $oldSource
+          }
+          python scripts\desktop_user_data.py create | Out-File -Encoding utf8 $expected
+          $created = $LASTEXITCODE
+          Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue
+          if ($created -ne 0) { Get-Content $expected; throw "could not create user data" }
+          "created: $(Get-Content $expected -Raw)".Trim() | Tee-Object -FilePath reports\upgrade.txt
+
+          # 1) Uninstalling removes the program but keeps the user's data.
+          Uninstall-From (Join-Path $env:RUNNER_TEMP "ProxyHunterDesktop-installed")
+          Confirm-UserData "after uninstall"
+
+          # 2) Upgrade in place from the newest published desktop release.
           if (-not $previous) {
             "upgrade: no earlier desktop release is published; upgrade check not applicable" | Tee-Object -FilePath reports\upgrade.txt -Append
             exit 0
@@ -160,10 +181,22 @@ jobs:
           $run = Start-Process (Join-Path $dir "ProxyHunterDesktop.exe") -ArgumentList "--self-test", "`"$report`"" -Wait -PassThru
           if ($run.ExitCode -ne 0) { Get-Content $report; throw "self-test after upgrade failed" }
           Copy-Item $report reports\upgrade-self-test.json
-          if (-not (Test-Path (Join-Path $userData "data\keep-me.txt"))) { throw "upgrade removed user data" }
-          if ((Get-Content (Join-Path $userData "preferences.json") -Raw) -notmatch "dark") { throw "upgrade changed user settings" }
+
+          # The upgraded application opens the previous release's database (schema upgrade included).
+          $check = Join-Path $env:RUNNER_TEMP "upgrade-data-check.json"
+          $run = Start-Process (Join-Path $dir "ProxyHunterDesktop.exe") -ArgumentList "--check-data", "`"$check`"" -Wait -PassThru
+          Get-Content $check
+          Copy-Item $check reports\upgrade-data-check.json
+          if ($run.ExitCode -ne 0) { throw "the upgraded application could not open the existing data" }
+          $data = Get-Content $check -Raw | ConvertFrom-Json
+          $want = Get-Content $expected -Raw | ConvertFrom-Json
+          if ($data.database.integrity -ne "ok") { throw "integrity check failed after the upgrade" }
+          if ($data.database.counts.proxies -ne $want.proxies) { throw "records lost: $($data.database.counts.proxies) of $($want.proxies)" }
+          if ($data.preferences.theme -ne "dark") { throw "upgrade changed user settings" }
+          Confirm-UserData "after upgrade and first start"
           Uninstall-From $dir
-          "upgrade: $previous ($oldVersion) -> $current in place; one uninstall entry; no stale files; self-test passed; user data kept" |
+          Confirm-UserData "after uninstalling the upgraded version"
+          "upgrade: $previous ($oldVersion) -> $current in place; one uninstall entry; no stale files; self-test passed; database created by $previous opened (schema $($data.database.schema_version), $($data.database.counts.proxies) records, integrity ok); settings kept" |
             Tee-Object -FilePath reports\upgrade.txt -Append
       - name: Collect reports
         if: ${{ always() }}
