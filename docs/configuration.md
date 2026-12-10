@@ -171,6 +171,7 @@ The tables below list the code defaults of version 2.0.0rc2 (a test checks that 
 | `api.trusted_proxy_count` | `1` | reverse proxies that append to X-Forwarded-For; the client is the entry this many positions from the right (left-most entries can be forged) |
 | `api.cors_origins` | `[]` | allowed CORS origins (GET only) |
 | `api.enable_dashboard` | `true` | serve the dashboard at `/dashboard/` |
+| `api.enable_docs` | `true` | serve the interactive documentation at `/docs`; it loads Swagger UI from a CDN, so set `false` where third-party scripts are not wanted (`/openapi.json` stays available) |
 | `api.default_page_size` | `50` | items per page |
 | `api.max_page_size` | `500` | maximum `page_size` |
 | `api.expose_config_uris` | `false` | include share links (which embed proxy credentials) in API responses; keep false for public deployments - the same links are available in the published files |

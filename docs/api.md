@@ -1,7 +1,8 @@
 # REST API
 
 `python main.py serve` starts a read-only FastAPI service (default `http://127.0.0.1:8000`). The
-interactive OpenAPI documentation is served at `/docs` and the schema at `/openapi.json`. All
+interactive OpenAPI documentation is served at `/docs` (Swagger UI, loaded from a CDN; disable it with
+`api.enable_docs: false`) and the schema at `/openapi.json`. All
 endpoints are `GET`, rate-limited per client (`api.rate_limit_per_minute`, `api.rate_limit_burst`;
 `429` with `Retry-After` when exceeded) and send strict security headers. The API never starts tests,
 fetches URLs or accepts input that would make the server contact other hosts, so it cannot be used as

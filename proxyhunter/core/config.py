@@ -356,6 +356,10 @@ class ApiSettings(_Section):
     )
     cors_origins: list[str] = Field(default_factory=list)
     enable_dashboard: bool = True
+    enable_docs: bool = Field(
+        default=True,
+        description="serve the interactive API documentation at /docs (it loads Swagger UI from a CDN)",
+    )
     default_page_size: int = Field(default=50, ge=1, le=1000)
     max_page_size: int = Field(default=500, ge=1, le=5000)
     expose_config_uris: bool = Field(

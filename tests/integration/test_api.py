@@ -347,3 +347,14 @@ def test_api_cannot_trigger_network_activity(client: TestClient) -> None:
             names = {parameter["name"] for parameter in operation.get("parameters", [])}
             assert not names & {"url", "uri", "link", "target", "endpoint", "address"}, path
     assert client.post("/api/v1/configs").status_code == 405
+
+
+def test_interactive_docs_can_be_disabled(make_settings: SettingsFactory) -> None:
+    settings = make_settings(api={"enable_docs": False})
+    database = seed(settings)
+    try:
+        with TestClient(create_app(settings, database=database)) as client:
+            assert client.get("/docs").status_code == 404
+            assert client.get("/openapi.json").json()["info"]["title"] == "ProxyHunter API"
+    finally:
+        database.dispose()

@@ -11,6 +11,8 @@ All notable changes to this project are documented here. The format follows
 - `examples/local_demo.py`: offline end-to-end demo against local SOCKS5, HTTP, Shadowsocks, Trojan,
   VLESS, VMess, MTProto and Telegram data-center servers, driven through the real CLI (`--serve` opens
   the dashboard); covered by an integration test.
+- `api.enable_docs` (default `true`): `/docs` loads Swagger UI from a CDN; deployments that allow no
+  third-party scripts can switch it off (`/openapi.json` stays available).
 
 ## [2.0.0-rc.2] - 2026-12-10
 

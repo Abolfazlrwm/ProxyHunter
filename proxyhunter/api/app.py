@@ -98,7 +98,7 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
         version=__version__,
         description="Read-only access to validated proxy configurations and statistics.",
         lifespan=lifespan,
-        docs_url="/docs",
+        docs_url="/docs" if api.enable_docs else None,
         redoc_url=None,
         openapi_url="/openapi.json",
     )
