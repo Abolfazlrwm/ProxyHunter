@@ -173,7 +173,7 @@ The tables below list the code defaults of version 2.0.0rc3 (a test checks that 
 | `api.cors_origins` | `[]` | allowed CORS origins (GET only) |
 | `api.enable_dashboard` | `true` | serve the dashboard at `/dashboard/` |
 | `api.enable_docs` | `true` | serve the interactive documentation at `/docs`; it loads Swagger UI from a CDN, so set `false` where third-party scripts are not wanted (`/openapi.json` stays available) |
-| `api.enable_metrics` | `false` | serve Prometheus metrics at `/metrics` (aggregates only - no links, hosts, credentials, source URLs, error texts or private source names); not rate limited and cached for 15 s, so expose it to the monitoring network only - see [monitoring](deployment.md#monitoring) |
+| `api.enable_metrics` | `false` | serve Prometheus metrics at `/metrics` (aggregates only - no links, hosts, credentials, source URLs, error texts or private source names); requires `PROXYHUNTER_METRICS_TOKEN`, is rate limited and cached for 15 s, so expose it to the monitoring network only - see [monitoring](deployment.md#monitoring) |
 | `api.default_page_size` | `50` | items per page |
 | `api.max_page_size` | `500` | maximum `page_size` |
 | `api.expose_config_uris` | `false` | include share links (which embed proxy credentials) in API responses; keep false for public deployments - the same links are available in the published files |

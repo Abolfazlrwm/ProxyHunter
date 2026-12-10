@@ -91,6 +91,7 @@ need `publishing.min_validation_level` (default `tls`).
 - `GET /api/v1/ready`: readiness probe - `200` when the database answers and its schema is the
   version this code expects, `503` with a reason otherwise (`/api/v1/health` stays the liveness
   check and answers `200` while the process serves requests).
+- Enabling metrics now requires `PROXYHUNTER_METRICS_TOKEN` and bearer authentication; the API rate limit also applies. See the monitoring guide before upgrading.
 - Optional Prometheus endpoint `/metrics` (`api.enable_metrics`, default off): proxies per status and
   protocol, failure kinds, quality, Telegram proxies, latency, health of every public source (private
   sources only as a count), time / duration / status of the latest collect, test, publish and run,

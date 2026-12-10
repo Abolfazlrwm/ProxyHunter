@@ -31,7 +31,7 @@ Out of scope: the behaviour of third-party proxies and sources. Public proxies a
 | Container image: fixable HIGH vulnerabilities in the base image (libc, OpenSSL, zstd) and in pip's vendored libraries; base image not pinned | Medium | Fixed: digest pin, Debian updates at build time, pip removed, Trivy scan gate |
 | Configurations checked only with a TCP connect were published as *working* | Integrity of claims | Changed: `publishing.min_validation_level` (default `tls`) |
 | `headerType` on WS / HTTP-upgrade links prevented end-to-end checks of 286 of 1 043 published configurations | Integrity of claims | Fixed |
-| `/metrics` is not authenticated and not rate limited | Informational | By design (opt-in, cached for 15 s); restrict it to the monitoring network |
+| Operational metrics exposure | Mitigated | Opt-in, bearer-authenticated, rate limited and cached for 15 s. Use TLS and restrict network access. |
 
 No critical issue remains open. Investigated without a finding: SQL injection (only bound
 parameters; raw SQL is limited to constant statements and quoted identifiers in migrations),

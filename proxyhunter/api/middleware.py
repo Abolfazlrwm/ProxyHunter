@@ -56,7 +56,8 @@ class RateLimitMiddleware:
         return str(ip) if ip is not None else host
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or not str(scope.get("path", "")).startswith(self.path_prefix):
+        path = str(scope.get("path", ""))
+        if scope["type"] != "http" or not (path.startswith(self.path_prefix) or path == "/metrics"):
             await self.app(scope, receive, send)
             return
         decision = self.limiter.check(self.client_key(scope))

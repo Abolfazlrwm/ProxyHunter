@@ -43,7 +43,7 @@ configuration fingerprint, as returned by the listings.
 
 ## Metrics
 
-With `api.enable_metrics: true`, `GET /metrics` (outside `/api/`, not rate limited, not in the
+With `api.enable_metrics: true`, `GET /metrics` (bearer-authenticated, rate limited, not in the
 OpenAPI schema) returns Prometheus metrics in text format 0.0.4: aggregates from the statistics
 document, the latest pipeline runs and this process's request and database statement counters.
 The metrics are listed in [deployment.md](deployment.md#monitoring); they contain no links, hosts,

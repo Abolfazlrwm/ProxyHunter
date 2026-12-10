@@ -78,16 +78,23 @@ far below the default limit (120 requests per minute, burst 30).
 ## Monitoring
 
 Set `api.enable_metrics: true` to serve Prometheus metrics at `/metrics` (text format 0.0.4). The
-endpoint is neither authenticated nor rate limited; its database-derived values are cached for
-15 seconds, so scraping cannot overload the database - but expose it to the monitoring network
-only.
+endpoint requires a bearer token and uses the API client rate limit. Before enabling metrics,
+set `PROXYHUNTER_METRICS_TOKEN` from a secret store to a random, URL-safe token (32–256 characters).
+Startup fails if it is missing or malformed. This also applies to existing RC installations:
+configure the token in both the service and scraper before upgrading. Restart both to rotate it.
+Database-derived values are cached for 15 seconds. Terminate TLS at the reverse proxy; restrict
+scrapes to the monitoring network and never log authorization headers.
 
 ```yaml
 scrape_configs:
   - job_name: proxyhunter
     scrape_interval: 30s
+    scheme: https
+    authorization:
+      type: Bearer
+      credentials_file: /run/secrets/proxyhunter-metrics-token
     static_configs:
-      - targets: ["proxyhunter-api:8000"]
+      - targets: ["proxyhunter-monitoring:443"]
 ```
 
 | Metric | Meaning |

@@ -393,7 +393,7 @@ class ApiSettings(_Section):
         default=False,
         description=(
             "serve Prometheus metrics at /metrics (aggregates only, no links, hosts, credentials or "
-            "private source names; not rate limited - expose it to your monitoring network only)"
+            "private source names; rate limited and requires PROXYHUNTER_METRICS_TOKEN)"
         ),
     )
     default_page_size: int = Field(default=50, ge=1, le=1000)

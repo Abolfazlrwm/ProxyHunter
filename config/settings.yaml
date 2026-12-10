@@ -172,7 +172,7 @@ api:
   cors_origins: []
   enable_dashboard: true
   enable_docs: true               # /docs loads Swagger UI from a CDN; false disables it (/openapi.json stays)
-  enable_metrics: false           # Prometheus /metrics (aggregates only, not rate limited: keep it internal)
+  enable_metrics: false           # Prometheus /metrics (requires PROXYHUNTER_METRICS_TOKEN; keep it internal)
   default_page_size: 50
   max_page_size: 500
   # Share links embed proxy credentials. Keep false for public deployments; the same

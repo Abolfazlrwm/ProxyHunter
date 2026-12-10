@@ -274,7 +274,7 @@ merged.
   but was not evaluated.
 * **Release workflow**: attestation and upload jobs are untested until the first tag; the Docker
   publish job is unchanged and opt-in.
-* **`/metrics`** is unauthenticated and not rate limited by design (opt-in; restrict at the network).
+* **`/metrics`** was unauthenticated at the audited commit. The subsequent hardening requires a scrape token and applies the API rate limit (see the monitoring guide).
 * **Behaviour changes for rc.2 users**: `api.trusted_proxy_count` → `api.trusted_proxies`; fewer
   configurations published as working (`min_validation_level`).
 * No human review of PR #10 and #11 yet.

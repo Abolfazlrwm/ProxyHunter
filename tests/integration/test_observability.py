@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import secrets
 from collections.abc import Iterator
 from typing import Any
 
@@ -124,16 +125,24 @@ def seed(settings: Settings) -> Database:
 
 
 @pytest.fixture
-def settings(make_settings: SettingsFactory) -> Settings:
+def settings(make_settings: SettingsFactory, metrics_token: str) -> Settings:
     return make_settings(
         api={"enable_metrics": True, "rate_limit_per_minute": 6000, "rate_limit_burst": 1000}
     )
 
 
 @pytest.fixture
-def client(settings: Settings) -> Iterator[TestClient]:
+def metrics_token(monkeypatch: pytest.MonkeyPatch) -> str:
+    token = secrets.token_urlsafe(32)
+    monkeypatch.setenv("PROXYHUNTER_METRICS_TOKEN", token)
+    return token
+
+
+@pytest.fixture
+def client(settings: Settings, metrics_token: str) -> Iterator[TestClient]:
     database = seed(settings)
     with TestClient(create_app(settings, database=database)) as test_client:
+        test_client.headers["Authorization"] = f"Bearer {metrics_token}"
         yield test_client
     database.dispose()
 
@@ -224,6 +233,31 @@ def test_metrics_expose_aggregates_without_secrets(client: TestClient) -> None:
     assert counts == sorted(counts) and counts[-1] == 3
     assert value(samples, "proxyhunter_http_request_duration_seconds_count", endpoint="health") == 3
     assert value(samples, "proxyhunter_db_statement_duration_seconds_count", operation="select") > 0
+
+
+def test_metrics_fail_closed_without_configured_token(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("PROXYHUNTER_METRICS_TOKEN")
+    with pytest.raises(ValueError, match="metrics require"):
+        create_app(settings)
+
+
+def test_metrics_auth_even_on_cache_hit(client: TestClient, metrics_token: str) -> None:
+    assert client.get("/metrics").status_code == 200
+    del client.headers["Authorization"]
+    for headers in (
+        {},
+        {"Authorization": "Basic unsupported"},
+        {"Authorization": "Bearer invalid"},
+        {"X-Forwarded-For": "127.0.0.1"},
+        [("Authorization", f"Bearer {metrics_token}"), ("Authorization", "Bearer invalid")],
+    ):
+        response = client.get("/metrics", headers=headers)
+        assert response.status_code == 401
+        assert response.headers["www-authenticate"] == "Bearer"
+        assert metrics_token not in response.text
+        assert "proxyhunter_" not in response.text
 
 
 def test_label_values_are_bounded() -> None:

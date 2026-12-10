@@ -9,7 +9,10 @@ endpoint signatures reference run-time settings (page size limits) that FastAPI 
 be able to evaluate.
 """
 
+import hmac
 import math
+import os
+import re
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -97,6 +100,9 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
     publisher = Publisher(settings, repository, registry)
     cache = _TTLCache(STATS_TTL_SECONDS)
     api = settings.api
+    metrics_token = os.environ.get("PROXYHUNTER_METRICS_TOKEN", "") if api.enable_metrics else ""
+    if api.enable_metrics and not re.fullmatch(r"[A-Za-z0-9_-]{32,256}", metrics_token):
+        raise ValueError("metrics require PROXYHUNTER_METRICS_TOKEN (32-256 URL-safe characters)")
     policy = settings.publishing
 
     @asynccontextmanager
@@ -568,8 +574,16 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
     if api.enable_metrics:
 
         @app.get("/metrics", include_in_schema=False)
-        def metrics() -> PlainTextResponse:
+        def metrics(request: Request) -> PlainTextResponse:
             """Prometheus metrics; database-derived values are cached like /api/v1/stats."""
+            headers = request.headers.getlist("authorization")
+            scheme, _, credential = headers[0].partition(" ") if len(headers) == 1 else ("", "", "")
+            if not (
+                scheme.lower() == "bearer"
+                and credential.isascii()
+                and hmac.compare_digest(credential, metrics_token)
+            ):
+                raise HTTPException(401, "authentication required", headers={"WWW-Authenticate": "Bearer"})
             snapshot = cache.get("metrics")
             if snapshot is None:
                 try:
