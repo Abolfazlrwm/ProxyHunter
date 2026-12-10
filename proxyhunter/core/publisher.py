@@ -94,15 +94,47 @@ class PublishReport:
 
 def atomic_write(path: Path, content: str) -> None:
     """Write ``content`` to ``path`` atomically (UTF-8, LF line endings)."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, temp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    write_files(path.parent, {path.name: content.encode("utf-8")})
+
+
+def write_files(directory: Path, files: dict[str, bytes]) -> None:
+    """Publish a set of files all-or-nothing as far as the file system allows.
+
+    Every file is first written and flushed to disk as a temporary file next to its
+    target. Only when all of them were staged successfully are they moved into place
+    (``os.replace`` is atomic per file), in the given order - callers put
+    ``manifest.json`` last so it never describes files that were not written. If staging
+    fails (disk full, permissions, I/O error) the temporary files are removed and every
+    existing output stays untouched.
+
+    A failure while moving the staged files into place (rare: the renames stay within one
+    directory; on Windows a reader holding a file open can block it) leaves no temporary
+    files behind but can leave a mix of new and previous files. ``manifest.json`` is then
+    still the previous one, so consumers that check the published SHA-256 sums notice the
+    mismatch, and the next successful publish repairs the directory.
+    """
+    directory.mkdir(parents=True, exist_ok=True)
+    staged: list[tuple[str, Path]] = []
     try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(content)
-        os.replace(temp_name, path)
+        for name, data in files.items():
+            fd, temp_name = tempfile.mkstemp(prefix=f".{name}.", suffix=".tmp", dir=directory)
+            staged.append((temp_name, directory / name))
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(data)
+                handle.flush()
+                os.fsync(handle.fileno())
+        for temp_name, target in staged:
+            os.replace(temp_name, target)
     except BaseException:
-        Path(temp_name).unlink(missing_ok=True)
+        for temp_name, _target in staged:
+            Path(temp_name).unlink(missing_ok=True)  # already renamed ones are gone
         raise
+    if hasattr(os, "O_DIRECTORY"):  # persist the renames (POSIX)
+        directory_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
 
 
 class Publisher:
@@ -403,7 +435,7 @@ class Publisher:
                 f"{len(problems)} problem(s) in generated output: " + "; ".join(problems[:5])
             )
 
-    def manifest(self, contents: dict[str, str], output: RenderedOutput) -> dict[str, Any]:
+    def manifest(self, contents: dict[str, bytes], output: RenderedOutput) -> dict[str, Any]:
         """Manifest describing every published file (entries, size, SHA-256)."""
         policy = self.policy
         return {
@@ -423,8 +455,8 @@ class Publisher:
             "files": {
                 name: {
                     "entries": output.counts.get(name, 0),
-                    "bytes": len(content.encode("utf-8")),
-                    "sha256": hashlib.sha256(content.encode("utf-8")).hexdigest(),
+                    "bytes": len(content),
+                    "sha256": hashlib.sha256(content).hexdigest(),
                 }
                 for name, content in sorted(contents.items())
             },
@@ -438,17 +470,17 @@ class Publisher:
         """
         output = self.render(now)
         self.validate(output)
-        contents: dict[str, str] = {
+        texts: dict[str, str] = {
             name: "".join(f"{line}\n" for line in lines) for name, lines in output.lists.items()
         }
         body = "\n".join(output.subscription)
-        contents["subscription.txt"] = b64encode_text(body) + "\n" if body else ""
+        texts["subscription.txt"] = b64encode_text(body) + "\n" if body else ""
         for name, document in output.documents.items():
-            contents[name] = self._json(document)
+            texts[name] = self._json(document)
+        contents = {name: text.encode("utf-8") for name, text in texts.items()}  # encoded once
+        manifest = self._json(self.manifest(contents, output)).encode("utf-8")
         directory = Path(self.policy.output_dir)
-        for name, content in contents.items():
-            atomic_write(directory / name, content)
-        atomic_write(directory / MANIFEST_NAME, self._json(self.manifest(contents, output)))
+        write_files(directory, {**contents, MANIFEST_NAME: manifest})  # manifest replaced last
         report = PublishReport(output_dir=directory, generated_at=output.generated_at)
         report.files = {**output.counts, MANIFEST_NAME: len(contents)}
         self.log.info(

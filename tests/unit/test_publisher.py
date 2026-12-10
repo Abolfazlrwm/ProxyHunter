@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
+import os
 from collections.abc import Iterator
 from datetime import timedelta
 from pathlib import Path
@@ -187,6 +189,103 @@ def test_atomic_write(tmp_path: Path) -> None:
     atomic_write(target, "c\n")
     assert target.read_text() == "c\n"
     assert [p.name for p in target.parent.iterdir()] == ["file.txt"]
+
+
+def snapshot(directory: Path) -> dict[str, bytes]:
+    return {path.name: path.read_bytes() for path in sorted(directory.iterdir())}
+
+
+@pytest.mark.parametrize("failing_file", [1, 4, 14])
+def test_a_failed_publish_keeps_the_previous_outputs(
+    make_settings: SettingsFactory,
+    registry: ProtocolRegistry,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    failing_file: int,
+) -> None:
+    """Disk full / I/O error while writing: nothing is replaced, no temporary files remain."""
+    settings, repo, _found = seed(make_settings, registry, tmp_path)
+    publisher = Publisher(settings, repo, registry)
+    publisher.publish(utcnow() - timedelta(hours=1))
+    out = Path(settings.publishing.output_dir)
+    before = snapshot(out)
+    assert len(before) == 14  # 13 outputs + manifest.json; the last one staged is the manifest
+
+    real_fsync = os.fsync
+    calls = 0
+
+    def failing_fsync(fd: int) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == failing_file:
+            raise OSError(28, "No space left on device")
+        real_fsync(fd)
+
+    monkeypatch.setattr(os, "fsync", failing_fsync)
+    with pytest.raises(OSError, match="No space left"):
+        publisher.publish()
+    assert snapshot(out) == before
+
+    monkeypatch.setattr(os, "fsync", real_fsync)
+    publisher.publish()  # the next run succeeds and replaces everything
+    after = snapshot(out)
+    assert after.keys() == before.keys() and after != before
+
+
+def test_an_interrupted_replacement_is_detectable_and_repaired(
+    make_settings: SettingsFactory,
+    registry: ProtocolRegistry,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A rename failing half-way leaves no temporary files and the previous manifest."""
+    settings, repo, found = seed(make_settings, registry, tmp_path)
+    publisher = Publisher(settings, repo, registry)
+    publisher.publish(utcnow() - timedelta(hours=1))
+    out = Path(settings.publishing.output_dir)
+    before = snapshot(out)
+    offline = CheckResult(  # the next publish has different content
+        fingerprint=found["trojan"].fingerprint,
+        status=ProxyStatus.OFFLINE,
+        success=False,
+        stage=TestStage.TCP,
+        level=ValidationLevel.DNS,
+        tested_at=utcnow(),
+        attempts=3,
+        successes=0,
+    )
+    repo.save_test_results([offline], QualityScorer(ScoringSettings()))
+
+    real_replace = os.replace
+    calls = 0
+
+    def failing_replace(source: str, target: Path) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 5:
+            raise PermissionError(13, "The process cannot access the file")
+        real_replace(source, target)
+
+    monkeypatch.setattr(os, "replace", failing_replace)
+    with pytest.raises(PermissionError):
+        publisher.publish()
+    current = snapshot(out)
+    assert current.keys() == before.keys()  # no temporary files left behind
+    assert current["manifest.json"] == before["manifest.json"]  # manifest is replaced last
+    manifest = json.loads(current["manifest.json"])
+    stale = [
+        name
+        for name, meta in manifest["files"].items()
+        if hashlib.sha256(current[name]).hexdigest() != meta["sha256"]
+    ]
+    assert stale  # consumers checking the manifest see the inconsistency
+
+    monkeypatch.setattr(os, "replace", real_replace)
+    publisher.publish()
+    repaired = snapshot(out)
+    manifest = json.loads(repaired["manifest.json"])
+    for name, meta in manifest["files"].items():
+        assert hashlib.sha256(repaired[name]).hexdigest() == meta["sha256"], name
 
 
 def test_private_sources_are_never_named_or_published_by_default(

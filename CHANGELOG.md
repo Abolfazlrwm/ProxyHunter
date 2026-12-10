@@ -38,6 +38,16 @@ All notable changes to this project are documented here. The format follows
   extraction, de-duplication, storage, scoring and publishing on SQLite and PostgreSQL and fails if
   the number of SQL statements grows with the number of proxies.
 
+### Fixed
+
+- A failed publish no longer leaves a mix of new and previous result files. Every file is first
+  written and `fsync`ed as a temporary file; only when all were staged are they moved into place
+  (`os.replace`), `manifest.json` last. A write error (disk full, permissions) removes the temporary
+  files and keeps every previous output byte for byte (reproduced: before, an error on the 12th file
+  left `working-configs.json` from the new run next to the previous `statistics.json` and
+  `manifest.json`). If a rename itself fails half-way, the previous manifest stays in place, so
+  consumers that check its SHA-256 sums detect the mismatch; the next publish repairs it.
+
 ### Removed (breaking since 2.0.0-rc.2)
 
 - `api.trusted_proxy_count` (introduced in rc.2): replace it with `api.trusted_proxies` - the
