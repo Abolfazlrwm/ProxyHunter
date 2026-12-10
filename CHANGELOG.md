@@ -23,6 +23,15 @@ All notable changes to this project are documented here. The format follows
   no bypass of the allowlist or of private-address blocking was found (resolved addresses are
   validated again at connect time).
 
+### Tests
+
+- Dashboard regression tests in a real headless browser (Chrome / Edge / Chromium; required on CI):
+  `?data=` cannot load third-party statistics - neither cross-origin URLs nor same-origin paths of
+  another project on the same `<user>.github.io` origin, which the Content-Security-Policy cannot
+  block - and tampered `statistics.json` / `working-configs.json` values are rendered as text without
+  executing or loading anything. Static checks forbid HTML sinks and require the CSP. Verified by
+  mutation: re-introducing a `?data=` URL or `innerHTML` rendering fails the tests.
+
 ### Performance
 
 - Persisting test results uses four batched statements per 500 results (state, history, one
