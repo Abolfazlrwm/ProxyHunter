@@ -15,6 +15,7 @@ computer: there are no accounts, no telemetry and no automatic uploads.
 - [Troubleshooting](#troubleshooting)
 - [MVP limitations](#mvp-limitations)
 - [Building from source](desktop-build.md)
+- [راهنمای فارسی (Persian guide)](fa/desktop.md)
 
 ## Install
 
@@ -141,6 +142,19 @@ Results are reported per level:
 | TRANSPORT | The WebSocket, HTTP upgrade or gRPC transport answered |
 | HANDSHAKE | The proxy protocol handshake was accepted |
 | PROTOCOL | **End-to-end**: a request to the test URL succeeded through the proxy |
+
+#### Local lab mode (free, no external server needed)
+
+Use **Settings → Local lab mode** to test proxy servers that run on this computer, such as v2rayN's
+local SOCKS port (usually `socks5://127.0.0.1:10808`) or your own Xray instance. In this mode:
+
+- only the IP literals `127.0.0.1` and `::1` are tested, and `localhost` is never resolved;
+- only configurations **imported from a local file** qualify. Configurations from public sources are
+  never tested in lab mode, even if they point at `127.0.0.1`;
+- the endpoint list and confirmation above are not used, but an HTTPS test URL is still required;
+- the loopback exemption applies only to file imports and to lab tests, never to public collection.
+
+A step-by-step Persian guide, including an Xray server example, is in [fa/desktop.md](fa/desktop.md).
 
 Only **PROTOCOL** is reported as *Verified*. Everything below it is *Reachable only*. For details on
 each protocol, see [protocol-support.md](protocol-support.md).

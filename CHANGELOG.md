@@ -14,6 +14,11 @@ All notable changes to this project are documented here. The format follows
   verification details, scoped active validation, verified local exports, persistent settings,
   light and dark themes, a single-instance lock, a redacted rotating log file, and an offline
   `--self-test`. See [docs/desktop.md](docs/desktop.md).
+- **Local lab mode** in the desktop app is a free way to try end-to-end validation against proxy
+  servers on the same computer, such as v2rayN's local SOCKS port or a local Xray instance. Only the
+  loopback literals `127.0.0.1` and `::1` are tested, and only configurations imported from local
+  files qualify. Public collection never gets the loopback exemption.
+- Persian user guide: [docs/fa/desktop.md](docs/fa/desktop.md).
 - Windows packaging: PyInstaller spec, Inno Setup script, `scripts/build_desktop.py` (build, frozen
   self-test, zip, checksums), hash-pinned `requirements-desktop.txt`, and the
   `.github/workflows/desktop.yml` CI job (tests, coverage gate, package, installer, installed self-test).

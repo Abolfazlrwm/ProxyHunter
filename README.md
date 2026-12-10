@@ -303,6 +303,7 @@ command line. It ships as a self-contained build, so no Python installation is n
 
 - User guide, installation and limitations: [docs/desktop.md](docs/desktop.md)
 - Build instructions: [docs/desktop-build.md](docs/desktop-build.md)
+- راهنمای فارسی: [docs/fa/desktop.md](docs/fa/desktop.md)
 - From source: `pip install -e ".[desktop]"`, then `proxyhunter-desktop`
 
 Active validation in the desktop app is **disabled until you authorize a scope** of endpoints
