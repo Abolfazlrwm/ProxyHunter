@@ -1,0 +1,533 @@
+"""Qt-free facade over the ProxyHunter core used by the desktop UI.
+
+The service owns the core :class:`~proxyhunter.core.pipeline.Pipeline` (collection,
+parsing, deduplication, static validation, scoring and SQLite storage) and exposes the
+small set of operations the desktop needs. Long-running operations are ``async`` and
+are executed by :mod:`proxyhunter.desktop.jobs` on a background thread; read operations
+are synchronous and cheap.
+
+Two pipelines are used on purpose:
+
+* the *collection* pipeline uses the core's default endpoint policy only for **static**
+  classification (private / loopback / blocked ports are marked invalid; nothing is
+  contacted);
+* active tests use a separate pipeline built from the user's validated
+  :class:`~proxyhunter.desktop.scope.AuthorizedScope`, and are only ever given candidates
+  that already passed the scope check. Without a scope no test pipeline exists.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import logging
+import re
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+from proxyhunter import __version__ as CORE_VERSION
+from proxyhunter.core.config import Settings, load_sources_file
+from proxyhunter.core.exceptions import ConfigurationError
+from proxyhunter.core.models import Protocol, ProxyStatus, ValidationLevel
+from proxyhunter.core.pipeline import CollectSummary, Pipeline, TestSummary
+from proxyhunter.core.redaction import describe_exception
+from proxyhunter.core.stats import StatisticsService
+from proxyhunter.database.engine import Database
+from proxyhunter.database.repository import ProxyQuery, ProxyView, TestCandidate
+from proxyhunter.desktop.exporter import (
+    MAX_EXPORT_ITEMS,
+    Exporter,
+    ExportFormat,
+    ExportResult,
+)
+from proxyhunter.desktop.paths import AppPaths, bundled_sources_file
+from proxyhunter.desktop.preferences import Preferences
+from proxyhunter.desktop.scope import LAB_NETWORKS, AuthorizedScope, ScopeError, lab_scope, parse_scope
+from proxyhunter.protocols.registry import ProtocolRegistry, create_default_registry
+from proxyhunter.sources.collector import Collector, SourceRunResult
+
+log = logging.getLogger("proxyhunter.desktop")
+
+MAX_IMPORT_BYTES = 20 * 1024 * 1024
+IMPORT_PREFIX = "import-"  # source names of local file imports (never used by bundled sources)
+STATUS_FILTERS = ("verified", "reachable", "pending", "offline", "invalid", "expired", "untestable")
+SORT_KEYS = ("score", "latency", "last_checked", "first_seen")
+
+
+class CollectionPipeline(Pipeline):
+    """Pipeline for collection, import and reads only.
+
+    Its endpoint policy is the core default, which the collector uses for *static*
+    classification (no network access). Active tests through this pipeline would not be
+    restricted to an authorized scope, so they are refused outright.
+    """
+
+    async def test(self, *args: Any, **kwargs: Any) -> TestSummary:
+        raise ScopeError("Active tests require an authorized scope (DesktopService.validate).")
+
+    async def run(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        raise ScopeError("The combined pipeline run is not available in the desktop application.")
+
+
+@dataclass(slots=True)
+class ProxyFilter:
+    """Filters, sorting and paging for the proxy table (search matches hosts only)."""
+
+    search: str = ""
+    protocol: Protocol | None = None
+    status: str | None = None
+    min_score: float | None = None
+    sort: str = "score"
+    descending: bool = True
+    offset: int = 0
+    limit: int = 100
+
+    def to_query(self) -> ProxyQuery:
+        query = ProxyQuery(
+            search=self.search.strip()[:200] or None,
+            protocols=[Protocol(self.protocol)] if self.protocol else None,
+            min_score=self.min_score,
+            sort=self.sort if self.sort in SORT_KEYS else "score",
+            descending=self.descending,
+            offset=max(0, self.offset),
+            limit=max(1, min(self.limit, 5000)),
+        )
+        if self.status == "verified":
+            query.statuses = [ProxyStatus.WORKING]
+            query.min_level = ValidationLevel.PROTOCOL
+        elif self.status == "reachable":
+            query.partial_only = True
+        elif self.status in STATUS_FILTERS:
+            query.statuses = [ProxyStatus(self.status)]
+        return query
+
+    def describe(self) -> str:
+        parts = [
+            f"status={self.status or 'any'}",
+            f"protocol={self.protocol.value if self.protocol else 'any'}",
+        ]
+        if self.search.strip():
+            parts.append("host search applied")
+        if self.min_score is not None:
+            parts.append(f"min_score={self.min_score:g}")
+        return ", ".join(parts)
+
+
+@dataclass(slots=True)
+class DashboardData:
+    total: int = 0
+    verified: int = 0
+    reachable: int = 0
+    pending: int = 0
+    failed: int = 0
+    offline: int = 0
+    invalid: int = 0
+    expired: int = 0
+    untestable: int = 0
+    average_latency_ms: float | None = None
+    protocols: list[dict[str, Any]] = field(default_factory=list)
+    last_collection_at: str | None = None
+    last_test_at: str | None = None
+    recent_runs: list[dict[str, Any]] = field(default_factory=list)
+
+
+@dataclass(slots=True)
+class SourceInfo:
+    name: str
+    type: str
+    enabled: bool
+    trust: str
+    location: str
+    configs: int = 0
+    verified: int = 0
+    last_fetch_at: datetime | None = None
+    last_success_at: datetime | None = None
+    last_error: str | None = None
+    consecutive_failures: int = 0
+
+
+@dataclass(slots=True)
+class SourceProgress:
+    """One finished source during a collection (no document content, no credentials)."""
+
+    name: str
+    ok: bool
+    configs: int
+    error: str | None
+    finished: int
+    total: int
+
+
+@dataclass(slots=True)
+class ValidationPlan:
+    """What an active validation run would test (computed without network access)."""
+
+    scope: AuthorizedScope
+    candidates: list[TestCandidate]
+    eligible: int
+    out_of_scope: int
+
+
+def _sqlite_url(path: Path) -> str:
+    return "sqlite:///" + path.resolve().as_posix()
+
+
+def _checked_import_path(path: Path) -> Path:
+    file_path = path.expanduser().resolve()
+    if not file_path.is_file():
+        raise ConfigurationError(f"File not found: {file_path.name}")
+    if file_path.stat().st_size > MAX_IMPORT_BYTES:
+        raise ConfigurationError(f"{file_path.name} is larger than {MAX_IMPORT_BYTES // (1024 * 1024)} MiB")
+    return file_path
+
+
+def _import_source_name(path: Path) -> str:
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "-", path.stem).strip("-._")[:40] or "file"
+    digest = hashlib.sha256(str(path.resolve()).encode("utf-8")).hexdigest()[:8]
+    return f"{IMPORT_PREFIX}{stem}-{digest}"
+
+
+class DesktopService:
+    """Operations behind every desktop screen."""
+
+    def __init__(
+        self,
+        paths: AppPaths,
+        preferences: Preferences,
+        *,
+        registry: ProtocolRegistry | None = None,
+        sources_file: Path | None = None,
+    ) -> None:
+        self.paths = paths
+        self.registry = registry or create_default_registry()
+        self.sources_file = sources_file if sources_file is not None else bundled_sources_file()
+        self.preferences = preferences.model_copy(deep=True)
+        self._source_definitions = self._load_source_definitions()
+        self.settings = self.build_settings(self.preferences)
+        self.database = Database(self.settings.database)
+        self._open_database_path = self.database_path
+        self.pipeline = CollectionPipeline(self.settings, database=self.database, registry=self.registry)
+        self.pipeline.sync_sources()
+        self.exporter = Exporter(self.registry)
+
+    # ---------------------------------------------------------------- settings
+
+    def _load_source_definitions(self) -> list[dict[str, Any]]:
+        if self.sources_file is None or not self.sources_file.is_file():
+            return []
+        try:
+            return load_sources_file(self.sources_file)
+        except ConfigurationError as exc:
+            log.warning("Bundled source list could not be read: %s", describe_exception(exc))
+            return []
+
+    def data_dir_for(self, preferences: Preferences) -> Path:
+        configured = preferences.storage.data_dir.strip()
+        return Path(configured).expanduser() if configured else self.paths.default_data_dir
+
+    @property
+    def data_dir(self) -> Path:
+        return self.data_dir_for(self.preferences)
+
+    @property
+    def database_path(self) -> Path:
+        return self.data_dir / "proxyhunter.db"
+
+    @property
+    def export_dir(self) -> Path:
+        configured = self.preferences.storage.export_dir.strip()
+        return Path(configured).expanduser() if configured else self.paths.default_export_dir
+
+    def build_settings(
+        self,
+        preferences: Preferences,
+        *,
+        extra_sources: list[dict[str, Any]] | None = None,
+        testing: dict[str, Any] | None = None,
+        lab_loopback: bool = False,
+    ) -> Settings:
+        """Core settings for the desktop (environment variables and .env are ignored)."""
+        disabled = set(preferences.collection.disabled_sources)
+        sources = [
+            {
+                **definition,
+                "enabled": bool(definition.get("enabled", True)) and definition["name"] not in disabled,
+            }
+            for definition in self._source_definitions
+            if isinstance(definition, dict) and isinstance(definition.get("name"), str)
+        ]
+        data_dir = self.data_dir_for(preferences)
+        data: dict[str, Any] = {
+            "app": {"name": "ProxyHunter Desktop", "data_dir": str(data_dir)},
+            "logging": {"level": preferences.logging.level, "format": "console"},
+            "database": {"url": _sqlite_url(data_dir / "proxyhunter.db")},
+            "collection": {
+                "concurrency": preferences.collection.concurrency,
+                "source_timeout": preferences.collection.source_timeout,
+            },
+            "testing": testing or {"throughput": {"enabled": False}},
+            "publishing": {"output_dir": str(data_dir / "results")},
+            "sources": sources + list(extra_sources or []),
+        }
+        if lab_loopback:  # local lab only: exempt this computer's loopback addresses, nothing else
+            data["security"] = {"allowed_networks": [str(network) for network in LAB_NETWORKS]}
+        try:
+            return Settings.model_validate(data)
+        except Exception as exc:
+            raise ConfigurationError(f"invalid desktop configuration: {describe_exception(exc)}") from exc
+
+    def apply_preferences(self, preferences: Preferences) -> None:
+        """Use new preferences; reopens the database when the storage location changed."""
+        self.preferences = preferences.model_copy(deep=True)
+        self.settings = self.build_settings(self.preferences)
+        if self.database_path != self._open_database_path:
+            self.database.dispose()
+            self.database = Database(self.settings.database)
+            self._open_database_path = self.database_path
+        self.pipeline = CollectionPipeline(self.settings, database=self.database, registry=self.registry)
+        self.pipeline.sync_sources()
+
+    def close(self) -> None:
+        self.database.dispose()
+
+    def clear_data(self) -> None:
+        """Delete the local database (all stored configurations and history) and start empty."""
+        self.database.dispose()
+        database_file = self.database_path
+        for suffix in ("", "-wal", "-shm", "-journal"):
+            Path(str(database_file) + suffix).unlink(missing_ok=True)
+        self.database = Database(self.settings.database)
+        self.pipeline = CollectionPipeline(self.settings, database=self.database, registry=self.registry)
+        self.pipeline.sync_sources()
+
+    # ------------------------------------------------------------------- reads
+
+    @property
+    def repository(self) -> Any:
+        return self.pipeline.repository
+
+    def dashboard(self) -> DashboardData:
+        stats = StatisticsService.for_settings(self.repository, self.settings).compute()
+        totals = stats["totals"]
+        offline = int(totals.get("offline", 0))
+        invalid = int(totals.get("invalid", 0))
+        expired = int(totals.get("expired", 0))
+        return DashboardData(
+            total=int(totals.get("discovered", 0)),
+            verified=int(totals.get("working", 0)),
+            reachable=int(totals.get("reachable", 0)),
+            pending=int(totals.get("pending", 0)),
+            failed=offline + invalid + expired,
+            offline=offline,
+            invalid=invalid,
+            expired=expired,
+            untestable=int(totals.get("untestable", 0)),
+            average_latency_ms=stats.get("average_latency_ms"),
+            protocols=list(stats.get("protocols") or []),
+            last_collection_at=stats.get("last_collection_at"),
+            last_test_at=stats.get("last_test_at"),
+            recent_runs=self.repository.recent_runs(["collect", "test", "run"], limit=10),
+        )
+
+    def query(self, proxy_filter: ProxyFilter) -> tuple[list[ProxyView], int]:
+        views, total = self.repository.query(proxy_filter.to_query())
+        return list(views), int(total)
+
+    def select_all(self, proxy_filter: ProxyFilter, limit: int = MAX_EXPORT_ITEMS) -> list[ProxyView]:
+        """Every configuration matching ``proxy_filter`` (paged reads, capped at ``limit``)."""
+        page = 5000
+        views: list[ProxyView] = []
+        offset = 0
+        while len(views) < limit:
+            batch_filter = ProxyFilter(
+                search=proxy_filter.search,
+                protocol=proxy_filter.protocol,
+                status=proxy_filter.status,
+                min_score=proxy_filter.min_score,
+                sort=proxy_filter.sort,
+                descending=proxy_filter.descending,
+                offset=offset,
+                limit=min(page, limit - len(views)),
+            )
+            batch, _total = self.query(batch_filter)
+            views.extend(batch)
+            if len(batch) < batch_filter.limit:
+                break
+            offset += len(batch)
+        return views
+
+    def proxy_history(self, fingerprint: str) -> list[dict[str, Any]]:
+        return list(self.repository.proxy_history(fingerprint, limit=50))
+
+    def sources(self) -> list[SourceInfo]:
+        rows = {row["name"]: row for row in self.repository.source_rows()}
+        result: list[SourceInfo] = []
+        for definition in self.settings.sources:
+            row = rows.get(definition.name, {})
+            result.append(
+                SourceInfo(
+                    name=definition.name,
+                    type=definition.type,
+                    enabled=definition.enabled,
+                    trust=definition.trust.value,
+                    location=definition.repo or definition.channel or "",
+                    configs=int(row.get("configs", 0) or 0),
+                    verified=int(row.get("working", 0) or 0),
+                    last_fetch_at=row.get("last_fetch_at"),
+                    last_success_at=row.get("last_success_at"),
+                    last_error=row.get("last_error"),
+                    consecutive_failures=int(row.get("consecutive_failures", 0) or 0),
+                )
+            )
+        return result
+
+    # -------------------------------------------------------------- collection
+
+    async def collect(self, on_source: Callable[[SourceProgress], None] | None = None) -> CollectSummary:
+        """Fetch every enabled public source through the core collector."""
+        definitions = self.settings.enabled_sources()
+        if not definitions:
+            raise ConfigurationError("No sources are enabled. Enable at least one source.")
+        total = len(definitions)
+        finished = 0
+
+        def report(result: SourceRunResult) -> None:
+            nonlocal finished
+            finished += 1
+            if on_source is not None:
+                on_source(
+                    SourceProgress(result.name, result.ok, result.configs, result.error, finished, total)
+                )
+
+        collector = Collector(self.settings, self.registry, on_source_finished=report)
+        return await self.pipeline.collect(collector)
+
+    async def import_file(self, path: Path) -> CollectSummary:
+        """Import share links from a local text, Base64, Clash, sing-box or JSON file."""
+        file_path = await asyncio.to_thread(_checked_import_path, Path(path))
+        name = _import_source_name(file_path)
+        definition = {
+            "name": name,
+            "type": "file",
+            "path": str(file_path),
+            "private": True,  # local paths are never disclosed; imports are never published
+            "publish": False,
+            "trust": "community",
+        }
+        settings = self.build_settings(
+            self.preferences,
+            extra_sources=[definition],
+            lab_loopback=self.preferences.validation.lab_mode,  # own local servers stay testable
+        )
+        pipeline = CollectionPipeline(settings, database=self.database, registry=self.registry)
+        summary = await pipeline.collect(only=[name])
+        if summary.failed_sources:
+            error = next(iter(summary.errors.values()), "") or "the file could not be read"
+            raise ConfigurationError(f"Import failed: {error}")
+        return summary
+
+    # -------------------------------------------------------------- validation
+
+    def validation_scope(self) -> AuthorizedScope:
+        """The user's authorized scope, or :class:`ScopeError` explaining why testing is disabled."""
+        validation = self.preferences.validation
+        if validation.lab_mode:
+            return lab_scope(validation.test_url, expected_status=validation.expected_status)
+        return parse_scope(
+            validation.authorized_endpoints,
+            validation.test_url,
+            confirmed=validation.authorization_confirmed,
+            expected_status=validation.expected_status,
+        )
+
+    def plan_validation(self, protocols: list[Protocol] | None = None) -> ValidationPlan:
+        """Select stored configurations inside the authorized scope (no network access)."""
+        scope = self.validation_scope()
+        testing = self.settings.testing
+        candidates = self.repository.select_for_testing(
+            limit=MAX_EXPORT_ITEMS,
+            retest_working_after=timedelta(minutes=testing.retest_working_after_minutes),
+            offline_backoff=timedelta(minutes=testing.offline_backoff_minutes),
+            offline_backoff_max=timedelta(hours=testing.offline_backoff_max_hours),
+            protocols=protocols,
+            working_share=testing.working_retest_share,
+        )
+        in_scope = [candidate for candidate in candidates if scope.allows_host(candidate.host)]
+        if scope.lab:  # never let a public list point the tester at services on this computer
+            in_scope = [candidate for candidate in in_scope if self._only_locally_imported(candidate)]
+        limit = self.preferences.validation.max_tests_per_run
+        return ValidationPlan(
+            scope=scope,
+            candidates=in_scope[:limit],
+            eligible=len(in_scope),
+            out_of_scope=len(candidates) - len(in_scope),
+        )
+
+    def _only_locally_imported(self, candidate: TestCandidate) -> bool:
+        view = self.repository.get(candidate.fingerprint)
+        return bool(
+            view is not None
+            and view.sources
+            and all(source.private and source.name.startswith(IMPORT_PREFIX) for source in view.sources)
+        )
+
+    def testing_settings(self, scope: AuthorizedScope) -> dict[str, Any]:
+        validation = self.preferences.validation
+        return {
+            "concurrency": validation.concurrency,
+            "per_ip_concurrency": 2,
+            "connections_per_second": 10.0,
+            "connect_timeout": validation.connect_timeout,
+            "attempts": validation.attempts,
+            "max_tests_per_run": validation.max_tests_per_run,
+            "max_runtime_seconds": 900.0,
+            "tunnel_test": True,
+            "test_url": scope.test_url,
+            "expected_status": list(scope.expected_status),
+            "throughput": {"enabled": False},
+            "telegram": {"allow_dc_checks": validation.allow_telegram_dc_checks},
+            "tls_verify": "config" if validation.honor_allow_insecure else "always",
+            "policy": {"endpoint_allowlist": scope.rules, "literal_endpoints_only": scope.ip_only},
+        }
+
+    async def validate(
+        self,
+        plan: ValidationPlan,
+        on_progress: Callable[[int, int], None] | None = None,
+    ) -> TestSummary:
+        """Actively test ``plan.candidates`` with the scoped core tester."""
+        if not plan.candidates:
+            raise ScopeError("No stored configuration is inside the authorized scope.")
+        settings = self.build_settings(
+            self.preferences, testing=self.testing_settings(plan.scope), lab_loopback=plan.scope.lab
+        )
+        pipeline = Pipeline(settings, database=self.database, registry=self.registry)
+        return await pipeline.test(candidates=plan.candidates, on_progress=on_progress)
+
+    # ------------------------------------------------------------------ export
+
+    def export(
+        self,
+        proxy_filter: ProxyFilter,
+        fmt: ExportFormat,
+        destination: Path,
+        *,
+        include_credentials: bool = False,
+    ) -> ExportResult:
+        views = self.select_all(proxy_filter)
+        return self.exporter.export(
+            views,
+            fmt,
+            destination,
+            include_credentials=include_credentials,
+            description=proxy_filter.describe(),
+        )
+
+    @staticmethod
+    def versions() -> dict[str, str]:
+        from proxyhunter.desktop import __version__ as desktop_version
+
+        return {"desktop": desktop_version, "core": CORE_VERSION}

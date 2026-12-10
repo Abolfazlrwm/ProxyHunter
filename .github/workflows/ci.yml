@@ -72,11 +72,12 @@ jobs:
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - name: pip-audit (runtime, development and release lock files)
+      - name: pip-audit (runtime, development, release and desktop lock files)
         run: |
           uvx pip-audit==2.10.1 -r requirements.txt --no-deps --disable-pip --progress-spinner off
           uvx pip-audit==2.10.1 -r requirements-dev.txt --no-deps --disable-pip --progress-spinner off
           uvx pip-audit==2.10.1 -r requirements-release.txt --no-deps --disable-pip --progress-spinner off
+          uvx pip-audit==2.10.1 -r requirements-desktop.txt --no-deps --disable-pip --progress-spinner off
 
   dependency-review:
     name: Dependency review

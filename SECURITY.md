@@ -103,6 +103,22 @@ code-scanning alerts are documented in [docs/security.md](docs/security.md).
   relayed. Public proxies are untrusted; their operators can monitor or modify traffic that is not
   end-to-end encrypted.
 
+## Desktop application
+
+ProxyHunter Desktop (`proxyhunter.desktop`) runs locally and has no network listener.
+
+- Active endpoint tests are **disabled by default**. They need an explicitly confirmed scope of
+  public IP addresses, bounded CIDR ranges or domains, plus a plain HTTPS test URL. Private, loopback,
+  link-local, CGNAT, documentation, multicast and reserved ranges, and local names, are rejected.
+- Candidates are filtered against the scope before any DNS lookup. The core tester enforces the same
+  scope at resolution and dial time. The collection pipeline refuses to run tests.
+- Credentials are not shown in the UI and are redacted from logs, including tracebacks. Metadata
+  exports contain no share links. Exports that contain credentials need explicit confirmation.
+- Untrusted strings are rendered as plain text. CSV exports neutralise formula cells.
+- Builds are currently **not code-signed**. Verify the published SHA-256 checksums.
+
+Report desktop vulnerabilities through the same private channel as above.
+
 ## Responsible use
 
 ProxyHunter is meant for legitimate testing, research and education with public data. Do not use it

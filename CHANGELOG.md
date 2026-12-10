@@ -4,6 +4,53 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased] - ProxyHunter Desktop 0.1.0 (MVP, branch `feature/desktop-mvp`)
+
+### Added
+
+- **ProxyHunter Desktop** (`proxyhunter.desktop`, optional `desktop` extra, `proxyhunter-desktop`
+  GUI entry point). This PySide6 Windows application provides a dashboard, collection with
+  per-source progress and cancellation, local file import, a paged, searchable proxy table with
+  verification details, scoped active validation, verified local exports, persistent settings,
+  light and dark themes, a single-instance lock, a redacted rotating log file, and an offline
+  `--self-test`. See [docs/desktop.md](docs/desktop.md).
+- **Local lab mode** in the desktop app is a free way to try end-to-end validation against proxy
+  servers on the same computer, such as v2rayN's local SOCKS port or a local Xray instance. Only the
+  loopback literals `127.0.0.1` and `::1` are tested, and only configurations imported from local
+  files qualify. Public collection never gets the loopback exemption.
+- Persian user guide: [docs/fa/desktop.md](docs/fa/desktop.md).
+- Desktop polish:
+  - gradient dashboard header with quick actions, a protocol donut chart and a status breakdown bar;
+  - line icons in the navigation, menus and keyboard shortcuts;
+  - non-blocking toast notifications, a first-run welcome screen, and a database size indicator in the status bar.
+- Desktop release pipeline: a `desktop-vX.Y.Z` tag builds and self-tests the Windows packages,
+  records signed build provenance, and creates a draft pre-release. Also added: a desktop issue
+  template, a [roadmap](docs/desktop-roadmap.md) and real product screenshots.
+- Windows packaging: PyInstaller spec, Inno Setup script, `scripts/build_desktop.py` (build, frozen
+  self-test, zip, checksums), hash-pinned `requirements-desktop.txt`, and the
+  `.github/workflows/desktop.yml` CI job (tests, coverage gate, package, installer, installed self-test).
+- Core hooks for interactive front ends, all backward compatible and optional:
+  - `Collector(on_source_finished=...)`;
+  - `Pipeline.test(candidates=..., on_progress=...)`;
+  - `ProxyQuery.partial_only`;
+  - `TestCandidate.host`.
+
+### Changed
+
+- `Pipeline.collect()` and `Pipeline.test()` record cancelled runs as `cancelled` instead of leaving
+  them `running`. A cancelled test run stores the results that were already measured.
+
+### Security
+
+- Desktop active tests fail closed. They require an explicitly confirmed scope of public IPs, ranges
+  of at most /16 (IPv4) or /32 (IPv6), or domains, plus a plain HTTPS test URL. Candidates are
+  filtered against the scope **before** DNS. The scope is enforced again by the core tester at
+  resolution and dial time. The collection pipeline refuses to run tests.
+- In the desktop app, TLS certificates are verified even when a share link sets `allowInsecure`. Users can opt out.
+- Credentials are never displayed in the UI, metadata exports or logs. Credential-bearing exports
+  need explicit consent. Untrusted text is rendered as plain text only. CSV exports neutralise
+  spreadsheet formulas.
+
 ## [2.0.0-rc.3] - unreleased (prepared; the tag needs maintainer approval)
 
 Third release candidate: findings of the final release audit

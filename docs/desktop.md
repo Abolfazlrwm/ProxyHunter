@@ -1,0 +1,274 @@
+# ProxyHunter Desktop (MVP)
+
+ProxyHunter Desktop is a Windows application for the ProxyHunter core. It collects public proxy
+configurations, stores them in a local SQLite database, searches and filters them, validates
+them within a scope you authorize, and exports verified local files. It runs entirely on your
+computer: there are no accounts, no telemetry and no automatic uploads.
+
+> **Status:** first version (0.1.0), built on the unreleased ProxyHunter 2.0 core
+> (`2.0.0rc3`). See [MVP limitations](#mvp-limitations).
+
+- [Install](#install)
+- [User guide](#user-guide)
+- [Where data is stored](#where-data-is-stored)
+- [Security and privacy](#security-and-privacy)
+- [Troubleshooting](#troubleshooting)
+- [MVP limitations](#mvp-limitations)
+- [Building from source](desktop-build.md)
+- [Roadmap](desktop-roadmap.md)
+- [راهنمای فارسی (Persian guide)](fa/desktop.md)
+
+![Dashboard](images/desktop-dashboard-light.png)
+
+## Install
+
+**Requirements:** Windows 10 or 11, 64-bit. No Python installation is needed.
+
+### Portable build (zip)
+
+1. Download `ProxyHunterDesktop-<version>-win64-portable.zip`.
+2. Verify its checksum against `SHA256SUMS-desktop.txt` (optional but recommended):
+   ```powershell
+   Get-FileHash .\ProxyHunterDesktop-0.1.0-win64-portable.zip -Algorithm SHA256
+   ```
+3. Extract it, for example to `%LOCALAPPDATA%\Programs`.
+4. Double-click `ProxyHunterDesktop\ProxyHunterDesktop.exe`. To pin it, right-click the
+   executable, select **Show more options**, then **Pin to Start**, or create a desktop shortcut.
+
+### Installer
+
+The CI desktop job builds `ProxyHunterDesktop-<version>-win64-setup.exe` with Inno Setup. It installs
+per user, so administrator rights are not required, and creates a Start menu entry.
+Uninstalling keeps your data folder.
+
+### SmartScreen
+
+The executable is **not code-signed** yet. Windows SmartScreen may show
+"Windows protected your PC". Check the SHA-256 checksum first. Then select **More info**,
+followed by **Run anyway**. Only run builds from the project's GitHub Actions artifacts or releases.
+
+### From source (developers)
+
+```powershell
+git clone https://github.com/Abolfazlrwm/ProxyHunter.git
+cd ProxyHunter
+py -3.13 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -e ".[desktop]"
+proxyhunter-desktop        # or: python -m proxyhunter.desktop
+```
+
+## User guide
+
+The left sidebar has seven sections.
+
+### Dashboard
+
+The Dashboard shows live totals from the local database:
+
+| Card | Meaning |
+|------|---------|
+| Collected configurations | Unique configurations stored locally |
+| Verified end-to-end | The latest test sent a request **through** the proxy and it succeeded (PROTOCOL level) |
+| Reachable only | Only partial checks succeeded, such as TCP or TLS. **This is not proof that the proxy works** |
+| Not tested yet | Parsed and structurally valid, but never actively tested |
+| Failed | Offline, invalid (including blocked by the security policy) or expired |
+| Average latency | Average across end-to-end verified configurations |
+
+It also shows the protocol distribution, last collection and validation times, the current task
+and recent activity. The dashboard refreshes after every task and once a minute.
+
+### Collect
+
+- **Start collection** fetches every enabled public source in the bundled source list. The core
+  collector applies HTTPS-only source allowlists, per-host rate limits, retries with backoff,
+  size limits and timeouts. A progress bar counts finished sources. The activity list shows each
+  source's result. A failing source never stops the others.
+- **Stop** cancels the collection. A cancelled collection stores nothing from that run.
+- **Import file…** reads a local text, Base64 subscription, Clash, sing-box or JSON file of up to 20 MiB.
+  Imported configurations are marked *private*. The file path is never shown or exported.
+- Untick a source to disable it. The choice is saved.
+
+Collection only downloads lists. It never contacts the proxy servers themselves. Every
+configuration is parsed and validated **offline**. Malformed links are dropped. Links that point to
+private, loopback, link-local or reserved addresses, or to blocked ports, are stored as *invalid*.
+
+### Proxies
+
+The Proxies page is a paged table of 100 rows per page. It shows protocol, address, port, status,
+verification level, latency, score and last-checked time.
+
+- **Search** matches the server address only. Credentials are never searched or displayed.
+- Filter by protocol, status (verified, reachable only, not tested, offline, invalid, expired or
+  untestable) and minimum score. Sort by score, latency, last-checked time or first-seen time.
+  Click the Latency, Score or Last checked column header to sort by that column.
+- Select a row to see its details: the deepest verified level, the last failure reason, score
+  breakdown and confidence, sources and recent checks.
+- Right-click a row to **Copy address** or **Copy share link**. The share link contains
+  credentials, so the app asks you to confirm before copying it.
+
+Country is not shown. The core has no reliable geolocation source, and the app does not guess.
+
+### Validation
+
+Validation actively tests stored configurations. Because this contacts third-party servers,
+**it is disabled until you authorize a scope** in **Settings → Validation and authorization**:
+
+1. **Authorized endpoints** must list one entry per line. Each entry is either a public IP address,
+   a public CIDR range (at most `/16` for IPv4 and `/32` for IPv6) or a domain. A domain also covers
+   its subdomains. Private, loopback, link-local, CGNAT, documentation, multicast and reserved
+   addresses are rejected, as are local names such as `*.local` or `*.lan`.
+2. **Test URL** is a plain `https://` URL on a public host that each proxy must fetch for
+   end-to-end verification. It cannot contain credentials, a query or a fragment. Only port 443 is allowed.
+3. Tick **I confirm I am authorized to test the endpoints listed above**.
+
+Before any DNS lookup or connection, the app selects only stored configurations inside the scope.
+IP literals must fall inside an authorized range. Hostnames must match an authorized domain. If you
+list only IP entries, hostname-based configurations are never resolved. The core tester then repeats
+the check when it resolves and dials each endpoint. The Validation page shows how many configurations
+are in scope and how many will **not** be contacted.
+
+Tests use bounded concurrency (16 by default), at most 2 connections per endpoint, a global limit of
+10 new connections per second, strict timeouts and a 15-minute runtime cap. Throughput tests are
+disabled. Telegram data-center checks are off unless you enable them. TLS certificates are verified
+even when a share link sets `allowInsecure`. You can opt out of this in Settings. **Cancel** stops the run and keeps
+the results already measured.
+
+Results are reported per level:
+
+| Level | Meaning |
+|-------|---------|
+| SYNTAX | Share link parsed and structurally valid. This check is offline and happens during collection |
+| DNS | The name resolved to a permitted public address |
+| TCP | A TCP connection was accepted |
+| TLS | A TLS handshake completed |
+| TRANSPORT | The WebSocket, HTTP upgrade or gRPC transport answered |
+| HANDSHAKE | The proxy protocol handshake was accepted |
+| PROTOCOL | **End-to-end**: a request to the test URL succeeded through the proxy |
+
+#### Local lab mode (free, no external server needed)
+
+Use **Settings → Local lab mode** to test proxy servers that run on this computer, such as v2rayN's
+local SOCKS port (usually `socks5://127.0.0.1:10808`) or your own Xray instance. In this mode:
+
+- only the IP literals `127.0.0.1` and `::1` are tested, and `localhost` is never resolved;
+- only configurations **imported from a local file** qualify. Configurations from public sources are
+  never tested in lab mode, even if they point at `127.0.0.1`;
+- the endpoint list and confirmation above are not used, but an HTTPS test URL is still required;
+- the loopback exemption applies only to file imports and to lab tests, never to public collection.
+
+A step-by-step Persian guide, including an Xray server example, is in [fa/desktop.md](fa/desktop.md).
+
+Only **PROTOCOL** is reported as *Verified*. Everything below it is *Reachable only*. For details on
+each protocol, see [protocol-support.md](protocol-support.md).
+
+### Export
+
+Exports go to a local folder. The default is `Documents\ProxyHunter Exports`.
+
+1. **What to export** offers three choices: *Verified end-to-end only*, *Current Proxies filter* or
+   *All stored configurations*.
+2. **Format**:
+
+   | Format | Contains credentials? | Content |
+   |--------|----------------------|---------|
+   | Metadata (JSON) | No | Protocol, endpoint, status, level, latency, score, timestamps, public source names |
+   | Metadata (CSV) | No | The same fields in spreadsheet form. Formula-like cells are neutralised |
+   | Endpoint list (TXT) | No | One `protocol host:port` line per configuration |
+   | Share links (TXT) | **Yes** | One importable share link per line |
+   | Base64 subscription | **Yes** | The share links as a V2Ray-style subscription |
+   | One file per protocol | **Yes** | A folder containing files such as `vless.txt` and `vmess.txt` |
+
+   Formats that contain credentials require ticking *I understand that this file contains credentials*.
+3. Choose the destination folder and select **Export**.
+
+Every file is written atomically and then **re-read and verified**: record counts and structure are
+checked, every share link must still parse, and metadata exports must not contain share links. Only
+then does the app report success. Nothing is uploaded.
+
+### Menus and shortcuts
+
+| Shortcut | Action |
+|----------|--------|
+| Ctrl+1 to Ctrl+7 | Go to Dashboard, Collect, Proxies, Validation, Export, Settings or About |
+| Ctrl+F | Search configurations |
+| F5 | Refresh |
+| Ctrl+I | Import a file |
+| Ctrl+E | Export |
+| Ctrl+R / Ctrl+T | Start collection / start validation |
+| Ctrl+. | Cancel the running task |
+| F1 | Open this guide |
+| Ctrl+Q | Quit |
+
+The **Help** menu links to the guides, the issue tracker ("Report a problem"), the releases page
+("Check for updates") and the security policy. These open in your browser; the app itself never
+contacts these sites.
+
+### Settings
+
+Settings are saved to `preferences.json` and persist across restarts. They cover:
+
+- **Collection:** sources fetched in parallel and the timeout per source.
+- **Validation and authorization:** authorized scope, test URL, expected HTTP status codes,
+  concurrency, timeout, attempts, maximum tests per run and Telegram data-center checks.
+- **Storage:** database folder, default export folder, and **Delete all stored configurations**
+  (asks for confirmation; exported files are not affected).
+- **Logging:** log level, an optional log file and a button to open the log folder.
+- **Appearance:** follow Windows, light or dark.
+
+## Where data is stored
+
+| Item | Location |
+|------|----------|
+| Database | `%LOCALAPPDATA%\ProxyHunter Desktop\data\proxyhunter.db` (configurable) |
+| Preferences | `%LOCALAPPDATA%\ProxyHunter Desktop\preferences.json` |
+| Logs | `%LOCALAPPDATA%\ProxyHunter Desktop\logs\proxyhunter-desktop.log` (rotated, 4 × 2 MB) |
+| Exports | `Documents\ProxyHunter Exports` (configurable) |
+
+Set `PROXYHUNTER_DESKTOP_HOME` to use a different folder, for example a portable setup on a USB drive.
+Environment variables and `.env` files used by the CLI do **not** affect the desktop app.
+
+## Security and privacy
+
+- **Public proxies are untrusted.** Their operators can monitor, log or modify traffic. A *verified*
+  result only means one test request succeeded at that time. It says nothing about privacy,
+  anonymity or safety.
+- Active tests are **fail-closed**. With no confirmed scope, no endpoint is ever contacted. The
+  collection pipeline's own test entry point refuses to run.
+- Credentials (UUIDs, passwords and secrets) are never shown in the table, the details panel, the
+  dashboard, metadata exports or logs. The log file is redacted, including exception tracebacks.
+- Untrusted text is always displayed as plain text, never as HTML. This applies to source errors,
+  hosts and dialog messages.
+- TLS certificate verification is always on for source downloads. During proxy tests it is also
+  on by default, even for share links that set `allowInsecure`. Those links fail with a
+  *certificate* error unless you enable **Honour 'allowInsecure' in share links** in Settings.
+- Only one instance runs at a time, so two windows never write to the same database.
+- The app never executes downloaded content and never runs plugins. Custom source plugins are disabled.
+
+## Troubleshooting
+
+| Problem | Solution |
+|---------|----------|
+| "Windows protected your PC" | The build is unsigned. Verify the checksum, then select **More info**, followed by **Run anyway** |
+| "ProxyHunter Desktop is already running" | Switch to the open window. After a crash, the stale lock clears automatically on the next start |
+| Startup takes a few seconds | The splash screen stays up while the core libraries load. The first start after an install is the slowest |
+| Validation button is disabled | Read the red banner on the Validation page. A scope, an HTTPS test URL and the confirmation are required, and at least one stored configuration must be inside the scope |
+| Every source fails | Check your internet connection, or a proxy or firewall that blocks `raw.githubusercontent.com`. A source that keeps failing is paused automatically, with an exponential cooldown |
+| "Your settings file could not be read" | `preferences.json` was corrupted. It was renamed to `preferences.json.invalid` and defaults are used |
+| Database errors | Close the app, then rename `data\proxyhunter.db` to start fresh. Logs are in `%LOCALAPPDATA%\ProxyHunter Desktop\logs` |
+| Verify an installation | Run `ProxyHunterDesktop.exe --self-test report.json`. This runs offline, and exit code 0 means all checks passed |
+
+## MVP limitations
+
+- **Windows only for now.** The code uses Qt, so Linux and macOS packages are possible, but they are not built or tested.
+- **The executable is not code-signed.** SmartScreen warnings are expected.
+- **No reliable country information.** The core has no GeoIP data.
+- **The Validation page needs an explicit authorization scope.** Testing "everything collected" is
+  intentionally not offered. Ordinary users rarely have permission to test arbitrary third-party servers.
+- **Protocol coverage depends on the core.** gRPC, XHTTP and REALITY configurations are parsed, but
+  they are never reported as end-to-end verified. uTLS fingerprints are preserved but not emulated.
+  See [protocol-support.md](protocol-support.md).
+- **No custom source URLs in the UI.** Use **Import file…**, or edit `config/sources.yaml` when building from source.
+- **No scheduler or auto-update.** Collection and validation run when you start them.
+- The **installer** is built by CI. The portable build is verified locally, as described in
+  [desktop-build.md](desktop-build.md).

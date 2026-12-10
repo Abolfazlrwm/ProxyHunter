@@ -169,3 +169,45 @@ number of proxies; timings are in [benchmarks.md](benchmarks.md).
 * Testing: worker pool of `testing.concurrency`, `per_ip_concurrency`, global
   `connections_per_second`, `attempt_timeout`, `max_tests_per_run`, `max_runtime_seconds`.
 * Extraction runs in worker threads so parsing large documents never stalls network I/O.
+
+## Desktop application
+
+ProxyHunter Desktop reuses the core unchanged, through a Qt-free service facade. Qt widgets never
+touch the database or the network directly. Long operations run on a worker `QThread` with a
+private asyncio loop, and they report back through queued signals.
+
+```mermaid
+flowchart LR
+    subgraph UI["Qt UI (GUI thread)"]
+        W[MainWindow + pages]
+    end
+    subgraph Jobs["Background job (QThread + asyncio)"]
+        J[Job / JobManager<br/>one job at a time, cancellable]
+    end
+    subgraph Facade["proxyhunter.desktop (Qt-free)"]
+        S[DesktopService]
+        SC[AuthorizedScope<br/>fail-closed, pre-DNS filter]
+        E[Exporter<br/>atomic write + re-read verification]
+        P[PreferencesStore<br/>atomic JSON]
+    end
+    subgraph Core["ProxyHunter core"]
+        CP[CollectionPipeline<br/>collect / import, tests refused]
+        TP[Scoped Pipeline.test<br/>endpoint_allowlist = scope]
+        DB[(SQLite)]
+    end
+    W -- reads (fast queries) --> S
+    W -- start / cancel --> J
+    J --> S
+    S --> CP --> DB
+    S --> SC --> TP --> DB
+    S --> E
+    W --> P
+```
+
+- **Collection and import** go through the core `Collector`, extractor, deduplicator and static
+  validator into SQLite. A per-source callback drives the progress bar.
+- **Validation** is only possible with an `AuthorizedScope`. The service filters stored candidates by
+  scope, without DNS, and builds a separate pipeline whose `testing.policy.endpoint_allowlist` is the
+  scope. When the scope contains only IP rules, the pipeline also sets `literal_endpoints_only`.
+- **Exports** read a consistent snapshot through paged repository queries, write atomically, and
+  verify the written file before success is reported.

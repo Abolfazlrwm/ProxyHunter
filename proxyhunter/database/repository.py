@@ -152,6 +152,7 @@ class ProxyQuery:
     source_policy: SourcePolicy | None = None
     verified_since: datetime | None = None
     min_level: ValidationLevel | None = None  # working configurations need at least this level
+    partial_only: bool = False  # only working configurations *without* end-to-end protocol evidence
     not_expired_at: datetime | None = None
     sort: str = "score"
     descending: bool = True
@@ -180,6 +181,7 @@ class TestCandidate:
     protocol: Protocol
     is_telegram: bool
     status: ProxyStatus
+    host: str = ""  # stored endpoint host, for pre-DNS authorization filters
 
 
 def _config_metadata(config: ProxyConfig) -> dict[str, Any]:
@@ -601,6 +603,7 @@ class ProxyRepository:
                 protocol=Protocol(record.protocol),
                 is_telegram=record.is_telegram,
                 status=ProxyStatus(record.status),
+                host=record.host,
             )
 
         with self.db.session() as session:
@@ -923,6 +926,14 @@ class ProxyRepository:
         if query.not_expired_at is not None:
             stmt = stmt.where(
                 or_(ProxyRecord.expires_at.is_(None), ProxyRecord.expires_at > query.not_expired_at)
+            )
+        if query.partial_only:  # the "reachable" bucket of count_by_status
+            stmt = stmt.where(
+                ProxyRecord.status == working,
+                or_(
+                    ProxyRecord.validation_level.is_(None),
+                    ProxyRecord.validation_level != ValidationLevel.PROTOCOL.value,
+                ),
             )
         return stmt
 

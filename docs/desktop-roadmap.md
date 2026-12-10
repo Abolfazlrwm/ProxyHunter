@@ -1,0 +1,42 @@
+# ProxyHunter Desktop roadmap
+
+ProxyHunter Desktop **0.1.0** is the minimum viable product: a complete, tested desktop flow from
+collection to verified export, packaged for Windows. This page lists what is planned next. Items
+move into a release only after they are implemented, tested and documented.
+
+## 0.1.0: MVP (current)
+
+- [x] Dashboard with live totals, protocol donut chart, status breakdown, recent activity and quick actions
+- [x] Collection from the bundled public sources, with per-source progress, cancellation and automatic source cooldown
+- [x] Local file import (plain text, Base64, Clash, sing-box, JSON)
+- [x] Paged, searchable and sortable proxy table with verification details and score breakdown
+- [x] Fail-closed scoped validation, plus the free **local lab mode** for your own servers
+- [x] Verified exports: credential-free metadata (JSON, CSV, TXT) and, with consent, share links, subscriptions and per-protocol files
+- [x] Persistent settings, light and dark themes, menus and keyboard shortcuts, toasts, first-run welcome screen
+- [x] Single-instance lock, redacted rotating log, and offline `--self-test`
+- [x] Windows packages (portable zip and per-user installer) built and self-tested in CI, with SHA-256 checksums
+- [x] English and Persian user guides
+
+## 0.2.0: everyday usability (planned)
+
+- [ ] Custom public source URLs in the UI, validated against the source allowlist
+- [ ] Optional scheduled collection while the app is open
+- [ ] Column chooser, saved filters, and multi-select export from the table
+- [ ] QR code for a selected share link (local only)
+- [ ] Copy as Clash or sing-box snippet
+- [ ] In-app update notice from the GitHub releases feed (opt-in, privacy-preserving)
+
+## 0.3.0: insight (planned)
+
+- [ ] Latency and availability history charts per configuration
+- [ ] Source reliability view (success rate, unique yield, last error)
+- [ ] Local dashboard export (HTML report without credentials)
+
+## Later
+
+- [ ] Linux (AppImage) and macOS builds. The code is Qt-based; packaging and testing are what remain
+- [ ] Code signing, once a certificate is available
+- [ ] Full localisation (Persian UI strings, right-to-left layout)
+- [ ] Optional GeoIP country column from a local, user-provided database
+
+Have an idea or found a problem? Open an issue: <https://github.com/Abolfazlrwm/ProxyHunter/issues/new/choose>.

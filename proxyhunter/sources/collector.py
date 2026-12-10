@@ -13,6 +13,7 @@ import asyncio
 import contextlib
 import os
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -83,11 +84,14 @@ class Collector:
         *,
         http_client: SafeHttpClient | None = None,
         logger: StructuredLogger | None = None,
+        on_source_finished: Callable[[SourceRunResult], None] | None = None,
     ) -> None:
         self.settings = settings
         self.registry = registry
         self._http_client = http_client
         self.log = logger or get_logger(__name__)
+        # Progress hook (e.g. the desktop UI); called once per fetched source, never with documents.
+        self.on_source_finished = on_source_finished
 
     def build_sources(
         self, definitions: list[SourceDefinition]
@@ -131,7 +135,10 @@ class Collector:
                 source: BaseSource,
             ) -> tuple[SourceRunResult, list[tuple[ProxyConfig, datetime | None]]]:
                 async with semaphore:
-                    return await self._run_source(source, ctx, extractor)
+                    outcome = await self._run_source(source, ctx, extractor)
+                if self.on_source_finished is not None:
+                    self.on_source_finished(outcome[0])
+                return outcome
 
             outcomes = await asyncio.gather(*(run(source) for source in sources))
 
