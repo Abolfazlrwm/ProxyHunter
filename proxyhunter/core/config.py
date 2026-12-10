@@ -33,7 +33,7 @@ from pydantic import (
 
 from proxyhunter import __version__
 from proxyhunter.core.exceptions import ConfigurationError
-from proxyhunter.core.models import Protocol, Trust
+from proxyhunter.core.models import Protocol, Trust, ValidationLevel
 
 ENV_PREFIX = "PROXYHUNTER__"
 CONFIG_ENV_VAR = "PROXYHUNTER_CONFIG"
@@ -323,7 +323,18 @@ class PublishingSettings(_Section):
     include_untested_in_all: bool = True
     exclude_untrusted_sources: bool = True
     excluded_sources: list[str] = Field(default_factory=list)
-    require_protocol_verification: bool = False
+    min_validation_level: ValidationLevel = Field(
+        default=ValidationLevel.TLS,
+        description=(
+            "weakest verification depth published as working: tls also lists REALITY, gRPC, XHTTP and "
+            "XTLS-Vision configurations, which the built-in clients verify up to the TLS handshake; "
+            "protocol = end-to-end verified only; tcp = also configurations whose transport or cipher "
+            "cannot be checked beyond a TCP connect"
+        ),
+    )
+    require_protocol_verification: bool = Field(
+        default=False, description="shortcut for min_validation_level: protocol"
+    )
     rename_remarks: bool = True
     remark_template: str = "{protocol} | {latency} | {category} | ProxyHunter"
     telegram_link_style: Literal["tg", "https"] = "https"
@@ -336,6 +347,22 @@ class PublishingSettings(_Section):
         ]
     )
     pretty_json: bool = True
+
+    @field_validator("min_validation_level")
+    @classmethod
+    def _checked_level(cls, value: ValidationLevel) -> ValidationLevel:
+        if not value.at_least(ValidationLevel.TCP):
+            raise ValueError(
+                "publishing.min_validation_level must be tcp, tls, transport, handshake or protocol"
+            )
+        return value
+
+    @property
+    def required_validation_level(self) -> ValidationLevel:
+        """Verification depth a working configuration needs to be published."""
+        if self.require_protocol_verification:
+            return ValidationLevel.PROTOCOL
+        return self.min_validation_level
 
 
 class ApiSettings(_Section):

@@ -151,7 +151,7 @@ class ProxyQuery:
     search: str | None = None
     source_policy: SourcePolicy | None = None
     verified_since: datetime | None = None
-    require_level: str | None = None
+    min_level: ValidationLevel | None = None  # working configurations need at least this level
     not_expired_at: datetime | None = None
     sort: str = "score"
     descending: bool = True
@@ -917,10 +917,9 @@ class ProxyRepository:
             stmt = stmt.where(
                 or_(ProxyRecord.status != working, ProxyRecord.last_success_at >= query.verified_since)
             )
-        if query.require_level is not None:
-            stmt = stmt.where(
-                or_(ProxyRecord.status != working, ProxyRecord.validation_level == query.require_level)
-            )
+        if query.min_level is not None:
+            accepted = [level.value for level in ValidationLevel if level.at_least(query.min_level)]
+            stmt = stmt.where(or_(ProxyRecord.status != working, ProxyRecord.validation_level.in_(accepted)))
         if query.not_expired_at is not None:
             stmt = stmt.where(
                 or_(ProxyRecord.expires_at.is_(None), ProxyRecord.expires_at > query.not_expired_at)

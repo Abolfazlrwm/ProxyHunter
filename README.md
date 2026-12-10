@@ -640,7 +640,8 @@ Full policy and private reporting: [SECURITY.md](SECURITY.md) - report vulnerabi
 | `blocked by policy: ... not public` | private/loopback targets are blocked by design; for a lab use `security.allowed_networks` or `allow_private_addresses: true`. |
 | GitHub `HTTP 403` for `pattern` sources | API rate limit - set `GITHUB_TOKEN` (automatic in Actions). |
 | `database is locked` | only one writer at a time on SQLite; don't run two pipelines on the same file (the API only reads). |
-| REALITY / Vision / gRPC configs are only "tls" level | by design - those transports are verified up to TLS; set `publishing.require_protocol_verification: true` to publish fully verified configs only. |
+| REALITY / Vision / gRPC / XHTTP configs are only "tls" level | by design - the built-in clients verify those transports up to the TLS handshake ([protocol support](docs/protocol-support.md)); set `publishing.min_validation_level: protocol` (or `require_protocol_verification: true`) to publish end-to-end verified configs only. |
+| A config is in `all-configs.txt` but not in `working-configs.txt` | its last successful check stopped before the TLS handshake (for example Shadowsocks 2022, which is checked with a TCP connect only); `publishing.min_validation_level: tcp` publishes such configs as working, too. |
 | Raw result URLs return 404 | the update workflow has not completed a run yet - start it from the Actions tab. |
 | Want more detail | `--log-level DEBUG`, `--log-format json`. Logs never contain credentials. |
 

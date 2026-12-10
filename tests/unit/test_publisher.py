@@ -413,3 +413,87 @@ def test_manifest_and_validation(
     with pytest.raises(PublishValidationError):
         publisher.validate(rendered)
     assert {path.name: path.read_bytes() for path in out.iterdir()} == before
+
+
+def seed_levels(
+    settings_factory: SettingsFactory, registry: ProtocolRegistry, tmp_path: Path, **publishing: object
+):
+    """Three working proxies whose checks stopped at TCP, TLS and protocol level."""
+    settings = settings_factory(publishing={"output_dir": str(tmp_path / "out"), **publishing})
+    database = Database(settings.database)
+    database.create_schema()
+    _OPEN_DATABASES.append(database)
+    repo = ProxyRepository(database)
+    repo.sync_sources([SourceDefinition(name="src", type="url", url="https://x", trust=Trust.TRUSTED)])
+    links = {
+        ValidationLevel.TCP: "ss://MjAyMi1ibGFrZTMtYWVzLTEyOC1nY206YWJj@1.0.0.21:8388",
+        ValidationLevel.TLS: f"vless://{UUID}@1.0.0.22:443?security=tls&sni=a.example&type=grpc&serviceName=g",
+        ValidationLevel.PROTOCOL: f"vless://{UUID}@1.0.0.23:443?security=tls&sni=a.example&type=ws&path=%2Fws",
+    }
+    dedup = Deduplicator(registry)
+    now = utcnow()
+    for link in links.values():
+        dedup.add(registry.parse(link), "src", now)
+    found = dict(zip(links, dedup.results(), strict=True))
+    repo.upsert_discovered(list(found.values()), now=now)
+    repo.save_test_results(
+        [
+            CheckResult(
+                fingerprint=item.fingerprint,
+                status=ProxyStatus.WORKING,
+                success=True,
+                stage=TestStage.COMPLETE,
+                level=level,
+                tested_at=now,
+                latency_ms=100.0,
+                attempts=2,
+                successes=2,
+            )
+            for level, item in found.items()
+        ],
+        QualityScorer(ScoringSettings()),
+        now=now,
+    )
+    return settings, repo, {level: link.split("@")[1].split("?")[0] for level, link in links.items()}
+
+
+@pytest.mark.parametrize(
+    ("publishing", "minimum", "published"),
+    [
+        pytest.param({}, "tls", {ValidationLevel.TLS, ValidationLevel.PROTOCOL}, id="default-tls"),
+        pytest.param(
+            {"min_validation_level": "tcp"},
+            "tcp",
+            {ValidationLevel.TCP, ValidationLevel.TLS, ValidationLevel.PROTOCOL},
+            id="tcp",
+        ),
+        pytest.param(
+            {"require_protocol_verification": True}, "protocol", {ValidationLevel.PROTOCOL}, id="protocol"
+        ),
+    ],
+)
+def test_working_outputs_require_a_minimum_verification_level(
+    make_settings: SettingsFactory,
+    registry: ProtocolRegistry,
+    tmp_path: Path,
+    publishing: dict[str, object],
+    minimum: str,
+    published: set[ValidationLevel],
+) -> None:
+    settings, repo, endpoints = seed_levels(make_settings, registry, tmp_path, **publishing)
+    Publisher(settings, repo, registry).publish()
+    out = Path(settings.publishing.output_dir)
+    working = "\n".join(read(out / "working-configs.txt"))
+    for level, endpoint in endpoints.items():
+        assert (endpoint in working) is (level in published), level
+    everything = "\n".join(read(out / "all-configs.txt"))
+    assert all(endpoint in everything for endpoint in endpoints.values())  # still listed as alive
+    manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["policy"]["min_validation_level"] == minimum
+
+
+def test_min_validation_level_must_include_a_connection(make_settings: SettingsFactory) -> None:
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError, match="min_validation_level"):
+        make_settings(publishing={"min_validation_level": "dns"})

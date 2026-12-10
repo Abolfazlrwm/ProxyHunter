@@ -53,7 +53,7 @@ from proxyhunter.api.schemas import (
 )
 from proxyhunter.core.config import Settings, load_settings
 from proxyhunter.core.logging import get_logger
-from proxyhunter.core.models import Protocol, ProxyStatus, QualityCategory, ValidationLevel
+from proxyhunter.core.models import Protocol, ProxyStatus, QualityCategory
 from proxyhunter.core.publisher import Publisher
 from proxyhunter.core.ratelimit import KeyedRateLimiter
 from proxyhunter.core.scoring import DISCLAIMER
@@ -156,7 +156,7 @@ def create_app(settings: Settings | None = None, *, database: Database | None = 
             statuses=statuses,
             source_policy=source_policy(),
             verified_since=now - timedelta(hours=policy.max_age_hours),
-            require_level=ValidationLevel.PROTOCOL.value if policy.require_protocol_verification else None,
+            min_level=policy.required_validation_level,
             not_expired_at=now,
         )
 

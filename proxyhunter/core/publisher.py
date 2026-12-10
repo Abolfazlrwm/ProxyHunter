@@ -179,19 +179,26 @@ class Publisher:
         expires = ensure_utc(view.expires_at)
         return expires is None or expires > now
 
-    def is_publishable_working(self, view: ProxyView, now: datetime) -> bool:
-        """Policy for verified-working outputs."""
+    def is_publishable_alive(self, view: ProxyView, now: datetime) -> bool:
+        """A recently working configuration from an allowed source (``all-configs.txt``)."""
         if view.status is not ProxyStatus.WORKING or not self.source_allowed(view):
             return False
         last_success = ensure_utc(view.last_success_at)
         if last_success is None or last_success < now - timedelta(hours=self.policy.max_age_hours):
             return False
-        if (
-            self.policy.require_protocol_verification
-            and view.validation_level != ValidationLevel.PROTOCOL.value
-        ):
-            return False
         return self._not_expired(view, now)
+
+    def verified_deep_enough(self, view: ProxyView) -> bool:
+        """Whether the last successful check reached ``publishing.min_validation_level``."""
+        try:
+            level = ValidationLevel(view.validation_level or ValidationLevel.NONE.value)
+        except ValueError:
+            return False
+        return level.at_least(self.policy.required_validation_level)
+
+    def is_publishable_working(self, view: ProxyView, now: datetime) -> bool:
+        """Policy for the verified-working outputs (working lists, subscription, protocol files)."""
+        return self.is_publishable_alive(view, now) and self.verified_deep_enough(view)
 
     # -------------------------------------------------------------- rendering
 
@@ -275,11 +282,14 @@ class Publisher:
     def collect(self, now: datetime | None = None) -> dict[str, list[ProxyView]]:
         """Select the views for every output according to the policy."""
         now = now or utcnow()
-        working = [
+        alive = [
             view
             for view in self.repository.list_proxies([ProxyStatus.WORKING])
-            if self.is_publishable_working(view, now)
+            if self.is_publishable_alive(view, now)
         ]
+        # configurations whose check stopped at a shallower level (e.g. a TCP connect only) are
+        # listed in all-configs.txt but never published as working
+        working = [view for view in alive if self.verified_deep_enough(view)]
         recommended = [view for view in working if view.quality_score >= self.policy.min_quality_score]
         if self.policy.max_working:
             recommended = recommended[: self.policy.max_working]
@@ -290,7 +300,7 @@ class Publisher:
                 for view in self.repository.list_proxies([ProxyStatus.PENDING])
                 if self.source_allowed(view) and self._not_expired(view, now)
             ]
-        return {"working": recommended, "all": working + pending}
+        return {"working": recommended, "all": alive + pending}
 
     def telegram_links(self, view: ProxyView) -> dict[str, str]:
         """``tg://`` and ``https://t.me/`` links for a Telegram proxy (empty if unparsable)."""
@@ -447,6 +457,7 @@ class Publisher:
                 "min_quality_score": policy.min_quality_score,
                 "exclude_untrusted_sources": policy.exclude_untrusted_sources,
                 "require_protocol_verification": policy.require_protocol_verification,
+                "min_validation_level": policy.required_validation_level.value,
                 "include_untested_in_all": policy.include_untested_in_all,
                 "max_working": policy.max_working,
                 "max_per_protocol": policy.max_per_protocol,

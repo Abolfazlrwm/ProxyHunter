@@ -116,6 +116,18 @@ All notable changes to this project are documented here. The format follows
   dry run (Update proxies run 48436409086) 286 of 1 043 published "working" configurations - all
   VMess over WS - were affected. Reproduced and verified against Xray-core.
 
+### Changed
+
+- Working outputs (working lists, subscription, protocol files and the API's working listings) only
+  contain configurations whose last check reached at least the TLS handshake - new setting
+  `publishing.min_validation_level`, default `tls`. Configurations whose check could only open a TCP
+  connection (Shadowsocks 2022 / stream ciphers, plugins, TCP HTTP-header obfuscation, H2 without TLS)
+  are still listed in `all-configs.txt` but are no longer published as *working*: an open port says
+  nothing about the proxy. Of the 1 043 configurations the rc.2 dry run published as working, 791 can
+  now be verified end to end, 219 up to TLS and 33 only with a TCP connect. `min_validation_level: tcp` restores the rc.2 behaviour;
+  `require_protocol_verification: true` remains the shortcut for `protocol`. `manifest.json` records
+  the level in effect.
+
 ### Removed (breaking since 2.0.0-rc.2)
 
 - `api.trusted_proxy_count` (introduced in rc.2): replace it with `api.trusted_proxies` - the
