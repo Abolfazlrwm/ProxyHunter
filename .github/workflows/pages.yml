@@ -7,6 +7,7 @@ on:
   workflow_run:
     workflows: ["Update proxies"]
     types: [completed]
+    branches: [main] # dry runs on other branches never deploy
   push:
     branches: [main]
     paths:
