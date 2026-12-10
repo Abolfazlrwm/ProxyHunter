@@ -4,7 +4,33 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased] - ProxyHunter Desktop 0.1.1 (prepared, not released)
+## [Unreleased] - ProxyHunter Desktop 0.2.0 (prepared, not released)
+
+Release notes: [docs/releases/desktop-v0.2.0.md](docs/releases/desktop-v0.2.0.md).
+
+### Added
+
+- Database **backup and restore** (`proxyhunter.desktop.backup`):
+  - consistent online backups that are integrity-checked and self-contained;
+  - restores accept only validated files and refuse newer schemas;
+  - the replaced database is kept as a safety copy, and a failed reopen is rolled back automatically.
+- **Diagnostics** (`proxyhunter.desktop.diagnostics`, Help → Diagnostics…, Ctrl+Shift+D):
+  - real health checks of versions, storage, database integrity and schema, sources, validation mode and logs;
+  - a sanitized report (redacted, home folder shown as `~`, no endpoints or share links).
+- Dashboard **source health** (OK, failing, paused and never-fetched counts, with the latest errors).
+- Multi-select in the proxy table and **Export selected rows**.
+- Single-instance activation: a second launch brings the running window to the front (local named pipe, one fixed message).
+- Accessible names and descriptions for navigation, filters, tables and charts.
+- CI: uninstall keeps user data; in-place upgrade from the newest published desktop release, with stale-file detection.
+
+### Fixed
+
+- Desktop imports between 10 and 20 MiB failed because the core's 10 MiB default contradicted the
+  documented 20 MiB limit. Import failures of local files now give an actionable message.
+- Backups inherited WAL mode and could depend on side files; they are now single self-contained files.
+- Installer upgrades could leave stale bundled libraries; `[InstallDelete]` now clears `{app}\_internal`.
+
+## [desktop-v0.1.1] - ProxyHunter Desktop 0.1.1
 
 Quality and reliability update from a full QA audit of the 0.1.0 preview. Release notes:
 [docs/releases/desktop-v0.1.1.md](docs/releases/desktop-v0.1.1.md).

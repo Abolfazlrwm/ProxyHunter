@@ -48,8 +48,8 @@ Outputs:
 ### Installer
 
 ```powershell
-iscc /DAppVersion=0.1.1 packaging\windows\ProxyHunterDesktop.iss
-# -> dist\ProxyHunterDesktop-0.1.1-win64-setup.exe
+iscc /DAppVersion=0.2.0 packaging\windows\ProxyHunterDesktop.iss
+# -> dist\ProxyHunterDesktop-0.2.0-win64-setup.exe
 ```
 
 The installer installs per user to `%LOCALAPPDATA%\Programs\ProxyHunter Desktop` and needs no
@@ -66,6 +66,43 @@ install is supported: `setup.exe /VERYSILENT /CURRENTUSER`.
 - upload of the portable zip, the installer and the checksums as workflow artifacts, kept for 14 days.
 
 The workflow has read-only permissions. It **never publishes** a release.
+
+## Tests
+
+```powershell
+python -m pytest tests/desktop tests/unit/test_pipeline_hooks.py   # desktop (Qt tests run offscreen)
+python -m pytest -m "not interop and not network"                  # whole project
+ruff check . ; ruff format --check . ; mypy
+```
+
+Qt-free modules (`service`, `scope`, `exporter`, `preferences`, `backup`, `diagnostics`) are tested
+in every CI job. The Qt tests need PySide6 and pytest-qt, so they run in the Windows desktop job. That
+job also runs the following checks:
+
+- the frozen-build self-test;
+- a silent install and the self-test of the installed app;
+- **uninstall keeps user data**;
+- **an in-place upgrade from the newest published desktop release**: a single uninstall entry, the new
+  version, no stale files in `_internal`, a passing self-test, and user data kept.
+
+## Release process
+
+1. On a branch from `develop`, set `proxyhunter.desktop.__version__`. Add
+   `docs/releases/desktop-vX.Y.Z.md`, then update `CHANGELOG.md` and `docs/desktop-roadmap.md`.
+2. Open a pull request into `develop`. Every check must pass, including **Desktop (Windows)**.
+3. After merging, push an annotated tag `desktop-vX.Y.Z` on the merge commit. The desktop workflow
+   then does the following:
+   - checks that the tag matches the version;
+   - builds the portable zip and the installer, and runs the install, uninstall and upgrade checks;
+   - records signed build provenance;
+   - creates a **draft pre-release** with the files and the release notes.
+4. Verify the draft: check the SHA-256 of each asset against `SHA256SUMS-desktop.txt`, run
+   `gh attestation verify <file> --repo Abolfazlrwm/ProxyHunter`, and install and self-test the
+   downloaded files.
+5. Publish it as a pre-release with `gh release edit desktop-vX.Y.Z --draft=false --prerelease --latest=false`.
+   That keeps the stable core release marked as *Latest*.
+
+Desktop tags never move. A broken release is fixed by a new version, never by replacing assets.
 
 ## Icons
 

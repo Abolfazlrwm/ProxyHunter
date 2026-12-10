@@ -115,7 +115,16 @@ ProxyHunter Desktop (`proxyhunter.desktop`) runs locally and has no network list
 - Credentials are not shown in the UI and are redacted from logs, including tracebacks. Metadata
   exports contain no share links. Exports that contain credentials need explicit confirmation.
 - Untrusted strings are rendered as plain text. CSV exports neutralise formula cells.
-- Builds are currently **not code-signed**. Verify the published SHA-256 checksums.
+- Database backups (Settings → Back up database now) and the files kept by recovery
+  (`*.before-clear.bak`, `*.before-restore.bak`, `*.corrupt-*`) contain the stored share links,
+  including credentials. They stay on your computer; treat them as private.
+- Restores only accept files that pass SQLite integrity checks, contain the ProxyHunter schema and
+  were not created by a newer version. The replaced database is kept, and a failed restore is rolled back.
+- The diagnostics report redacts credentials and never lists authorized endpoints or share links.
+- No telemetry, no accounts, no automatic uploads. Single-instance activation uses a local named pipe
+  that accepts only one fixed message.
+- Builds are currently **not code-signed**. Verify the published SHA-256 checksums and the signed
+  build provenance (`gh attestation verify <file> --repo Abolfazlrwm/ProxyHunter`).
 
 Report desktop vulnerabilities through the same private channel as above.
 

@@ -26,7 +26,7 @@
 </div>
 
 > [!TIP]
-> **New: ProxyHunter Desktop 0.1.0 (MVP preview) for Windows.** Collect, browse, validate and
+> **ProxyHunter Desktop (MVP preview) for Windows.** Collect, browse, validate and
 > export configurations in a native app. No Python is needed.
 > **[Download from Releases](https://github.com/Abolfazlrwm/ProxyHunter/releases?q=desktop&expanded=true)** ·
 > [User guide](docs/desktop.md) · [راهنمای فارسی](docs/fa/desktop.md)
@@ -321,15 +321,17 @@ no telemetry and no uploads.
 | **Proxies** | Paged, searchable and sortable table; verification level, latency, score breakdown and history. Credentials are never shown |
 | **Validation** | Only end-to-end evidence counts as *Verified*. Fail-closed authorized scope, plus a free **local lab mode** for your own servers |
 | **Export** | Credential-free JSON, CSV and TXT metadata; share links and subscriptions only with explicit consent. Every file is re-read and verified |
-| **Quality of life** | Light and dark themes, menus and shortcuts (F1, F5, Ctrl+F, Ctrl+1 to Ctrl+7), toasts, welcome screen, redacted logs, offline `--self-test` |
+| **Backup and recovery** | Verified one-file backups, validated restores with a safety copy and automatic rollback, recovery from a damaged database, a backup before "Delete all" |
+| **Diagnostics** | Health checks (database integrity, storage, sources, logs) with a sanitized report you can attach to a bug report |
+| **Quality of life** | Light and dark themes, menus and shortcuts (F1, F5, Ctrl+F, Ctrl+1 to Ctrl+7, Ctrl+Shift+D), toasts, welcome screen, source health on the dashboard, multi-select export, single-instance activation |
 
 <p align="center">
   <img src="docs/images/desktop-proxies-dark.png" width="425" alt="Proxy table (dark theme)">
-  <img src="docs/images/desktop-export-light.png" width="425" alt="Verified exports">
+  <img src="docs/images/desktop-diagnostics-light.png" width="330" alt="Diagnostics with a sanitized report">
 </p>
 
-<sub>The screenshots show real data: 22,227 configurations collected from the bundled public
-sources. The three *verified* entries are local SOCKS5 test servers checked with the local lab mode.</sub>
+<sub>The screenshots show real data: 22,180 configurations collected from the bundled public
+sources (three Telegram sources were unreachable from the build machine's network). The three *verified* entries are local SOCKS5 test servers checked with the local lab mode.</sub>
 
 **Get it:**
 [Releases](https://github.com/Abolfazlrwm/ProxyHunter/releases?q=desktop&expanded=true) (installer or portable zip,
