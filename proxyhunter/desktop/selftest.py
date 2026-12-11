@@ -198,19 +198,21 @@ def _run_checks(home: Path, check: Callable[[str, Callable[[], Any]], Any]) -> N
 def run_data_check(report_path: Path) -> int:
     """Open the user's existing data like a normal start and report what is there (JSON).
 
-    Restore recovery and schema upgrades run exactly as on a normal start. When there is no
-    database nothing is created and the check fails. Share links and paths are not reported.
+    Moving a database left in the wrongly decoded folder by earlier versions, restore recovery
+    and schema upgrades run exactly as on a normal start. When there is no database nothing is
+    created and the check fails. Share links and paths are not reported.
     """
     import sqlite3
 
     from proxyhunter.desktop.paths import AppPaths, default_home
     from proxyhunter.desktop.preferences import PreferencesStore
-    from proxyhunter.desktop.service import DesktopService, database_file_for
+    from proxyhunter.desktop.service import DesktopService, adopt_legacy_database, database_file_for
 
     paths = AppPaths(default_home())
     store = PreferencesStore(paths.preferences_file)
     preferences = store.load()
     database_file = database_file_for(paths, preferences)
+    relocated = adopt_legacy_database(database_file)  # as a normal start does
     report: dict[str, Any] = {
         "version": __version__,
         "frozen": bool(getattr(sys, "frozen", False)),
@@ -218,7 +220,7 @@ def run_data_check(report_path: Path) -> int:
             "theme": preferences.appearance.theme,
             "recovered_from_error": store.recovered_from_error,
         },
-        "database": {"exists": database_file.is_file()},
+        "database": {"exists": database_file.is_file(), "relocated": relocated is not None},
     }
     ok = False
     if database_file.is_file():

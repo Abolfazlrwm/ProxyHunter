@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import event, update
+from sqlalchemy.engine import URL, make_url
 
 from proxyhunter import __version__ as CORE_VERSION
 from proxyhunter.core.config import Settings, load_sources_file
@@ -51,6 +52,7 @@ from proxyhunter.desktop.backup import (
     RestoreUnresolvedError,
     create_backup,
     discard_staged,
+    fingerprint_digest,
     finish_restore,
     install_staged,
     recover_interrupted_restore,
@@ -205,7 +207,33 @@ class ValidationPlan:
 
 
 def _sqlite_url(path: Path) -> str:
-    return "sqlite:///" + path.resolve().as_posix()
+    # URL.create escapes the path: a folder name such as "a%20b" must not be decoded to "a b".
+    return URL.create("sqlite", database=path.resolve().as_posix()).render_as_string(hide_password=False)
+
+
+def _legacy_database_file(database_file: Path) -> Path:
+    """Where 0.1.x / 0.2.0 development builds put the database (the URL decoded ``%XX`` in the path)."""
+    decoded = make_url("sqlite:///" + database_file.resolve().as_posix()).database or ""
+    return Path(decoded)
+
+
+def adopt_legacy_database(database_file: Path) -> Path | None:
+    """Move a database written to the wrongly decoded location back to ``database_file``.
+
+    Only when the correct location has no database yet; nothing is overwritten or deleted.
+    Returns the old location when a database was moved.
+    """
+    legacy = _legacy_database_file(database_file)
+    if legacy == database_file.resolve() or database_file.exists() or not legacy.is_file():
+        return None
+    database_file.parent.mkdir(parents=True, exist_ok=True)
+    os.replace(legacy, database_file)
+    for suffix in ("-wal", "-shm", "-journal"):
+        side = Path(str(legacy) + suffix)
+        if side.exists():
+            os.replace(side, Path(str(database_file) + suffix))
+    log.warning("desktop.database_relocated from=%s", legacy.parent.name)
+    return legacy
 
 
 def database_file_for(paths: AppPaths, preferences: Preferences) -> Path:
@@ -260,6 +288,7 @@ class DesktopService:
         self.settings = self.build_settings(self.preferences)
         self._maintenance = False  # True while a restore replaces the database file
         self.last_import: SourceRunResult | None = None
+        self.relocated_from = adopt_legacy_database(self.database_path)
         self.restore_recovery = self._recover_restore(self.database_path)
         self.interrupted_runs = self._open_database()
         self.exporter = Exporter(self.registry)
@@ -395,6 +424,7 @@ class DesktopService:
         self.settings = self.build_settings(self.preferences)
         if self.database_path != self._open_database_path:
             self.database.dispose()
+            self.relocated_from = adopt_legacy_database(self.database_path)
             self.restore_recovery = self._recover_restore(self.database_path)
             self._open_database()
             return
@@ -462,12 +492,14 @@ class DesktopService:
         report("Verifying the restored database\u2026")
         try:
             self._open_database()  # migrates an older schema forward
-            restored = self._count_proxies()
+            restored, restored_digest = self._count_proxies(), self._fingerprint_digest()
             if restored != staged.info.proxies:
                 raise BackupError(
                     f"the restored database contains {restored:,} configurations, "
                     f"{staged.info.proxies:,} were expected"
                 )
+            if restored_digest != staged.info.fingerprints_sha256:
+                raise BackupError("the restored configurations differ from the ones in the backup")
         except Exception as exc:
             log.error("desktop.restore_verification_failed", exc_info=exc)
             with contextlib.suppress(Exception):
@@ -492,6 +524,10 @@ class DesktopService:
     def _count_proxies(self) -> int:
         with self.database.engine.connect() as connection:
             return int(connection.exec_driver_sql("SELECT count(*) FROM proxies").scalar_one())
+
+    def _fingerprint_digest(self) -> str:
+        with self.database.engine.connect() as connection:
+            return fingerprint_digest(connection)
 
     def mark_interrupted_runs(self) -> int:
         """Close runs left ``running`` by a crash or forced exit (only one instance runs at a time)."""
