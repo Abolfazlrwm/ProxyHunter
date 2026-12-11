@@ -169,7 +169,8 @@ def test_real_locked_database_is_labelled_busy(tmp_path: Path) -> None:
 
 def test_real_full_database_storage_is_labelled_disk_full(service: DesktopService, tmp_path: Path) -> None:
     """SQLITE_FULL from SQLite itself (page limit reached), raised through the import pipeline."""
-    pages = int(service.database.engine.connect().exec_driver_sql("PRAGMA page_count").scalar_one())
+    with service.database.engine.connect() as connection:
+        pages = int(connection.exec_driver_sql("PRAGMA page_count").scalar_one())
 
     @event.listens_for(service.database.engine, "connect")
     def tiny(dbapi_connection: Any, _record: Any) -> None:
