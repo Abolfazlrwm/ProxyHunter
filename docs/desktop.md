@@ -238,10 +238,11 @@ Settings are saved to `preferences.json` and persist across restarts. They cover
 |-----------|-----------------------|
 | **Settings → Back up database now…** (or File → Back up database…) | Writes a consistent copy with SQLite's online backup, even while the app is open. The copy is a single self-contained `.db` file. It is integrity-checked before success is reported |
 | **Settings → Restore from backup…** | Runs in the background (the window stays usable). It first checks the file: it must be SQLite, pass `PRAGMA integrity_check`, contain the ProxyHunter tables and not come from a newer version. Then it shows the number of configurations and the last activity and asks for confirmation. It copies the backup with SQLite's backup API, so data that is still in a `-wal` file next to the backup is included, and verifies that the copy has exactly the previewed records. Only then is the database replaced. The previous database is kept as `proxyhunter.db.before-restore.bak`. After the swap the restored database is reopened and its record count verified; success is reported only after that. Any failure puts the previous database back |
+| Quitting during a restore, backup or export | ProxyHunter waits until the task has finished (or stopped at a safe point) before it closes; these tasks are never abandoned halfway |
 | Cancel during a restore | Possible until the database is replaced (while the backup is checked and copied). After that the restore finishes or is undone; it is never left half-done |
 | Choosing the live database (also via a hard link, a `\\?\` path or one of its `-wal`/`-shm` files) as the restore source | Refused before anything changes |
 | A rename fails during the restore (for example antivirus holds a file) | The completed steps are undone immediately and your current database stays in use. If even that fails, every file is kept, the app refuses to create a new empty database, and the next start finishes the recovery |
-| App closed or power lost **during** a restore | A small journal (`proxyhunter.db.restore-journal.json`) records each step. At the next start the restore is completed, or undone, and a notice says which. Repeated crashes are safe: recovery only renames files. If it cannot prove which file holds your data, the app does not start with an empty database silently; it explains which files exist and lets you decide |
+| App closed forcibly, killed or crashed **during** a restore | A small journal (`proxyhunter.db.restore-journal.json`) records each step. At the next start the restore is completed, or undone, and a notice says which. Repeated crashes are safe: recovery only renames files. If it cannot prove which file holds your data, the app does not start with an empty database silently; it explains which files exist and lets you decide |
 | Leftover files | Unused or failed copies are never deleted; they are kept as `proxyhunter.db.restore-unapplied-<date>`, `…restore-failed-<date>` or `…restore-damaged-<date>`. You can restore them like any backup or delete them |
 | Backup file name that is a Windows device name (`NUL`, `CON`, `COM1`, `CONOUT$`…) or a file ProxyHunter manages (`proxyhunter.db-wal`, `…before-restore.bak`, the journal) | Refused with a clear message; choose another name |
 | **Delete all stored configurations** | Keeps the previous database as `proxyhunter.db.before-clear.bak` |
@@ -281,6 +282,10 @@ shown as `~`.
 | Exports | `Documents\ProxyHunter Exports` (configurable) |
 
 Set `PROXYHUNTER_DESKTOP_HOME` to use a different folder, for example a portable setup on a USB drive.
+Folder names may contain spaces and non-ASCII characters. Versions before 0.2.0 stored the database in
+a wrong folder when the data folder's name contained `%` followed by two hex digits (for example
+`%20`, which became a space); 0.2.0 moves such a database back to the configured folder at the first
+start (only if the configured folder has no database yet, so nothing is overwritten).
 Environment variables and `.env` files used by the CLI do **not** affect the desktop app.
 
 ## Security and privacy
@@ -318,7 +323,7 @@ Environment variables and `.env` files used by the CLI do **not** affect the des
 | "Your settings file could not be read" | `preferences.json` was corrupted. It was renamed to `preferences.json.invalid` and defaults are used |
 | "The disk that holds the ProxyHunter data folder is full" | Free space on the drive that holds the data folder (shown in **Help → Diagnostics…**), then repeat the task. Work stored before the error is kept |
 | "The database is busy" | Another program (often antivirus or a backup/sync tool such as OneDrive) has the database open. Wait a moment and try again, or exclude the data folder from that tool |
-| "The database cannot be opened for writing" | The data folder is read-only or your account cannot write to it. Fix the folder permissions, or choose another database folder in **Settings** |
+| "The database cannot be opened or written" | The data folder is missing (for example on a disconnected drive), read-only, or your account cannot write to it. Reconnect the drive or fix the folder permissions, or choose another database folder in **Settings** |
 | "Import stopped at the limit of 200,000 configurations per file" | One import stores at most 200,000 configurations (and reads at most 20 MiB). Split the file and import the parts one after another |
 | "Import stopped early … a safety limit on parsing work" | The file contains so many invalid, unsupported or repeated lines that ProxyHunter stopped reading it before the 200,000 limit. Remove the invalid lines or split the file |
 | "The backup was not created. The drive that holds the backup folder (…) is full" | The *backup destination* is full, not your data folder. Choose another location or free space there |
@@ -344,5 +349,10 @@ Environment variables and `.env` files used by the CLI do **not** affect the des
   See [protocol-support.md](protocol-support.md).
 - **No custom source URLs in the UI.** Use **Import file…**, or edit `config/sources.yaml` when building from source.
 - **No scheduler or auto-update.** Collection and validation run when you start them.
+- **Very large databases pause the window briefly.** Around the 200,000-configuration limit (~100 MB),
+  refreshing the dashboard takes about 3 s and **Help → Diagnostics…** about 6 s (measured on a
+  laptop); a busy cursor is shown. Typical databases (about 20,000 configurations) take well under a second.
+- **Power loss is not tested.** Recovery from a crash or a forcibly closed app is tested at every step
+  of a restore; an actual power cut during a restore has not been tested.
 - The **installer** is built by CI. The portable build is verified locally, as described in
   [desktop-build.md](desktop-build.md).
