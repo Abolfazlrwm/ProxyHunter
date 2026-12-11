@@ -32,8 +32,9 @@ DATABASE_LOCKED = (
     "Wait a moment and try again."
 )
 DATABASE_READ_ONLY = (
-    "The database cannot be opened for writing. Check that the data folder is not read-only and that "
-    "your account may write to it, or choose another database folder in Settings."
+    "The database cannot be opened or written. Check that the data folder still exists (for example "
+    "that its drive is connected), is not read-only and that your account may write to it, or choose "
+    "another database folder in Settings."
 )
 DATABASE_DAMAGED = (
     "The ProxyHunter database file appears to be damaged. Restart ProxyHunter to move it aside and "

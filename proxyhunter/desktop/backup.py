@@ -73,6 +73,7 @@ class BackupInfo:
     schema_version: int | None
     proxies: int
     last_run_at: str | None
+    fingerprints_sha256: str | None = None  # identity of every stored configuration
 
 
 @dataclass(frozen=True, slots=True)
@@ -201,11 +202,26 @@ def inspect_database_file(path: Path) -> BackupInfo:
             )
         proxies = int(connection.execute("SELECT count(*) FROM proxies").fetchone()[0])
         last = connection.execute("SELECT max(finished_at) FROM runs").fetchone()[0]
+        fingerprints = fingerprint_digest(connection)
     except sqlite3.Error as exc:
         raise BackupError(f"{file_path.name} cannot be read (it is damaged or incomplete): {exc}") from None
     finally:
         connection.close()
-    return BackupInfo(file_path, size, version, proxies, str(last) if last else None)
+    return BackupInfo(file_path, size, version, proxies, str(last) if last else None, fingerprints)
+
+
+def fingerprint_digest(connection: Any) -> str:
+    """SHA-256 over every stored configuration's fingerprint (sqlite3 or SQLAlchemy connection)."""
+    digest = hashlib.sha256()
+    query = "SELECT fingerprint FROM proxies ORDER BY fingerprint"
+    if hasattr(connection, "exec_driver_sql"):  # SQLAlchemy connection
+        rows = connection.exec_driver_sql(query)
+    else:
+        rows = connection.execute(query)
+    for (fingerprint,) in rows:
+        digest.update(str(fingerprint).encode("utf-8"))
+        digest.update(b"\n")
+    return digest.hexdigest()
 
 
 def _sha256(path: Path) -> str:
@@ -303,7 +319,14 @@ def create_backup(database_file: Path, destination: Path) -> BackupInfo:
             _online_copy(source, temp_path)
         finally:
             source.close()
-        info = inspect_database_file(temp_path)
+        try:
+            info = inspect_database_file(temp_path)
+        except BackupError as exc:  # a faithful copy that fails its check means the source is damaged
+            reason = str(exc).replace(temp_path.name, "the copy")
+            raise BackupError(
+                f"The backup was not created: the copy failed verification ({reason}). The current "
+                "ProxyHunter database may be damaged. Open Help - Diagnostics, or restore an earlier backup."
+            ) from None
         os.replace(temp_path, destination)
     except BackupError:
         raise
@@ -312,7 +335,14 @@ def create_backup(database_file: Path, destination: Path) -> BackupInfo:
     finally:
         if temp_path is not None:
             _remove_copy(temp_path)
-    return BackupInfo(destination, info.size_bytes, info.schema_version, info.proxies, info.last_run_at)
+    return BackupInfo(
+        destination,
+        info.size_bytes,
+        info.schema_version,
+        info.proxies,
+        info.last_run_at,
+        info.fingerprints_sha256,
+    )
 
 
 # ----------------------------------------------------------------------- journal
@@ -425,10 +455,11 @@ def stage_restore(
             raise BackupError(
                 f"{backup_file.name} could not be copied consistently ({reason}). Nothing was changed."
             ) from None
-        if (copied.proxies, copied.schema_version, copied.last_run_at) != (
+        if (copied.proxies, copied.schema_version, copied.last_run_at, copied.fingerprints_sha256) != (
             info.proxies,
             info.schema_version,
             info.last_run_at,
+            info.fingerprints_sha256,
         ):
             raise BackupError(
                 f"{backup_file.name} could not be copied consistently ({info.proxies:,} configurations "

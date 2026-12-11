@@ -93,10 +93,13 @@ Restore safety is covered by fault injection at every rename and crash point
 (`tests/desktop/test_restore_transaction.py`). Each data-safety regression test was also checked
 against a deliberately re-introduced defect to confirm it fails.
 
-**Known test warning.** Some local runs report one `ResourceWarning: unclosed database` from a SQLite
-connection collected late; other runs of the same code report none. Its origin could not be pinned
-down: it moves between tests from run to run and did not reproduce under allocation tracing. No unclosed connection has been found in application code;
-restore, start-up failures and the service close their engines explicitly.
+**Resource warnings.** Earlier runs sometimes reported one `ResourceWarning: unclosed database`
+that appeared under different tests from run to run. Its source was a test
+(`test_real_full_database_storage_is_labelled_disk_full`) that opened a SQLAlchemy connection without
+closing it; the warning surfaced wherever garbage collection happened to run. That test now closes
+its connection, and the desktop suite passes with
+`-W error::pytest.PytestUnraisableExceptionWarning`. No unclosed connection was found in application
+code: restore, start-up failures and the service close their engines explicitly.
 
 ## Release process
 

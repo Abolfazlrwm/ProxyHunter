@@ -95,7 +95,8 @@ jobs:
         shell: pwsh
         run: |
           $setup = Get-ChildItem dist\ProxyHunterDesktop-*-win64-setup.exe | Select-Object -First 1
-          $target = Join-Path $env:RUNNER_TEMP "ProxyHunterDesktop-installed"
+          # Spaces and non-ASCII characters in the installation path (as in many real profiles).
+          $target = Join-Path $env:RUNNER_TEMP "ProxyHunter Desktop تست (installed)"
           $install = Start-Process $setup.FullName -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER", "/DIR=`"$target`"" -Wait -PassThru
           if ($install.ExitCode -ne 0) { throw "installer exited with $($install.ExitCode)" }
           $report = Join-Path $env:RUNNER_TEMP "installed-self-test.json"
@@ -103,6 +104,18 @@ jobs:
           Get-Content $report
           if ($run.ExitCode -ne 0) { throw "installed self-test failed" }
           Copy-Item $report reports\installed-self-test.json
+          # The installed application finds its data in a folder whose name contains %20, # and
+          # non-ASCII characters (earlier builds decoded %20 and used a different folder).
+          $env:PROXYHUNTER_DESKTOP_HOME = Join-Path $env:RUNNER_TEMP "کاربر %20 #1 data"
+          $created = python scripts\desktop_user_data.py create | ConvertFrom-Json
+          if (-not (Test-Path -LiteralPath (Join-Path $env:PROXYHUNTER_DESKTOP_HOME "data\proxyhunter.db"))) { throw "database not in the configured folder" }
+          $check = Join-Path $env:RUNNER_TEMP "special-path-check.json"
+          $run = Start-Process (Join-Path $target "ProxyHunterDesktop.exe") -ArgumentList "--check-data", "`"$check`"" -Wait -PassThru
+          Get-Content $check
+          $data = Get-Content $check -Raw | ConvertFrom-Json
+          if ($run.ExitCode -ne 0 -or $data.database.counts.proxies -ne $created.proxies) { throw "installed app did not open the data in the special folder" }
+          Copy-Item $check reports\special-path-check.json
+          Remove-Item Env:PROXYHUNTER_DESKTOP_HOME
           $hash = (Get-FileHash $setup.FullName -Algorithm SHA256).Hash.ToLower()
           Add-Content dist\SHA256SUMS-desktop.txt "$hash  $($setup.Name)"
       - name: Uninstall keeps user data; upgrade a real database from the previous published release
@@ -151,7 +164,7 @@ jobs:
           "created: $(Get-Content $expected -Raw)".Trim() | Tee-Object -FilePath reports\upgrade.txt
 
           # 1) Uninstalling removes the program but keeps the user's data.
-          Uninstall-From (Join-Path $env:RUNNER_TEMP "ProxyHunterDesktop-installed")
+          Uninstall-From (Join-Path $env:RUNNER_TEMP "ProxyHunter Desktop تست (installed)")
           Confirm-UserData "after uninstall"
 
           # 2) Upgrade in place from the newest published desktop release.

@@ -978,20 +978,32 @@ class MainWindow(QMainWindow):
     # ---------------------------------------------------------------- shutdown
 
     def closeEvent(self, event: QCloseEvent) -> None:
+        if self._closing and self.jobs.busy:  # already waiting for the task to end
+            event.ignore()
+            return
         if self.jobs.busy:
-            if not confirm(
-                self,
-                "Quit ProxyHunter",
-                "A task is still running. Stop it and quit? Results gathered so far are kept.",
-                accept="Stop and quit",
-            ):
+            job = self.jobs.current
+            finishes = job is not None and not job.interruptible
+            text = (
+                f"{job.title if job else 'A task'} is still running. It changes files, so it finishes "
+                "(or stops at its next safe point) before ProxyHunter closes. Quit when it is done?"
+                if finishes
+                else "A task is still running. Stop it and quit? Results gathered so far are kept."
+            )
+            accept = "Quit when done" if finishes else "Stop and quit"
+            if not confirm(self, "Quit ProxyHunter", text, accept=accept):
                 event.ignore()
                 return
             self._closing = True
             self.status_label.setText("Stopping the running task\u2026")
             self.jobs.cancel()
             QApplication.processEvents()
-            if not self.jobs.wait(15_000):
+            if finishes:
+                # Restore, backup and export are never abandoned halfway (their worker thread
+                # cannot be interrupted safely); keep the window painted while they finish.
+                while not self.jobs.wait(200):
+                    QApplication.processEvents()
+            elif not self.jobs.wait(15_000):
                 log.warning("ui.shutdown_timeout")
         self._closing = True
         self.refresh_timer.stop()

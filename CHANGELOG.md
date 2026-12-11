@@ -26,6 +26,9 @@ Release notes: [docs/releases/desktop-v0.2.0.md](docs/releases/desktop-v0.2.0.md
   and error classification with real SQLite failures (`tests/desktop/test_error_classification.py`).
 - `ProxyHunterDesktop.exe --check-data REPORT`: opens the existing user data like a normal start and
   reports integrity, counts and settings (used by the CI upgrade test).
+- CI installs into a folder with spaces and non-ASCII characters and checks that the installed app opens
+  data in a folder whose name contains `%20`, `#` and non-ASCII characters.
+- Release-readiness regression tests (`tests/desktop/test_release_hardening.py`, `tests/desktop/test_ui_release_hardening.py`).
 - CI upgrade test with a **real database written by the previous release's code**, verified after the
   upgrade by the upgraded application and independently with sqlite3 (same records, settings kept),
   and again after uninstalling.
@@ -68,6 +71,17 @@ Release notes: [docs/releases/desktop-v0.2.0.md](docs/releases/desktop-v0.2.0.md
   trailing spaces) or files managed by ProxyHunter are refused.
 - An import that stops early because of the parser's work limit is no longer described as hitting the
   200,000-configuration limit; collection failures no longer hide size-limit warnings.
+- A data folder whose name contains `%` plus two hex digits (for example `%20`) was decoded by the SQLite
+  URL, so the database was written to a different folder than backup, restore, recovery and diagnostics
+  used. The URL is now built with `URL.create`; a database left in the decoded folder is moved back at
+  start when the configured folder has none (`adopt_legacy_database`; nothing is overwritten).
+- Restores verify configurations by identity (a fingerprint digest) in addition to counts, both for the
+  staged copy and after the swap.
+- Backing up a damaged database reports that the database may be damaged instead of naming an internal
+  temporary file; the "cannot be opened" message also covers a missing or disconnected data folder.
+- Jobs report "cancelled" (or any outcome) only after their worker threads have stopped. Quitting while a
+  restore, backup or export runs waits for it instead of abandoning it after 15 s. Diagnostics shows a
+  busy cursor while it reads a large database.
 - A failed start (for example a damaged database) now releases the database file immediately.
 - The user guide no longer claims Windows 10 support that has not been tested.
 
