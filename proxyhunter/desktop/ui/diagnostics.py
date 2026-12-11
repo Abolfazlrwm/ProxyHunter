@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QFontDatabase, QGuiApplication
 from PySide6.QtWidgets import (
     QDialog,
@@ -75,7 +76,12 @@ class DiagnosticsDialog(QDialog):
         self.refresh()
 
     def refresh(self) -> None:
-        self.diagnostics = self._collect()
+        # The checks read the whole database (several seconds at the 200,000-configuration limit).
+        QGuiApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            self.diagnostics = self._collect()
+        finally:
+            QGuiApplication.restoreOverrideCursor()
         status = self.diagnostics.status
         kind = {"ok": "Success", "warning": "Notice", "error": "Danger"}[status]
         self.banner.setObjectName(kind)

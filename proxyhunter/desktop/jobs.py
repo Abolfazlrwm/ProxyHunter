@@ -89,6 +89,7 @@ class Job(QThread):
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
         self._loop = loop
+        emit: Callable[[], None]
         try:
             self._task = loop.create_task(self._main())
             if self._cancel_requested:
@@ -97,14 +98,15 @@ class Job(QThread):
         except (asyncio.CancelledError, BackupCancelled):
             self.outcome = "cancelled"
             log.info("job.cancelled title=%s", self.title)
-            self.cancelled.emit()
+            emit = self.cancelled.emit
         except Exception as exc:
             self.outcome = "failed"
             log.error("job.failed title=%s error=%s", self.title, describe_exception(exc), exc_info=exc)
-            self.failed.emit(user_message(exc))
+            message = user_message(exc)
+            emit = lambda: self.failed.emit(message)  # noqa: E731
         else:
             self.outcome = "succeeded"
-            self.succeeded.emit(result)
+            emit = lambda: self.succeeded.emit(result)  # noqa: E731
         finally:
             try:
                 pending = [task for task in asyncio.all_tasks(loop) if not task.done()]
@@ -113,11 +115,14 @@ class Job(QThread):
                 if pending:
                     loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
                 loop.run_until_complete(loop.shutdown_asyncgens())
+                # Waits for worker threads (asyncio.to_thread) that a cancellation cannot interrupt.
                 loop.run_until_complete(loop.shutdown_default_executor())
             finally:
                 asyncio.set_event_loop(None)
                 loop.close()
                 self._loop = None
+        # Reported only now: "cancelled" (or any outcome) must never appear while work still runs.
+        emit()
 
 
 class JobManager(QObject):
