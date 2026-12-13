@@ -30,7 +30,8 @@ import re
 import shutil
 import sqlite3
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NoReturn
@@ -116,10 +117,26 @@ _WINDOWS_DEVICES = re.compile(
 )
 
 
+def _legacy_temporaries(database_file: Path) -> tuple[Path, Path]:
+    # Published builds used these predictable names AND accepted them as backup destinations.
+    # Their contents therefore cannot be identified as disposable scratch space.
+    return _side(staged_path(database_file), ".tmp"), _side(journal_path(database_file), ".tmp")
+
+
+@contextmanager
+def _private_work_file(final_path: Path) -> Iterator[Path]:
+    """Same-volume scratch owned only by this operation; interrupted copies are never reused."""
+    with tempfile.TemporaryDirectory(
+        prefix=".proxyhunter-restore-work-", dir=final_path.parent, ignore_cleanup_errors=True
+    ) as directory:
+        yield Path(directory) / (final_path.name + ".tmp")
+
+
 def _managed_files(database_file: Path) -> set[Path]:
     """Files ProxyHunter itself manages next to the database (never valid backup targets)."""
     names = [database_file.name + suffix for suffix in ("", *SIDECARS, STAGED_SUFFIX, JOURNAL_SUFFIX)]
     names += [database_file.name + CLEAR_SUFFIX, database_file.name + SAFETY_SUFFIX]
+    names.extend(path.name for path in _legacy_temporaries(database_file))
     return {(database_file.parent / name).resolve() for name in names}
 
 
@@ -350,13 +367,13 @@ def create_backup(database_file: Path, destination: Path) -> BackupInfo:
 
 def _write_journal(database_file: Path, **fields: Any) -> None:
     path = journal_path(database_file)
-    temporary = path.with_name(path.name + ".tmp")
     payload = json.dumps({**fields, "updated_at": utcnow().isoformat()}, indent=2)
-    with temporary.open("w", encoding="utf-8") as handle:
-        handle.write(payload)
-        handle.flush()
-        os.fsync(handle.fileno())
-    os.replace(temporary, path)
+    with _private_work_file(path) as temporary:
+        with temporary.open("x", encoding="utf-8") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
 
 
 def _read_journal(database_file: Path) -> dict[str, Any] | None:
@@ -374,9 +391,7 @@ def _read_journal(database_file: Path) -> dict[str, Any] | None:
 
 
 def _remove_journal(database_file: Path) -> None:
-    journal = journal_path(database_file)
-    journal.unlink(missing_ok=True)
-    journal.with_name(journal.name + ".tmp").unlink(missing_ok=True)
+    journal_path(database_file).unlink(missing_ok=True)
 
 
 # ----------------------------------------------------------------------- renames
@@ -444,33 +459,29 @@ def stage_restore(
     staged = staged_path(database_file)
     if staged.exists():  # left by an earlier attempt that could not clean up; keep it, never overwrite
         _keep_aside(staged, "restore-unapplied")
-    temporary = staged.with_name(staged.name + ".tmp")
     try:
         database_file.parent.mkdir(parents=True, exist_ok=True)
-        _copy_database(backup_file, temporary)
-        try:
-            copied = inspect_database_file(temporary)
-        except BackupError as exc:
-            reason = str(exc).replace(temporary.name, "the copy")
-            raise BackupError(
-                f"{backup_file.name} could not be copied consistently ({reason}). Nothing was changed."
-            ) from None
-        if (copied.proxies, copied.schema_version, copied.last_run_at, copied.fingerprints_sha256) != (
-            info.proxies,
-            info.schema_version,
-            info.last_run_at,
-            info.fingerprints_sha256,
-        ):
-            raise BackupError(
-                f"{backup_file.name} could not be copied consistently ({info.proxies:,} configurations "
-                f"expected, {copied.proxies:,} copied). Nothing was changed."
-            )
-        os.replace(temporary, staged)
-    except BackupError:
-        _remove_copy(temporary)
-        raise
+        with _private_work_file(staged) as temporary:
+            _copy_database(backup_file, temporary)
+            try:
+                copied = inspect_database_file(temporary)
+            except BackupError as exc:
+                reason = str(exc).replace(temporary.name, "the copy")
+                raise BackupError(
+                    f"{backup_file.name} could not be copied consistently ({reason}). Nothing was changed."
+                ) from None
+            if (copied.proxies, copied.schema_version, copied.last_run_at, copied.fingerprints_sha256) != (
+                info.proxies,
+                info.schema_version,
+                info.last_run_at,
+                info.fingerprints_sha256,
+            ):
+                raise BackupError(
+                    f"{backup_file.name} could not be copied consistently ({info.proxies:,} configurations "
+                    f"expected, {copied.proxies:,} copied). Nothing was changed."
+                )
+            os.replace(temporary, staged)
     except (sqlite3.Error, OSError) as exc:
-        _remove_copy(temporary)
         raise BackupError(
             f"The restore was not started. {_write_message(exc, 'the ProxyHunter data folder')} "
             "Nothing was changed."
@@ -607,11 +618,12 @@ def recover_interrupted_restore(database_file: Path) -> RestoreRecovery | None:
     """
     staged = staged_path(database_file)
     safety = safety_path(database_file)
-    temporary = staged.with_name(staged.name + ".tmp")
-    if temporary.exists():  # an interrupted staging copy; never used, the chosen backup is untouched
-        _remove_copy(temporary)
     journal = _read_journal(database_file)
     if journal is None:
+        if not database_file.exists() and any(path.exists() for path in _legacy_temporaries(database_file)):
+            return _unresolved(
+                database_file, "the live database is missing and a legacy temporary file exists"
+            )
         if not staged.exists():
             return None
         # The journal is written before the first rename: without it the swap never started.
@@ -729,11 +741,12 @@ def _unresolved_kept_live(database_file: Path) -> RestoreRecovery:
 
 
 def acknowledge_unresolved_restore(database_file: Path) -> Path | None:
-    """The user chose to start with an empty database: keep the journal aside, delete nothing."""
-    journal = journal_path(database_file)
-    if not journal.exists():
-        return None
-    return _keep_aside(journal, "unresolved")
+    """The user explicitly chose to start empty: keep ambiguous files aside, delete nothing."""
+    candidates = [journal_path(database_file)]
+    if not database_file.exists():
+        candidates.extend(_legacy_temporaries(database_file))
+    kept = [_keep_aside(path, "unresolved") for path in candidates if path.exists()]
+    return kept[0] if kept else None
 
 
 def restore_artifacts(database_file: Path) -> list[Path]:

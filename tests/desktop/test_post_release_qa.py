@@ -141,3 +141,54 @@ def test_export_uses_one_ordered_snapshot_when_a_record_changes(imported: Deskto
         (row.id, row.host, row.source_names) for row in expected
     ]
     assert imported.repository.get(first.fingerprint).host == "changed.example.net"
+
+
+@pytest.mark.parametrize("suffix", [".restore-staged.tmp", ".restore-journal.json.tmp"])
+def test_keep_an_existing_backup_with_a_legacy_scratch_name(
+    imported: DesktopService, tmp_path: Path, suffix: str
+) -> None:
+    # 0.2.0 allowed a backup to be saved under these names. It is not our scratch file.
+    live = imported.database_path
+    candidate = imported.backup_database(tmp_path / "original.db").path
+    ambiguous = live.with_name(live.name + suffix)
+    candidate.replace(ambiguous)
+    original_bytes = ambiguous.read_bytes()
+    paths, prefs, sources = imported.paths, imported.preferences, imported.sources_file
+    imported.close()
+    reopened = DesktopService(paths, prefs, sources_file=sources)
+    try:
+        assert ambiguous.read_bytes() == original_bytes
+        other = reopened.backup_database(tmp_path / "another.db").path
+        reopened.restore_database(other)
+        assert ambiguous.read_bytes() == original_bytes
+        with pytest.raises(BackupError, match="managed"):
+            reopened.backup_database(ambiguous)
+    finally:
+        reopened.close()
+
+
+def test_missing_live_and_only_legacy_temp_requires_an_explicit_recovery_decision(
+    imported: DesktopService, tmp_path: Path
+) -> None:
+    from proxyhunter.desktop.backup import RestoreUnresolvedError, acknowledge_unresolved_restore
+
+    live = imported.database_path
+    saved = imported.backup_database(tmp_path / "snapshot.db").path
+    ambiguous = live.with_name(live.name + ".restore-staged.tmp")
+    saved.replace(ambiguous)
+    contents = ambiguous.read_bytes()
+    imported.close()
+    live.unlink()  # lost live file; leave just the ambiguously named copy in this fixture
+    for _ in range(2):
+        with pytest.raises(RestoreUnresolvedError):
+            DesktopService(imported.paths, imported.preferences, sources_file=imported.sources_file)
+        assert not live.exists() and ambiguous.read_bytes() == contents
+    kept = acknowledge_unresolved_restore(live)
+    assert kept and kept.read_bytes() == contents
+    again = DesktopService(imported.paths, imported.preferences, sources_file=imported.sources_file)
+    try:
+        assert again.restore_recovery is None and again.dashboard().total == 0
+        info, _safety = again.restore_database(kept)
+        assert info.proxies == 9 and again.dashboard().total == 9
+    finally:
+        again.close()
