@@ -188,7 +188,9 @@ def test_check_data_reports_an_existing_database_and_creates_nothing(
     assert "trojan" not in report.read_text(encoding="utf-8")  # no share links in the report
     empty_home = tmp_path / "no-data-yet"
     monkeypatch.setenv("PROXYHUNTER_DESKTOP_HOME", str(empty_home))
-    assert run_data_check(report) == 1
+    empty_report = tmp_path / "empty-check.json"
+    assert run_data_check(empty_report) == 1
+    assert json.loads(empty_report.read_text(encoding="utf-8"))["database"]["exists"] is False
     assert not (empty_home / "data" / "proxyhunter.db").exists()  # nothing was created
 
 

@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from proxyhunter.desktop.diagnostics import Diagnostics, render_report, summary_line
+from proxyhunter.desktop.diagnostics import Diagnostics, render_report, summary_line, write_new_report
 from proxyhunter.desktop.ui.widgets import notice
 
 
@@ -41,8 +41,7 @@ class DiagnosticsDialog(QDialog):
         title.setObjectName("PageTitle")
         subtitle = QLabel(
             "Health checks of this installation. The report contains no share links, credentials or "
-            "authorized endpoints, and your home folder is shown as ~, so it is safe to attach to a "
-            "bug report."
+            "authorized endpoints. Review folder names and source details before sharing it."
         )
         subtitle.setObjectName("PageSubtitle")
         subtitle.setWordWrap(True)
@@ -102,13 +101,23 @@ class DiagnosticsDialog(QDialog):
         if path is None:
             path, _filter = QFileDialog.getSaveFileName(
                 self,
-                "Save diagnostics report",
+                "Save diagnostics to a new text file",
                 str(self._default_folder / "proxyhunter-diagnostics.txt"),
                 "Text files (*.txt)",
             )
         if not path:
             return None
         target = Path(path)
-        target.write_text(self.text + "\n", encoding="utf-8")
+        try:
+            write_new_report(target, self.text + "\n", ".txt")
+        except (OSError, ValueError) as exc:
+            reason = (
+                "The file already exists. Choose a new name."
+                if isinstance(exc, FileExistsError)
+                else "Choose a new .txt file in a writable folder with enough space."
+            )
+            self.banner.setText(f"Report not saved. {reason}")
+            self.save_button.setText("Save report…")
+            return None
         self.save_button.setText("Saved")
         return target

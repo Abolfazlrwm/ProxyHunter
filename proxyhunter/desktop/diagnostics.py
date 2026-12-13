@@ -204,9 +204,10 @@ def collect_diagnostics(
             else (f"authorized scope: {len(scope.networks)} address range(s), {len(scope.domains)} domain(s)")
         )
         validation.add("Active testing", mode, "ok")
-        validation.add("Test URL host", scope.test_url.split("/")[2])
-    except Exception as exc:
-        validation.add("Active testing", f"disabled - {redact(str(exc))[:160]}", "info")
+        validation.add("Test URL", "configured (address omitted)")
+    except Exception:
+        # ScopeError may quote the offending entry. Never copy raw settings into a support report.
+        validation.add("Active testing", "disabled - review authorization settings in Settings", "info")
     validation.add(
         "TLS certificate verification",
         "relaxed for share links with allowInsecure" if prefs.honor_allow_insecure else "always on",
@@ -234,6 +235,19 @@ def _sanitize(text: str) -> str:
     home = str(Path.home())
     value = text.replace(home, "~") if home and home != os.sep else text
     return redact(value)
+
+
+def write_new_report(path: Path, content: str, suffix: str) -> None:
+    """Never truncate an existing file or follow a link to one when writing a support report."""
+    if (
+        path.suffix.lower() != suffix
+        or path.name.lower() == "preferences.json"
+        or path.name.lower().endswith(".restore-journal.json")
+    ):
+        raise ValueError(f"Choose a new {suffix} report file, not an application data file.")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("x", encoding="utf-8") as stream:
+        stream.write(content)
 
 
 def render_report(diagnostics: Diagnostics) -> str:
