@@ -2,6 +2,9 @@ name: Feature request
 description: Suggest an improvement or a new capability.
 labels: [enhancement]
 body:
+  - type: markdown
+    attributes:
+      value: Do not include share links, passwords, tokens, private keys, databases or sensitive configuration files. Describe the use case with a synthetic example.
   - type: textarea
     id: problem
     attributes:

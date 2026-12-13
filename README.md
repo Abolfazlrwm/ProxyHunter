@@ -322,7 +322,7 @@ no telemetry and no uploads.
 | **Validation** | Only end-to-end evidence counts as *Verified*. Fail-closed authorized scope, plus a free **local lab mode** for your own servers |
 | **Export** | Credential-free JSON, CSV and TXT metadata; share links and subscriptions only with explicit consent. Every file is re-read and verified |
 | **Backup and recovery** | Verified one-file backups, validated restores with a safety copy and automatic rollback, recovery from a damaged database, a backup before "Delete all" |
-| **Diagnostics** | Health checks (database integrity, storage, sources, logs) with a sanitized report you can attach to a bug report |
+| **Diagnostics** | Health checks (database integrity, storage, sources, logs) with a report to [review before sharing](docs/desktop.md#diagnostics) |
 | **Quality of life** | Light and dark themes, menus and shortcuts (F1, F5, Ctrl+F, Ctrl+1 to Ctrl+7, Ctrl+Shift+D), toasts, welcome screen, source health on the dashboard, multi-select export, single-instance activation |
 
 <p align="center">
@@ -334,7 +334,7 @@ no telemetry and no uploads.
 sources (three Telegram sources were unreachable from the build machine's network). The three *verified* entries are local SOCKS5 test servers checked with the local lab mode.</sub>
 
 **Get it:**
-[Releases](https://github.com/Abolfazlrwm/ProxyHunter/releases?q=desktop&expanded=true) (installer or portable zip,
+[Desktop 0.2.0 pre-release](https://github.com/Abolfazlrwm/ProxyHunter/releases/tag/desktop-v0.2.0) (installer or portable zip,
 with SHA-256 checksums and signed build provenance) ·
 [User guide](docs/desktop.md) ·
 [راهنمای فارسی](docs/fa/desktop.md) ·

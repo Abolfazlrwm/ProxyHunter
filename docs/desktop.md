@@ -29,7 +29,7 @@ Windows 10, please report the result in an issue.
 
 ### Portable build (zip)
 
-1. Download `ProxyHunterDesktop-<version>-win64-portable.zip`.
+1. Open the [Desktop 0.2.0 pre-release](https://github.com/Abolfazlrwm/ProxyHunter/releases/tag/desktop-v0.2.0) and download the portable ZIP and checksum file from the same release. The repository's **Latest** badge is for the stable core, not the desktop app.
 2. Verify its checksum against `SHA256SUMS-desktop.txt` (optional but recommended):
    ```powershell
    Get-FileHash .\ProxyHunterDesktop-<version>-win64-portable.zip -Algorithm SHA256
@@ -47,7 +47,10 @@ keeps that folder. Delete it manually if you want to remove all data.
 
 The CI desktop job builds `ProxyHunterDesktop-<version>-win64-setup.exe` with Inno Setup. It installs
 per user, so administrator rights are not required, and creates a Start menu entry.
-Uninstalling keeps your data folder.
+Uninstalling keeps your data folder. The portable build uses that same per-user data by default;
+extracting it to another drive does not move your database. Back up first. Downgrading a live
+database is not tested: if you must try an older version, use a separate data home with a copy
+made by that version. Do not point it at your only database.
 
 ### SmartScreen
 
@@ -250,6 +253,11 @@ Settings are saved to `preferences.json` and persist across restarts. They cover
 | App closed or crashed during a task | The task is marked *interrupted* at the next start. Results stored before that point are kept |
 | Older database from a previous version | Upgraded automatically on first start. A copy of the old file is kept as `proxyhunter.db.schema-vN.bak` |
 
+> **On the published 0.2.0 build, keep named backups outside the live data folder.** Do not use
+> the staging or journal temporary filenames for user backups. If an older backup has such a
+> name, close the app and copy the **whole data folder** to a separate location before restarting
+> or restoring. The maintenance branch preserves these files; that fix is not in the downloads.
+>
 > **Backups contain the full database, including share links with their UUIDs, passwords or
 > secrets.** Store backup files privately, as you would a share-link export.
 
@@ -268,9 +276,18 @@ now…** for backups you want to keep.
 - the validation mode, shown as counts only;
 - log and settings files, plus backup and recovery files present.
 
-**Copy report** and **Save report…** produce plain text that is safe to attach to a bug report. It
-contains no share links, credentials, authorized endpoints or test URL paths, and your home folder is
-shown as `~`.
+**Sharing a report is optional.** On the published **0.2.0** build, remove the *Test URL host*
+and any invalid authorization entry quoted under *Active testing*. Review custom folder names,
+source names and errors too. The maintenance branch omits the test host and invalid scope text;
+that fix is **not** in the downloadable release. Save to a **new** text file, never your database,
+settings or an existing backup. For `--self-test` and `--check-data`, choose a **new `.json` file**.
+
+For a [beta report](https://github.com/Abolfazlrwm/ProxyHunter/issues/new/choose), include the
+Desktop version, Windows build (`winver`), installer or portable, steps and expected vs actual
+result. For slow operations, include the approximate row count, elapsed time and display scaling;
+for upgrades include the previous version. A few reviewed lines are enough. **Never attach the
+database, a backup, preferences, subscriptions, share links, passwords, private keys or tokens.**
+If the Desktop issue form is not visible, use the general bug form; forms are served from `main`.
 
 ## Where data is stored
 
@@ -316,7 +333,7 @@ Environment variables and `.env` files used by the CLI do **not** affect the des
 |---------|----------|
 | "Windows protected your PC" | The build is unsigned. Verify the checksum, then select **More info**, followed by **Run anyway** |
 | "ProxyHunter Desktop is already running" | Normally a second launch just brings the open window to the front. This message appears only if the open window does not respond. After a crash, the stale lock clears automatically on the next start |
-| Something else is wrong | Open **Help → Diagnostics…**, select **Save report…**, and attach the file to a [bug report](https://github.com/Abolfazlrwm/ProxyHunter/issues/new/choose) |
+| Something else is wrong | Describe the problem in a [bug report](https://github.com/Abolfazlrwm/ProxyHunter/issues/new/choose); if sharing a diagnostics excerpt, [review it first](#diagnostics) |
 | Startup takes a few seconds | The splash screen stays up while the core libraries load. The first start after an install is the slowest |
 | Validation button is disabled | Read the red banner on the Validation page. A scope, an HTTPS test URL and the confirmation are required, and at least one stored configuration must be inside the scope |
 | Every source fails | Check your internet connection, or a proxy or firewall that blocks `raw.githubusercontent.com`. A source that keeps failing is paused automatically, with an exponential cooldown |
@@ -328,15 +345,24 @@ Environment variables and `.env` files used by the CLI do **not** affect the des
 | "Import stopped early … a safety limit on parsing work" | The file contains so many invalid, unsupported or repeated lines that ProxyHunter stopped reading it before the 200,000 limit. Remove the invalid lines or split the file |
 | "The backup was not created. The drive that holds the backup folder (…) is full" | The *backup destination* is full, not your data folder. Choose another location or free space there |
 | "A network error occurred" | A download failed (connection, DNS or timeout). Your database is not affected
-| Other database errors | Close the app, then rename `data\proxyhunter.db` to start fresh. Logs are in `%LOCALAPPDATA%\ProxyHunter Desktop\logs` |
+| Other database errors | Close the app and keep the data folder intact, including any SQLite side files. Check disk space and permissions. Use **Settings → Restore from backup…** with a known-good backup rather than moving individual files |
 | "The local database could not be opened" | The database file is damaged, for example after a power loss. Choose **Move aside and start fresh**: the file is renamed to `proxyhunter.db.corrupt-<date>` and kept, and an empty database is created. Choose **Cancel** to change nothing |
-| Deleted all configurations by mistake | **Delete all stored configurations** keeps the previous database as `data\proxyhunter.db.before-clear.bak`. Close the app and rename the backup to `proxyhunter.db` to restore it. Only the most recent backup is kept |
+| Deleted all configurations by mistake | **Delete all stored configurations** keeps the previous database as `data\proxyhunter.db.before-clear.bak`. Use **Settings → Restore from backup…** and select the before-clear copy. Do not rename the live file or delete side files. Only the most recent before-clear backup is kept |
 | "Every enabled source is paused" | Sources that fail repeatedly are paused, with the pause doubling each time (6 h up to 48 h). The Collect page shows the last error for each source. Check your connection or enable other sources |
 | "Task(s) from the previous session did not finish" | The app was closed forcibly or crashed during a task. The task is marked *interrupted* in Recent activity, and results stored before that point are kept |
 | Verify an installation | Run `ProxyHunterDesktop.exe --self-test report.json`. This runs offline, and exit code 0 means all checks passed |
-| Check your existing data | Run `ProxyHunterDesktop.exe --check-data report.json`. It opens your database as a normal start does, runs the integrity check and writes counts and settings (no share links) to the report. Nothing is created when there is no database |
+| Check your existing data | Close the running app, then run `ProxyHunterDesktop.exe --check-data report.json` with a new output filename. It opens your database as a normal start does, runs the integrity check and writes counts and settings (no share links) to the report. Nothing is created when there is no database |
 
 ## Known limitations
+
+- **Desktop 0.2.0 export limit:** if more than 200,000 rows match, the published build may report
+  success for just the first 200,000. Compare the matching count on the Proxies page with the
+  export result; narrow the filter or export selected rows. The maintenance branch refuses
+  oversized selections before writing a file.
+- **Before clearing data on 0.2.0**, make a separate verified backup and close other programs
+  using the database. Do not clear data if the drive is missing or there is an I/O error.
+- The interface is in English. The Persian guide is translated; Persian UI and complete RTL
+  keyboard/screen-reader behavior have **not** been implemented or certified.
 
 - **Windows only for now, and Windows 10 is not yet verified.** Builds are tested on Windows 11 and Windows Server 2025.
   The code uses Qt, so Linux and macOS packages are possible, but they are not built or tested.
