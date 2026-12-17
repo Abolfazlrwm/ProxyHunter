@@ -3,7 +3,7 @@
 # The application runs from /app via `python main.py`, so only the pinned
 # requirements are installed (no build tooling is fetched at build time).
 
-FROM python:3.13-slim AS runtime
+FROM python:3.15-slim AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
