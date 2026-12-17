@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=77", "wheel"]
+requires = ["setuptools>=84.2.1", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -42,7 +42,7 @@ classifiers = [
 dependencies = [
     "aiohttp>=3.11,<4",
     "cryptography>=44",
-    "fastapi>=0.115,<1",
+    "fastapi>=0.168.0,<1",
     "pydantic>=2.9,<3",
     "python-dotenv>=1.0,<2",
     "PyYAML>=6.0.2,<7",
@@ -57,10 +57,10 @@ dev = [
     "pytest>=8.3",
     "pytest-asyncio>=0.24",
     "pytest-cov>=6.0",
-    "ruff>=0.8",
+    "ruff>=0.17.7",
     "types-PyYAML>=6.0",
 ]
-postgres = ["psycopg[binary]>=3.2"]
+postgres = ["psycopg[binary]>=3.3.10"]
 
 [project.scripts]
 proxyhunter = "proxyhunter.cli:main"
