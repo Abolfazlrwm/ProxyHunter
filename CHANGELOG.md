@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- The scheduled *Update proxies* run is opt-in: it is skipped until the repository variable
+  `PROXYHUNTER_SCHEDULED_UPDATES` is `enabled`, instead of failing its authorization preflight every
+  six hours. The variable grants no permission; both authorization secrets are still required on every
+  run, scheduled or manual.
+
 ## [1.0.1] - 2026-12-09
 
 ### Security

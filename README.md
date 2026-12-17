@@ -403,7 +403,7 @@ sources:
 | Workflow | Trigger | What it does |
 | --- | --- | --- |
 | [CI](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/ci.yml) | push / pull request | Ruff lint + format check, mypy, actionlint, `pip-audit` on both lock files, pytest on Linux (3.12, 3.13) and Windows (3.13) with JUnit/coverage reports, Xray-core interoperability tests |
-| [Update proxies](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/update-proxies.yml) | every 6 hours, manual | collect → validate/test → deduplicate/score → publish → statistics → commit `results/` when changed |
+| [Update proxies](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/update-proxies.yml) | every 6 hours once [authorized and enabled](docs/hosted-authorization.md), manual | collect → validate/test → deduplicate/score → publish → statistics → commit `results/` when changed |
 | [Docker](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/docker.yml) | Docker-related changes, tags, manual | build, CLI smoke tests, hardened container start, health check, API probes; optional GHCR publish |
 | [Pages](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/pages.yml) | after each update, dashboard changes, manual | deploys the dashboard and public results to <https://abolfazlrwm.github.io/ProxyHunter/> |
 
@@ -422,6 +422,9 @@ Configuration (*Settings → Secrets and variables → Actions*):
 
 | Name | Kind | Purpose |
 | --- | --- | --- |
+| `PROXYHUNTER_AUTHORIZED_ENDPOINTS` | secret | **required**: JSON list of public IPs you are authorized to test ([details](docs/hosted-authorization.md)) |
+| `PROXYHUNTER_AUTHORIZED_TEST_URL` | secret | **required**: HTTPS control endpoint you own or may use |
+| `PROXYHUNTER_SCHEDULED_UPDATES` | variable | `enabled` turns on the 6-hourly run; grants no permission by itself |
 | `PROXYHUNTER_DATABASE_URL` | secret | optional external database (default: SQLite persisted with `actions/cache`) |
 | `PROXYHUNTER_PRIVATE_SOURCES` | secret | optional YAML list of private sources (`private: true` by default), never committed; while it is set the SQLite database is not cached, so use `PROXYHUNTER_DATABASE_URL` to keep history |
 | `PROXYHUNTER_TEST_LIMIT` | variable | configurations tested per run (default 3000) |
