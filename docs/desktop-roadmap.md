@@ -33,7 +33,7 @@ move into a release only after they are implemented, tested and documented.
 - [x] The default export folder follows the real Documents folder (OneDrive redirection)
 - [x] Higher-contrast dashboard header, plus tooltips for navigation, filters and actions
 
-## 0.2.0: dependable everyday use (prepared)
+## 0.2.0: dependable everyday use (published pre-release)
 
 - [x] Back up and restore the database (validated, atomic, with a safety copy and automatic rollback)
 - [x] Diagnostics with a sanitized, shareable report
@@ -45,14 +45,10 @@ move into a release only after they are implemented, tested and documented.
 - [x] Large imports (up to 200,000 configurations) are stored completely, and any size-limit cut is reported
 - [x] Clear messages for a full disk, a locked or read-only database; safer restores (the live database is refused, an interrupted restore is finished or rolled back at the next start)
 
-## 0.3.0: everyday usability (planned)
+## 0.3.0: reliability and everyday usability (planned)
 
-- [ ] Custom public source URLs in the UI, validated against the source allowlist
-- [ ] Optional scheduled collection while the app is open
-- [ ] Column chooser and saved filters
-- [ ] QR code for a selected share link (local only)
-- [ ] Copy as Clash or sing-box snippet
-- [ ] In-app update notice from the GitHub releases feed (opt-in, privacy-preserving)
+See the [ranked 0.3.0 roadmap and measured baseline](releases/desktop-v0.3.0-roadmap.md).
+Scheduled collection, update checks and new ways to share credentials are deferred, not commitments.
 
 ## 0.4.0: insight (planned)
 

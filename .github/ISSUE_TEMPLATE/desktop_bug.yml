@@ -5,13 +5,23 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting! **Do not paste share links, UUIDs, passwords or secrets** - redact them.
+        Thanks for reporting! **Do not submit databases, backups, settings, share links, passwords, private keys, tokens or authorization entries.** Use synthetic examples. Review screenshots as well as text.
         Security vulnerabilities must be reported privately (see SECURITY.md).
+  - type: dropdown
+    id: category
+    attributes:
+      label: Where did the problem occur?
+      options:
+        - First installation or portable launch
+        - Upgrade or uninstall
+        - Performance or responsiveness
+        - Import, export, backup or restore
+        - Other
   - type: textarea
     id: what-happened
     attributes:
       label: What happened?
-      description: Describe the problem and what you expected instead. Screenshots help.
+      description: For upgrades include the previous version. For slowness include approximate item count, elapsed time and display scaling. No configuration files are needed.
     validations:
       required: true
   - type: textarea
@@ -28,7 +38,7 @@ body:
     id: version
     attributes:
       label: Desktop version
-      description: Shown on the About page (e.g. 0.1.1).
+      description: Shown on the About page (e.g. 0.2.0).
     validations:
       required: true
   - type: dropdown
@@ -52,13 +62,13 @@ body:
     id: diagnostics
     attributes:
       label: Diagnostics report (optional, version 0.2.0 and later)
-      description: Help -> Diagnostics... -> Copy report. The report is sanitized (no share links, credentials or endpoints).
+      description: Review a short excerpt first. In 0.2.0 remove the test URL host, invalid scope entries and any private folder or source names. The report is optional.
       render: text
   - type: textarea
     id: selftest
     attributes:
       label: Self-test result (optional)
-      description: Run `ProxyHunterDesktop.exe --self-test report.json` and paste the report. It contains no personal data.
+      description: Use a new JSON filename. Share the exit code and the names of failing checks, not unreviewed output.
       render: json
   - type: textarea
     id: logs

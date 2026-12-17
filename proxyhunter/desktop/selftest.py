@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from proxyhunter.desktop import __version__
+from proxyhunter.desktop.diagnostics import write_new_report
 
 SAMPLE_COUNT = 6
 COUNT_QUERIES = {  # fixed statements, no user input
@@ -28,6 +29,15 @@ COUNT_QUERIES = {  # fixed statements, no user input
     "sources": "SELECT count(*) FROM sources",
     "runs": "SELECT count(*) FROM runs",
 }
+
+
+def _finish_report(path: Path, report: dict[str, Any], ok: bool) -> int:
+    try:
+        write_new_report(path, json.dumps(report, indent=2, default=str) + "\n", ".json")
+    except (OSError, ValueError):
+        print("Report not saved. Choose a new .json file in a writable folder.", file=sys.stderr)
+        return 1
+    return 0 if ok else 1
 
 
 def _sample_lines() -> list[str]:
@@ -54,7 +64,7 @@ def run_self_test(report_path: Path) -> int:
         try:
             detail = function()
         except Exception as exc:
-            checks.append({"name": name, "ok": False, "detail": f"{type(exc).__name__}: {exc}"[:300]})
+            checks.append({"name": name, "ok": False, "detail": type(exc).__name__})
             return None
         checks.append({"name": name, "ok": True, "detail": detail})
         return detail
@@ -74,9 +84,7 @@ def run_self_test(report_path: Path) -> int:
         "duration_s": round(time.monotonic() - started, 2),
         "checks": checks,
     }
-    report_path.parent.mkdir(parents=True, exist_ok=True)
-    report_path.write_text(json.dumps(report, indent=2, default=str) + "\n", encoding="utf-8")
-    return 0 if ok else 1
+    return _finish_report(report_path, report, ok)
 
 
 def _run_checks(home: Path, check: Callable[[str, Callable[[], Any]], Any]) -> None:
@@ -243,8 +251,7 @@ def run_data_check(report_path: Path) -> int:
             finally:
                 service.close()
         except (Exception, sqlite3.Error) as exc:
-            report["database"]["error"] = f"{type(exc).__name__}: {exc}"[:300]
+            # SQL errors can include bound values; the support report needs the class, not the SQL.
+            report["database"]["error"] = type(exc).__name__
     report["ok"] = ok
-    report_path.parent.mkdir(parents=True, exist_ok=True)
-    report_path.write_text(json.dumps(report, indent=2, default=str) + "\n", encoding="utf-8")
-    return 0 if ok else 1
+    return _finish_report(report_path, report, ok)

@@ -98,17 +98,12 @@ must stop at the `tls` level.
 
 ## What gets published
 
-`publishing.min_validation_level` decides which checks count as *working* for the published lists,
-the subscription and the API:
-
-* `tls` (default) - REALITY, gRPC, XHTTP and Vision configurations are published with
-  `validation_level: "tls"` in `working-configs.json`; checks that only opened a TCP connection are
-  not.
-* `protocol` (or `require_protocol_verification: true`) - end-to-end verified configurations only.
-* `tcp` - the 2.0.0-rc.2 behaviour.
-
-Configurations below the minimum stay in `all-configs.txt`. Of the 1 043 configurations the rc.2
-dry run published as working, the current checks can verify 791 end to end, 219 up to TLS and 33
-only with a TCP connect.
+Working lists, protocol files and subscriptions require a recent successful **`protocol`** check
+and the publication policy's source and expiry checks. A successful TLS or TCP check alone cannot
+place a configuration in `working-configs.json`. `publishing.min_validation_level` (default `tls`)
+controls which **partial** successes appear in credential-free `reachability.json`; setting it
+to `protocol` excludes all partial successes. `all-configs.txt` is a separate inventory.
+Desktop exports are local selections, not those published lists: *All* and *Selected rows*
+may include untested entries. Export verification checks the file, not proxy connectivity.
 
 Hosted runs use a narrower profile than controlled local interoperability tests: MTProto data-center probes and throughput tests are disabled. Generic SOCKS5 is not marked Telegram-verified. Public aggregate `working` requires the protocol level; `reachable` counts successful partial checks. Historical run-success ratios describe checks of their recorded depth, not anonymity or end-to-end certification.

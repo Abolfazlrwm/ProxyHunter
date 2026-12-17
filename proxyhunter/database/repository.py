@@ -967,6 +967,31 @@ class ProxyRepository:
             items = self._load_views(session, stmt)
         return items, int(total)
 
+    def bounded_selection(self, query: ProxyQuery, limit: int) -> list[ProxyView] | None:
+        """Sorted, complete selection for export. None means too large; no full records were loaded.
+
+        Sort narrow IDs once, not every page of full rows. Read identities, fields and source
+        associations from one snapshot even if another connection commits during the export.
+        """
+        with self.db.session() as session:
+            if self.db.engine.dialect.name == "sqlite":
+                connection = session.connection()
+                # sqlite3's legacy transaction control doesn't start a transaction on SELECT.
+                if not connection.connection.driver_connection.in_transaction:  # type: ignore[union-attr]
+                    connection.exec_driver_sql("BEGIN")
+            else:  # PostgreSQL
+                session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+            stmt = self._apply_sort(self._apply_filters(select(ProxyRecord.id), query), query)
+            ids = session.scalars(stmt.limit(limit + 1)).all()
+            if len(ids) > limit:
+                return None
+            views: list[ProxyView] = []
+            for batch in chunked(ids, 5000):
+                rows = self._load_views(session, select(ProxyRecord).where(ProxyRecord.id.in_(batch)))
+                by_id = {row.id: row for row in rows}
+                views.extend(by_id[row_id] for row_id in batch)
+            return views
+
     def list_proxies(
         self, statuses: Sequence[ProxyStatus], *, protocols: Sequence[Protocol] | None = None
     ) -> list[ProxyView]:

@@ -45,6 +45,7 @@ from proxyhunter.database.engine import Database
 from proxyhunter.database.models import RunRecord
 from proxyhunter.database.repository import ProxyQuery, ProxyView, TestCandidate
 from proxyhunter.desktop.backup import (
+    SIDECARS,
     BackupCancelled,
     BackupError,
     BackupInfo,
@@ -62,6 +63,7 @@ from proxyhunter.desktop.backup import (
 from proxyhunter.desktop.exporter import (
     MAX_EXPORT_ITEMS,
     Exporter,
+    ExportError,
     ExportFormat,
     ExportResult,
 )
@@ -539,24 +541,23 @@ class DesktopService:
             )
             return int(getattr(result, "rowcount", 0) or 0)
 
-    def clear_data(self) -> Path | None:
-        """Start with an empty database. The previous one is kept as ``proxyhunter.db.before-clear.bak``.
-
-        Returns the backup path (``None`` when there was no database file).
-        """
+    def clear_data(self) -> Path:
+        """Start fresh only after the previous database can be kept as a standalone file."""
         database_file = self.database_path
-        with contextlib.suppress(Exception), self.database.engine.connect() as connection:
-            connection.exec_driver_sql("PRAGMA wal_checkpoint(TRUNCATE)")  # fold the WAL into the file
+        if not database_file.is_file():
+            raise StorageError("The database file is missing. Reconnect its drive and try again.")
+        with self.database.engine.connect() as connection:
+            busy = connection.exec_driver_sql("PRAGMA wal_checkpoint(TRUNCATE)").one()[0]
+        if busy:
+            raise BackupError("The database is busy. Close any other database readers before clearing it.")
         self.database.dispose()
         backup = database_file.with_name(database_file.name + ".before-clear.bak")
-        kept: Path | None = None
-        if database_file.exists():
-            os.replace(database_file, backup)
-            kept = backup
-        for suffix in ("-wal", "-shm", "-journal"):
-            Path(str(database_file) + suffix).unlink(missing_ok=True)
+        # Never unlink a WAL / hot journal or pair a fresh backup with an older backup's sidecars.
+        if any(Path(str(path) + suffix).exists() for path in (database_file, backup) for suffix in SIDECARS):
+            raise BackupError("Database side files are still in use. Close other readers and try again.")
+        os.replace(database_file, backup)
         self._open_database()
-        return kept
+        return backup
 
     # ------------------------------------------------------------------- reads
 
@@ -613,26 +614,13 @@ class DesktopService:
         return list(views), int(total)
 
     def select_all(self, proxy_filter: ProxyFilter, limit: int = MAX_EXPORT_ITEMS) -> list[ProxyView]:
-        """Every configuration matching ``proxy_filter`` (paged reads, capped at ``limit``)."""
-        page = 5000
-        views: list[ProxyView] = []
-        offset = 0
-        while len(views) < limit:
-            batch_filter = ProxyFilter(
-                search=proxy_filter.search,
-                protocol=proxy_filter.protocol,
-                status=proxy_filter.status,
-                min_score=proxy_filter.min_score,
-                sort=proxy_filter.sort,
-                descending=proxy_filter.descending,
-                offset=offset,
-                limit=min(page, limit - len(views)),
+        """Every matching configuration, or a refusal if the whole selection cannot be exported."""
+        views: list[ProxyView] | None = self.repository.bounded_selection(proxy_filter.to_query(), limit)
+        if views is None:
+            raise ExportError(
+                f"More than {limit:,} configurations match. Narrow the filter or export selected rows "
+                "instead. Nothing was written."
             )
-            batch, _total = self.query(batch_filter)
-            views.extend(batch)
-            if len(batch) < batch_filter.limit:
-                break
-            offset += len(batch)
         return views
 
     def last_validation(self) -> dict[str, Any] | None:

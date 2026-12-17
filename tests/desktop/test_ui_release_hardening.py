@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -91,3 +92,21 @@ def test_diagnostics_show_a_busy_cursor_while_collecting(qtbot: Any, imported: D
     qtbot.addWidget(dialog)
     assert cursors == [Qt.CursorShape.WaitCursor]
     assert QGuiApplication.overrideCursor() is None  # restored afterwards
+
+
+def test_diagnostics_save_refuses_existing_files(
+    imported: DesktopService, tmp_path: Path, qtbot: Any
+) -> None:
+    from proxyhunter.desktop.diagnostics import collect_diagnostics
+    from proxyhunter.desktop.ui.diagnostics import DiagnosticsDialog
+
+    target = tmp_path / "important.txt"
+    target.write_text("keep me", encoding="utf-8")
+    dialog = DiagnosticsDialog(
+        lambda: collect_diagnostics(imported, logs_dir=imported.paths.logs_dir), lambda: None, tmp_path
+    )
+    qtbot.addWidget(dialog)
+    assert dialog.save(str(target)) is None
+    assert target.read_text(encoding="utf-8") == "keep me"
+    assert "already exists" in dialog.banner.text()
+    assert dialog.save(str(tmp_path / "new.txt")) is not None
