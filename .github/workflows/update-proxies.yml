@@ -35,6 +35,11 @@ concurrency:
 jobs:
   pipeline:
     name: Collect, test and publish
+    # Scheduled runs are opt-in: they are skipped until the owner has configured the
+    # authorization secrets (docs/hosted-authorization.md) and set the repository variable
+    # PROXYHUNTER_SCHEDULED_UPDATES to "enabled". The variable grants no permission: the
+    # preflight below still refuses to run without both secrets, also for manual runs.
+    if: ${{ github.event_name == 'workflow_dispatch' || vars.PROXYHUNTER_SCHEDULED_UPDATES == 'enabled' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
