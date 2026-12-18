@@ -22,7 +22,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 # Keep the small musl runtime; do not add a compiler/headers or package build fallback.
-RUN apk upgrade --no-cache \
+# OS_PACKAGES_REFRESH is referenced so a new value (CI passes the date) re-runs the
+# upgrade instead of restoring this layer from the build cache with stale packages.
+ARG OS_PACKAGES_REFRESH=local
+RUN echo "OS package refresh: ${OS_PACKAGES_REFRESH}" \
+ && apk upgrade --no-cache \
  && addgroup -S -g 10001 proxyhunter \
  && adduser -S -D -H -u 10001 -G proxyhunter -h /app -s /sbin/nologin proxyhunter
 
