@@ -7,7 +7,6 @@
 **Automated multi-source proxy aggregator, validator, quality scorer and Telegram proxy monitor.**
 
 [![CI](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/ci.yml)
-[![Update proxies](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/update-proxies.yml/badge.svg)](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/update-proxies.yml)
 [![Docker](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/docker.yml/badge.svg?branch=main)](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/docker.yml)
 [![Pages](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/pages.yml/badge.svg)](https://github.com/Abolfazlrwm/ProxyHunter/actions/workflows/pages.yml)
 <br>
