@@ -42,9 +42,9 @@ classifiers = [
 dependencies = [
     "aiohttp>=3.11,<4",
     "cryptography>=44",
-    "fastapi>=0.168.3,<1",
+    "fastapi>=0.168.5,<1",
     "pydantic>=2.9,<3",
-    "python-dotenv>=1.0,<2",
+    "python-dotenv>=1.2.5,<2",
     "PyYAML>=6.0.5,<7",
     "SQLAlchemy>=2.0.36,<2.2",
     "uvicorn>=0.58.0,<1",
@@ -52,15 +52,15 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
-    "httpx2>=2.18",
+    "httpx2>=2.18.2",
     "mypy>=2.5.0",
     "pytest>=8.3",
     "pytest-asyncio>=0.24",
     "pytest-cov>=6.0",
     "ruff>=0.17.8",
-    "types-PyYAML>=6.0.12.20261220",
+    "types-PyYAML>=6.0.12.20261226",
 ]
-postgres = ["psycopg[binary]>=3.3.10"]
+postgres = ["psycopg[binary]>=3.3.11"]
 
 [project.scripts]
 proxyhunter = "proxyhunter.cli:main"
